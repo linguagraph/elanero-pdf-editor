@@ -2,7 +2,6 @@
 
 **Status: approved in the one-PR flow; implemented in this PR.**
 
-Lines refer to 99403f12 (origin/main).
 
 ## Current form (`web/app/src/search/SearchPanel.tsx`)
 
@@ -11,7 +10,6 @@ Lines refer to 99403f12 (origin/main).
 - Options `:254-279`: checkboxes with text labels. Match case `:255-262`, Whole words `:263-270`,
   Regular expression `:271-278`.
 - Actions `:280-292`: Previous `:281-283`, Next `:284-286`, Stop `:287-291` (only while searching).
-- No Replace control exists in this panel.
 - `web/app/src/search/search.css:25-34` gives buttons 44 px min size; `:36-41` the option labels.
 
 ## Design
@@ -23,8 +21,7 @@ Lines refer to 99403f12 (origin/main).
      `slash` (closest; no brace or asterisk icon exists).
 2. Options become `aria-pressed` toggle buttons, not checkboxes. The name is unchanged; the role
    changes (owner decision, recommended: keep). Forced colours show a pressed toggle with Highlight.
-3. Stays text: query box, status line, hits list, empty hint.
-4. No new strings, no inline style or script, no generated-file changes.
+3. No new strings, no inline style or script, no generated-file changes. Query box and hits stay text.
 
 ## Tests that pin them
 
