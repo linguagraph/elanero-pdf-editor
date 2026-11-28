@@ -13,7 +13,15 @@ export function pickFile(accept: string): Promise<File | null> {
       input.remove();
       resolve(file);
     };
-    input.addEventListener('change', () => finish(input.files?.[0] ?? null), { once: true });
+    // A selection fires both `input` and `change`; either one hands the file over, so a browser that
+    // reports only one of them (Firefox under automation, #718) does not leave the promise open.
+    // `finish` runs once: the second event finds the element already removed and is ignored.
+    const chosen = () => {
+      if (!input.isConnected) return;
+      finish(input.files?.[0] ?? null);
+    };
+    input.addEventListener('change', chosen);
+    input.addEventListener('input', chosen);
     input.addEventListener('cancel', () => finish(null), { once: true });
     document.body.append(input);
     input.click();
