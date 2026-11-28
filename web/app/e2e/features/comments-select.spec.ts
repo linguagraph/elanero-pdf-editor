@@ -78,11 +78,8 @@ async function addRectangle(page: Page): Promise<void> {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // The flow runs on Chromium. The other engines are tracked in #420.
-  test.skip(
-    ({ browserName }) => browserName !== 'chromium',
-    'Chromium only: the other engines are tracked in #420',
-  );
+  // Firefox is tracked in #420. WebKit runs this flow (the #420 CSP check passes there).
+  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
   test.use({ viewport: { width: 1280, height: 1000 } });
 
   test('a click selects, a Ctrl-click adds, Delete removes: the panel lists none', async ({

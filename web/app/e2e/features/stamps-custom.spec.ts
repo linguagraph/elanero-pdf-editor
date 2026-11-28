@@ -2,7 +2,7 @@
 // redone, saved, and checked outside the browser. The saved file holds a /Stamp annotation with an
 // image appearance (pikepdf) and dark ink where it was placed (pypdfium2). Reopened, the comments
 // panel lists it; after a reload the library (OPFS) still offers it in the menu.
-// Chromium only for now: Firefox and WebKit are tracked in #420.
+// Firefox is tracked in #420; WebKit runs this flow (the #420 CSP check passes there).
 import { expect, type Page, test } from '@playwright/test';
 import {
   STAGED,
@@ -49,7 +49,7 @@ async function addCustomStamp(page: Page): Promise<void> {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  test.skip(({ browserName }) => browserName !== 'chromium', 'Firefox and WebKit: tracked in #420');
+  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
   // At 1280 px the Comment tab's Manage group overflows into "More commands", so the Comments List
   // button (used after the reopen) is not on the ribbon. The comment specs use the same viewport.
   test.use({ viewport: { width: 1920, height: 1080 } });

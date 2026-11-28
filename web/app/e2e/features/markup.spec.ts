@@ -26,11 +26,8 @@ function thread(list: Locator, text: string): Locator {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // The flow runs on Chromium. The other engines are tracked in #420.
-  test.skip(
-    ({ browserName }) => browserName !== 'chromium',
-    'Chromium only: the other engines are tracked in #420',
-  );
+  // Firefox is tracked in #420. WebKit runs this flow (the #420 CSP check passes there).
+  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a highlight from a selected word: the panel lists it, undo and redo follow, the saved file keeps it', async ({
