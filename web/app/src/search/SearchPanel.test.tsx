@@ -88,16 +88,6 @@ function buttonNamed(name: string): HTMLButtonElement {
   return found;
 }
 
-// The option checkboxes are named by the text of their label (the icon adds none).
-function checkboxNamed(name: string): HTMLInputElement {
-  const label = [...host.querySelectorAll<HTMLLabelElement>('.search-options label')].find(
-    (item) => item.textContent === name,
-  );
-  const input = label?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  if (input === undefined || input === null) throw new Error(`no checkbox ${name}`);
-  return input;
-}
-
 function statusText(): string {
   return host.querySelector('.search-status')?.textContent ?? '';
 }
@@ -330,39 +320,28 @@ describe('SearchPanel', () => {
     expect(buttonNamed('Next match').disabled).toBe(true);
   });
 
-  it('shows the buttons as icons named by their text, and the options as icon checkboxes', () => {
+  it('shows each control as an icon button, named by its text and with no visible text', () => {
     const { rpc } = fakeRpc([]);
     render(rpc);
     const buttons = host.querySelectorAll<HTMLButtonElement>(
-      '.search-form button, .search-actions button',
+      '.search-form button, .search-options button, .search-actions button',
     );
-    expect(buttons.length).toBe(3);
+    expect(buttons.length).toBe(6);
     for (const button of buttons) {
       expect(button.querySelector('svg.icon')).not.toBeNull();
       expect(button.textContent).toBe('');
       expect(button.getAttribute('title')).toBe(button.getAttribute('aria-label'));
     }
-    const boxes = host.querySelectorAll<HTMLInputElement>('.search-options input');
-    expect(boxes.length).toBe(3);
-    for (const box of boxes) {
-      expect(box.type).toBe('checkbox');
-      const label = box.closest('label');
-      expect(label?.querySelector('svg.icon')).not.toBeNull();
-      expect(label?.getAttribute('title')).toBe(label?.textContent);
-    }
-    expect(checkboxNamed('Match case').checked).toBe(false);
-    expect(host.querySelector('.search-options .search-option')?.getAttribute('title')).toBe(
-      'Match case',
-    );
+    expect(buttonNamed('Match case').getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('sends the options that are checked', async () => {
+  it('sends the options that are pressed', async () => {
     const { rpc, chunked } = fakeRpc([slice([], 4, true)]);
     render(rpc);
-    act(() => checkboxNamed('Match case').click());
-    act(() => checkboxNamed('Regular expression').click());
-    expect(checkboxNamed('Match case').checked).toBe(true);
-    expect(checkboxNamed('Whole words').checked).toBe(false);
+    const toggles = host.querySelectorAll<HTMLButtonElement>('.search-options button');
+    act(() => toggles[0]?.click());
+    act(() => toggles[2]?.click());
+    expect(toggles[0]?.getAttribute('aria-pressed')).toBe('true');
     typeQuery('c.t');
     submit();
     await flush();

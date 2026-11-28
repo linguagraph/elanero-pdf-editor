@@ -110,34 +110,6 @@ function IconButton({ icon, label, ...rest }: IconButtonProps) {
   );
 }
 
-interface IconCheckboxProps {
-  readonly icon: IconName;
-  // The text the checkbox had: its accessible name, and its tooltip (title).
-  readonly label: string;
-  readonly checked: boolean;
-  readonly onChange: (checked: boolean) => void;
-}
-
-// An option of the search panel as a native checkbox with its icon. The input is visually hidden
-// but stays focusable; the label holds the text as a visually hidden name, so the checkbox keeps
-// the name it had. The focus ring and the checked fill are drawn on the icon box (search.css).
-function IconCheckbox({ icon, label, checked, onChange }: IconCheckboxProps) {
-  return (
-    <label className="search-option" title={label}>
-      <input
-        type="checkbox"
-        className="search-option-input"
-        checked={checked}
-        onChange={(event) => onChange(event.currentTarget.checked)}
-      />
-      <span className="search-option-box" aria-hidden="true">
-        <Icon name={icon} size={16} />
-      </span>
-      <span className="visually-hidden">{label}</span>
-    </label>
-  );
-}
-
 export function SearchPanel({
   rpc,
   handle,
@@ -305,23 +277,23 @@ export function SearchPanel({
         <IconButton type="submit" icon="search" label={t('search.submit')} />
       </form>
       <div className="search-options">
-        <IconCheckbox
+        <IconButton
           icon="a-large-small"
           label={t('search.caseSensitive')}
-          checked={options.case_sensitive}
-          onChange={(checked) => setOption('case_sensitive', checked)}
+          aria-pressed={options.case_sensitive}
+          onClick={() => setOption('case_sensitive', !options.case_sensitive)}
         />
-        <IconCheckbox
+        <IconButton
           icon="text-cursor-input"
           label={t('search.wholeWord')}
-          checked={options.whole_word}
-          onChange={(checked) => setOption('whole_word', checked)}
+          aria-pressed={options.whole_word}
+          onClick={() => setOption('whole_word', !options.whole_word)}
         />
-        <IconCheckbox
+        <IconButton
           icon="slash"
           label={t('search.regex')}
-          checked={options.regex}
-          onChange={(checked) => setOption('regex', checked)}
+          aria-pressed={options.regex}
+          onClick={() => setOption('regex', !options.regex)}
         />
       </div>
       <div className="search-actions">

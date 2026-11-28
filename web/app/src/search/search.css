@@ -25,6 +25,7 @@
 /* The buttons are icon-only: 24 px square, with their names as tooltips and screen reader names.
    A coarse pointer gets the touch target (W8.5 S7). */
 .search-form .search-icon,
+.search-options .search-icon,
 .search-actions .search-icon {
   display: inline-flex;
   align-items: center;
@@ -39,6 +40,7 @@
 }
 
 .search-form .search-icon:focus-visible,
+.search-options .search-icon:focus-visible,
 .search-actions .search-icon:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
@@ -48,61 +50,14 @@
   color: var(--color-text-disabled);
 }
 
-/* The three options are native checkboxes drawn as icons (Match case, Whole words, Regular
-   expression). The input is hidden but focusable: its focus ring and its checked fill sit on the
-   icon box, and the label, which holds the name, takes the 44 px touch target. */
-.search-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  min-width: 24px;
-  min-height: 24px;
-  cursor: pointer;
-}
-
-.search-option-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  border: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.search-option-box {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-small);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.search-option-input:focus-visible + .search-option-box {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
-.search-option-input:checked + .search-option-box {
+/* A toggle that is on (Match case, Whole words, Regular expression) reads as pressed. */
+.search-options .search-icon[aria-pressed='true'] {
   background: var(--color-surface-alt);
 }
 
 @media (pointer: coarse) {
-  .search-options .search-option {
-    min-width: var(--size-touch-target);
-    min-height: var(--size-touch-target);
-  }
-}
-
-@media (pointer: coarse) {
   .search-form .search-icon,
+  .search-options .search-icon,
   .search-actions .search-icon {
     width: var(--size-touch-target);
     height: var(--size-touch-target);
@@ -111,11 +66,11 @@
 
 @media (forced-colors: active) {
   .search-form .search-icon,
-  .search-actions .search-icon,
-  .search-option-box {
+  .search-options .search-icon,
+  .search-actions .search-icon {
     border-color: ButtonText;
   }
-  .search-option-input:checked + .search-option-box {
+  .search-options .search-icon[aria-pressed='true'] {
     background: Highlight;
     color: HighlightText;
   }

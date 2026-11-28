@@ -89,7 +89,7 @@ const COARSE_TARGETS: Array<[file: string, selector: string, props: string[]]> =
   ['theme/ThemeSwitch.css', '.theme-switch-option', ['min-width', 'min-height']],
   ['bookmarks/bookmarks.css', '.bookmarks-action--icon', ['width', 'height']],
   ['search/search.css', '.search-form .search-icon', ['width', 'height']],
-  ['search/search.css', '.search-options .search-option', ['min-width', 'min-height']],
+  ['search/search.css', '.search-options .search-icon', ['width', 'height']],
   ['search/search.css', '.search-actions .search-icon', ['width', 'height']],
   ['app.css', '.update-banner button', ['min-width', 'min-height']],
   ['combine/combine.css', '.combine-pages input', ['min-width', 'min-height']],

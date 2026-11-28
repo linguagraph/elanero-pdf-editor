@@ -18,18 +18,16 @@
    - Submit `search`; Previous `chevron-up`; Next `chevron-down`; Stop `square`.
    - Match case `a-large-small`; Whole words `text-cursor-input` (closest); Regular expression
      `slash` (closest; no brace or asterisk icon exists).
-2. Options stay checkboxes, not toggle buttons (owner decision, #842). Each is a native checkbox in a
-   label with its icon: the input is visually hidden and focusable, the label holds the old text as its
-   name and a `title`, and the focus ring and checked fill sit on the icon box. Forced colours show a
-   checked box with Highlight.
+2. Options become `aria-pressed` toggle buttons, not checkboxes. The name is unchanged; the role
+   changes (owner decision, recommended: keep). Forced colours show a pressed toggle with Highlight.
 3. No new strings, no inline style or script, no generated-file changes. Query box and hits stay text.
 
 ## Tests that pin them
 
 - `web/app/src/search/SearchPanel.test.tsx:82-88` `buttonNamed` matches `textContent`; moves to
   `aria-label` (used at `:177`, `:180`, `:182`, `:218`, `:319`, `:347`).
-- `SearchPanel.test.tsx` (`checkboxNamed`) clicks the three checkboxes and reads `checked`.
-- `web/app/src/a11y/touchAndForced.test.ts` checks `.search-option` at 44 px under coarse pointers.
+- `SearchPanel.test.tsx:322-338` clicks `.search-options input`; moves to the toggle buttons.
+- `web/app/src/a11y/touchAndForced.test.ts` gets rows for the new classes (44 px coarse).
 - `web/app/e2e/features/search.spec.ts:43,54,82` use accessible names, which are unchanged.
 
 ## Docs and goldens
