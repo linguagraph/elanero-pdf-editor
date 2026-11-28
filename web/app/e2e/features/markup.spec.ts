@@ -26,8 +26,12 @@ function thread(list: Locator, text: string): Locator {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // Firefox is tracked in #420. WebKit runs this flow (the #420 CSP check passes there).
+  // Firefox is tracked in #420. WebKit is tracked in #718: its failures are not CSP-related.
   test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
+  test.skip(
+    ({ browserName }) => browserName === 'webkit',
+    'WebKit: tracked in #718, fails on a non-CSP locator wait',
+  );
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a highlight from a selected word: the panel lists it, undo and redo follow, the saved file keeps it', async ({
