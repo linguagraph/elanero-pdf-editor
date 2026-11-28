@@ -5,12 +5,21 @@
 // query already searched. The hits are drawn on the page views through onMarks, and choosing one
 // asks the view to scroll to its page through onGoTo, and to bring the hit's rectangle into sight
 // through onReveal.
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import {
+  type ButtonHTMLAttributes,
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { PageRpc } from '../engine/engineConnection';
 import { t, tp } from '../i18n/t';
 import { Panel } from '../layout/Panel';
 import { RpcError } from '../rpc/client';
 import type { RectDto, SearchHitDto, SearchOptionsDto } from '../rpc/generated';
+import { Icon } from '../theme/Icon';
+import type { IconName } from '../theme/icons.generated';
 import { collectSearch, hitBounds, nextHit, previousHit, type SearchMarks } from './search';
 import './search.css';
 
@@ -83,6 +92,22 @@ function statusText(view: RunView): string {
         ? tp('search.countTotal', view.hits.length)
         : t('search.emptyHint');
   }
+}
+
+interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  readonly icon: IconName;
+  // The text the button replaces: its accessible name (aria-label) and its tooltip (title).
+  readonly label: string;
+}
+
+// An icon-only button of the search panel. The label stays the accessible name, so the controls
+// keep the names the text buttons had.
+function IconButton({ icon, label, ...rest }: IconButtonProps) {
+  return (
+    <button type="button" className="search-icon" aria-label={label} title={label} {...rest}>
+      <Icon name={icon} size={16} />
+    </button>
+  );
 }
 
 export function SearchPanel({
@@ -249,45 +274,43 @@ export function SearchPanel({
           onChange={(event) => setQuery(event.currentTarget.value)}
           onKeyDown={onQueryKeyDown}
         />
-        <button type="submit">{t('search.submit')}</button>
+        <IconButton type="submit" icon="search" label={t('search.submit')} />
       </form>
       <div className="search-options">
-        <label>
-          <input
-            type="checkbox"
-            checked={options.case_sensitive}
-            onChange={(event) => setOption('case_sensitive', event.currentTarget.checked)}
-          />
-          {t('search.caseSensitive')}
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={options.whole_word}
-            onChange={(event) => setOption('whole_word', event.currentTarget.checked)}
-          />
-          {t('search.wholeWord')}
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={options.regex}
-            onChange={(event) => setOption('regex', event.currentTarget.checked)}
-          />
-          {t('search.regex')}
-        </label>
+        <IconButton
+          icon="a-large-small"
+          label={t('search.caseSensitive')}
+          aria-pressed={options.case_sensitive}
+          onClick={() => setOption('case_sensitive', !options.case_sensitive)}
+        />
+        <IconButton
+          icon="text-cursor-input"
+          label={t('search.wholeWord')}
+          aria-pressed={options.whole_word}
+          onClick={() => setOption('whole_word', !options.whole_word)}
+        />
+        <IconButton
+          icon="slash"
+          label={t('search.regex')}
+          aria-pressed={options.regex}
+          onClick={() => setOption('regex', !options.regex)}
+        />
       </div>
       <div className="search-actions">
-        <button type="button" disabled={count === 0} onClick={() => step(-1)}>
-          {t('search.previous')}
-        </button>
-        <button type="button" disabled={count === 0} onClick={() => step(1)}>
-          {t('search.next')}
-        </button>
+        <IconButton
+          icon="chevron-up"
+          label={t('search.previous')}
+          disabled={count === 0}
+          onClick={() => step(-1)}
+        />
+        <IconButton
+          icon="chevron-down"
+          label={t('search.next')}
+          disabled={count === 0}
+          onClick={() => step(1)}
+        />
         {view.status === 'searching' ? (
-          <button type="button" onClick={stop}>
-            {t('search.stop')}
-          </button>
+          <IconButton icon="square" label={t('search.stop')} onClick={stop} />
         ) : null}
       </div>
       <p role="status" aria-live="polite" className="search-status">

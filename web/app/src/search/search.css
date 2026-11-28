@@ -22,22 +22,58 @@
   color: var(--color-text);
 }
 
-.search-form button,
-.search-actions button {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 var(--space-2);
+/* The buttons are icon-only: 24 px square, with their names as tooltips and screen reader names.
+   A coarse pointer gets the touch target (W8.5 S7). */
+.search-form .search-icon,
+.search-options .search-icon,
+.search-actions .search-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-small);
   background: var(--color-surface);
   color: var(--color-text);
 }
 
-.search-options label {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  min-height: 44px;
+.search-form .search-icon:focus-visible,
+.search-options .search-icon:focus-visible,
+.search-actions .search-icon:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.search-actions .search-icon:disabled {
+  color: var(--color-text-disabled);
+}
+
+/* A toggle that is on (Match case, Whole words, Regular expression) reads as pressed. */
+.search-options .search-icon[aria-pressed='true'] {
+  background: var(--color-surface-alt);
+}
+
+@media (pointer: coarse) {
+  .search-form .search-icon,
+  .search-options .search-icon,
+  .search-actions .search-icon {
+    width: var(--size-touch-target);
+    height: var(--size-touch-target);
+  }
+}
+
+@media (forced-colors: active) {
+  .search-form .search-icon,
+  .search-options .search-icon,
+  .search-actions .search-icon {
+    border-color: ButtonText;
+  }
+  .search-options .search-icon[aria-pressed='true'] {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .search-status {
