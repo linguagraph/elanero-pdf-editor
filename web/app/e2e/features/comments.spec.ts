@@ -59,7 +59,7 @@ async function runCommentsList(page: Page): Promise<void> {
   const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
   await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
   if (await inRow.isVisible()) {
-    await inRow.click();
+    await inRow.click({ timeout: 30_000 });
     return;
   }
   await more.click();

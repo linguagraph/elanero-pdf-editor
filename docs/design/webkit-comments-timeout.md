@@ -18,7 +18,7 @@ try and retry of each test) show the Comment tab's row with Text Markup, Comment
 - `web/app/src/ribbon/Ribbon.tsx:209-237`: the current tab renders `entry.groups.slice(0, fitting)`
   and puts the rest in the `MoreCommands` popover.
 - `web/app/src/ribbon/useGroupOverflow.ts` and `overflow.ts:7-24`: `fitting` is computed from the
-  measured group widths and the toolbar's width. Manage (`catalog.ts:364-368`) is the tab's last
+  measured group widths and the toolbar's width. Manage (`web/app/src/commands/catalog.ts:364-368`) is the tab's last
   group, so it is the first to move.
 - At 1920 px Chromium fits all four groups (`e2e/ribbon.spec.ts:90`, Chromium only), but WebKit's
   text is wider and Manage moves to the menu. The overflow logic is doing its job; this is not an
@@ -56,4 +56,4 @@ failure if the button is missing from both places.
 
 Playwright cannot run in this environment. The change was checked with `tsc --noEmit`, ESLint,
 Prettier and `playwright test --list` (WebKit project). A WebKit `web-e2e` run on the branch is
-needed to confirm the two tests pass. Test code written by the architect (Opus), as the task allowed.
+needed to confirm the two tests pass.
