@@ -8,8 +8,9 @@ import { t } from '../i18n/t';
 
 const MAX_ATTACHMENT_MB = MAX_ATTACHMENT_BYTES / (1024 * 1024);
 
-// Asks for one file. Resolves with the file, or null when the user cancelled or the file is over
-// the cap (the refusal is shown here). The picker opens from the click that calls this, so the call
+// Asks for one file. Resolves with the file the user picks; a cancel keeps the pick pending until a
+// file is picked (the next pick clears the old input). Resolves with null when the file is over the
+// cap (the refusal is shown here). The picker opens from the click that calls this, so the call
 // must come straight from that click, before any await.
 export async function chooseAttachment(store: ToastStore = toasts): Promise<File | null> {
   const file = await pickFile('');

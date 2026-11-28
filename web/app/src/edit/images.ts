@@ -48,9 +48,10 @@ export function dropPendingImage(tabId: number): void {
   pending.delete(tabId);
 }
 
-// Asks for a file, then checks it: a PNG or JPEG no larger than MAX_IMAGE_BYTES. Returns the file,
-// or null when the user cancelled or the file was refused (the refusal is shown here, and the tool
-// does not turn on).
+// Asks for a file, then checks it: a PNG or JPEG no larger than MAX_IMAGE_BYTES. Resolves with the
+// file the user picks; a cancel keeps the pick pending until a file is picked (the next pick clears
+// the old input). Resolves with null when the file was refused (the refusal is shown here, and the
+// tool does not turn on).
 export async function chooseImage(store: ToastStore = toasts): Promise<File | null> {
   const file = await pickFile(IMAGE_ACCEPT);
   if (file === null) return null;
