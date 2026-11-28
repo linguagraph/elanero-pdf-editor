@@ -249,6 +249,8 @@ message saying whether it was added.
   the matches; while the box still holds the query searched, Enter and Shift+Enter do the same, and
   F3 and Shift+F3 do it from the keyboard. **Match case**, **Whole words** and **Regular expression**
   change how the text is matched; a pattern that does not work is refused, and the panel says why.
+  Those buttons, and Search, Previous match, Next match and Stop, are icons: hover over one, or
+  focus it, to see its name. A pressed option is on.
   A long search runs in parts: **Stop** ends it and keeps the matches found so far, and a new search
   replaces it. Pages with no text, such as scanned pages, have nothing to find. Searching only reads
   the document, so it is not part of Undo.

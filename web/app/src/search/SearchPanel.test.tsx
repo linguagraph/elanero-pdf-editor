@@ -79,9 +79,10 @@ function submit(): void {
   form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 }
 
+// The icon buttons are named by their aria-label, which is the text they replace.
 function buttonNamed(name: string): HTMLButtonElement {
   const found = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
-    (button) => button.textContent === name,
+    (button) => button.getAttribute('aria-label') === name,
   );
   if (found === undefined) throw new Error(`no button ${name}`);
   return found;
@@ -319,12 +320,28 @@ describe('SearchPanel', () => {
     expect(buttonNamed('Next match').disabled).toBe(true);
   });
 
-  it('sends the options that are ticked', async () => {
+  it('shows each control as an icon button, named by its text and with no visible text', () => {
+    const { rpc } = fakeRpc([]);
+    render(rpc);
+    const buttons = host.querySelectorAll<HTMLButtonElement>(
+      '.search-form button, .search-options button, .search-actions button',
+    );
+    expect(buttons.length).toBe(6);
+    for (const button of buttons) {
+      expect(button.querySelector('svg.icon')).not.toBeNull();
+      expect(button.textContent).toBe('');
+      expect(button.getAttribute('title')).toBe(button.getAttribute('aria-label'));
+    }
+    expect(buttonNamed('Match case').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('sends the options that are pressed', async () => {
     const { rpc, chunked } = fakeRpc([slice([], 4, true)]);
     render(rpc);
-    const boxes = host.querySelectorAll<HTMLInputElement>('.search-options input');
-    act(() => boxes[0]?.click());
-    act(() => boxes[2]?.click());
+    const toggles = host.querySelectorAll<HTMLButtonElement>('.search-options button');
+    act(() => toggles[0]?.click());
+    act(() => toggles[2]?.click());
+    expect(toggles[0]?.getAttribute('aria-pressed')).toBe('true');
     typeQuery('c.t');
     submit();
     await flush();
