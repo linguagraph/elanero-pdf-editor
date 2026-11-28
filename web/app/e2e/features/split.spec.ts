@@ -38,8 +38,15 @@ async function saveParts(page: Page, dialog: Locator, count: number): Promise<Sa
 
 // The preview rows read "<name>: <n> pages, from page <first>" (or "1 page, page <first>"). The
 // names are the part file names (with .pdf) the split will use, so they are read from the preview.
+// Each row is read on its own: on Firefox, allTextContents (one evaluation over every match, in the
+// page's main world) crashed the content process under this dialog selector (#718), while
+// single-element reads, like the toHaveText before them, run fine.
 async function previewRows(dialog: Locator): Promise<{ name: string; pages: number }[]> {
-  const texts = await dialog.locator('.split-preview-list li').allTextContents();
+  const rows = dialog.locator('.split-preview-list li');
+  const texts: string[] = [];
+  for (let index = 0, count = await rows.count(); index < count; index += 1) {
+    texts.push((await rows.nth(index).textContent()) ?? '');
+  }
   return texts.map((text) => {
     const match = /^(.+?): (\d+) pages?,? (?:from )?page \d+$/.exec(text.trim());
     if (!match) throw new Error(`unexpected preview row: ${text}`);
