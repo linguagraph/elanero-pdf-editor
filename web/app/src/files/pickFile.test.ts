@@ -21,11 +21,30 @@ describe('pickFile', () => {
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
-  it('resolves with null when the user cancels, and removes the input', async () => {
-    const picked = pickFile('image/png');
-    theInput().dispatchEvent(new Event('cancel'));
-    expect(await picked).toBeNull();
+  it('still takes the file when a cancel comes before the change (Firefox under automation, #718)', async () => {
+    const picked = pickFile('');
+    const input = theInput();
+    input.dispatchEvent(new Event('cancel'));
+    expect(input.isConnected).toBe(true);
+    const file = new File(['memo\n'], 'memo.txt', { type: 'text/plain' });
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    expect(await picked).toBe(file);
     expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('removes the input of a cancelled pick when the next pick starts', async () => {
+    void pickFile('image/png');
+    const first = theInput();
+    first.dispatchEvent(new Event('cancel'));
+    const picked = pickFile('image/png');
+    expect(first.isConnected).toBe(false);
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    const second = theInput();
+    const file = new File(['x'], 'b.png', { type: 'image/png' });
+    Object.defineProperty(second, 'files', { value: [file] });
+    second.dispatchEvent(new Event('change'));
+    expect(await picked).toBe(file);
   });
 
   it('resolves with null when a change brings no file', async () => {
