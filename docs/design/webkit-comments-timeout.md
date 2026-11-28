@@ -15,7 +15,7 @@ out the 300 s test timeout. All four `error-context.md` page snapshots of the fa
 try and retry of each test) show the Comment tab's row with Text Markup, Comments and Drawing, then
 `button "More commands"`, and no Manage group. No "Elanero is still working" dialog is in any of them.
 
-- `web/app/src/ribbon/Ribbon.tsx:214-237`: the current tab renders `entry.groups.slice(0, fitting)`
+- `web/app/src/ribbon/Ribbon.tsx:209-237`: the current tab renders `entry.groups.slice(0, fitting)`
   and puts the rest in the `MoreCommands` popover.
 - `web/app/src/ribbon/useGroupOverflow.ts` and `overflow.ts:7-24`: `fitting` is computed from the
   measured group widths and the toolbar's width. Manage (`catalog.ts:364-368`) is the tab's last
