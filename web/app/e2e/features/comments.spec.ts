@@ -48,10 +48,30 @@ async function openComments(page: Page): Promise<Locator> {
   return list;
 }
 
-// The panel opens from the Comment tab's Comments List button (W7.1b S1), which shows it.
-async function openCommentsFromRibbon(page: Page): Promise<Locator> {
+// Runs the Comment tab's Comments List command (W7.1b S1). The ribbon keeps the groups that fit in
+// its row and moves the rest to "More commands" (W4.3a S3). At 1920 px Chromium fits the Manage
+// group, but WebKit's wider text does not, so the button is only in the menu there (#718). Either
+// place runs the same command button; the wait is bounded, so a missing button fails with a message
+// instead of the click waiting out the test.
+async function runCommentsList(page: Page): Promise<void> {
   await openCommentTab(page);
-  await page.locator('.ribbon [data-command="comments-list"]').click();
+  const inRow = page.locator('.ribbon [data-command="comments-list"]');
+  const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
+  await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
+  if (await inRow.isVisible()) {
+    await inRow.click();
+    return;
+  }
+  await more.click();
+  await page
+    .getByRole('dialog', { name: 'More commands', exact: true })
+    .locator('[data-command="comments-list"]')
+    .click({ timeout: 30_000 });
+}
+
+// The panel opens from the Comment tab's Comments List button, which shows it.
+async function openCommentsFromRibbon(page: Page): Promise<Locator> {
+  await runCommentsList(page);
   const list = page.getByRole('list', { name: 'Comment threads' });
   await expect(list).toBeVisible();
   return list;
@@ -64,8 +84,9 @@ function thread(list: Locator, text: string): Locator {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // A taller viewport than the default 720 px, so the page points used below stay on screen. At
-  // 1280 px the Comment tab's Manage group overflows and the Comments List button is not clickable.
+  // A taller viewport than the default 720 px, so the page points used below stay on screen. A wider
+  // one too: at 1280 px the Comment tab's Manage group overflows into "More commands" in every
+  // browser (at 1920 px only in WebKit, which runCommentsList handles).
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a sticky note, a rectangle, a reply, a status and an edit: the saved file keeps them', async ({
@@ -226,8 +247,7 @@ test.describe('engine staged', () => {
     const freshProblems = watchPage(fresh);
     await openApp(fresh);
     await openPdf(fresh, 'text_multipage.pdf', fixture('text_multipage.pdf'));
-    await openCommentTab(fresh);
-    await fresh.locator('.ribbon [data-command="comments-list"]').click();
+    await runCommentsList(fresh);
     await expect(fresh.getByRole('button', { name: 'Import comments', exact: true })).toBeVisible();
     await expect(fresh.getByRole('button', { name: 'Export comments', exact: true })).toHaveCount(
       0,
