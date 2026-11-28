@@ -2,7 +2,6 @@
 
 **Status: approved in the one-PR flow; implemented in this PR.**
 
-
 ## Current form (`web/app/src/search/SearchPanel.tsx`)
 
 - Query box `:244-251`, text `input type="search"`, `aria-label` "Search text". Stays text.
@@ -36,6 +35,4 @@
 - `docs/guide/web.md:245-257` names the buttons by text; one sentence is added about icons and tooltips.
 - Goldens: none. No file under `tests/golden/web/linux` shows the search panel.
 
-## Risks
-
-- 24 px targets are below 44 px on fine pointers; each keeps its tooltip and accessible name.
+- Risk: 24 px targets are below 44 px on fine pointers; each keeps its tooltip and accessible name.
