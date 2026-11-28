@@ -18,6 +18,24 @@ function pageAndView(page: Page): Promise<{ w: number; h: number; viewW: number;
   });
 }
 
+// Reads a value until two reads in a row agree. Right after the document opens, the layout (and so
+// the page box and the zoom text) can still be moving, and on Firefox a read taken then is not the
+// baseline the steps should be measured from. No fixed sleep: the poll retries until it is stable.
+async function settled<T>(read: () => Promise<T>): Promise<T> {
+  let last: T | undefined;
+  let seen = false;
+  await expect
+    .poll(async () => {
+      const value = await read();
+      const same = seen && value === last;
+      last = value;
+      seen = true;
+      return same;
+    })
+    .toBe(true);
+  return last as T;
+}
+
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
 
@@ -31,10 +49,11 @@ test.describe('engine staged', () => {
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
     const zoomBox = page.getByRole('textbox', { name: 'Zoom', exact: true });
 
-    // The start zoom depends on the device pixel ratio, so the steps are checked against it.
+    // The start zoom depends on the device pixel ratio, so the steps are checked against it. Both
+    // baselines wait for the layout to settle, so the first attempt does not measure a transient size.
     const percent = async () => Number((await zoomText.inputValue()).replace('%', ''));
-    const start = await percent();
-    const startWidth = (await pageAndView(page)).w;
+    const start = await settled(percent);
+    const startWidth = await settled(async () => (await pageAndView(page)).w);
     await zoomIn.click();
     await expect.poll(percent).toBeGreaterThan(start);
     await expect.poll(async () => (await pageAndView(page)).w).toBeGreaterThan(startWidth);
