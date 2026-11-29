@@ -7,6 +7,40 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
+// Copied from comments.spec.ts, where the same helpers are still local. Once that spec moves to
+// this file, its local copy can go. On WebKit the first engine calls after a file opens can pass their 3 to 5 s deadline. The app then
+// shows "Elanero is still working", a modal, until Wait is pressed.
+async function pressWaitIfStillWorking(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Elanero is still working' });
+  await dialog.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => undefined);
+  if (await dialog.isVisible()) {
+    await dialog.getByRole('button', { name: 'Wait', exact: true }).click();
+  }
+}
+
+async function openCommentTab(page: Page): Promise<void> {
+  await pressWaitIfStillWorking(page);
+  await page.locator('.ribbon [role="tab"]', { hasText: /^Comment$/ }).click();
+}
+
+// Runs the Comment tab's Comments List command. The ribbon keeps the groups that fit in its row and
+// moves the rest to "More commands"; WebKit's wider text moves the button into that menu (#718).
+export async function runCommentsList(page: Page): Promise<void> {
+  await openCommentTab(page);
+  const inRow = page.locator('.ribbon [data-command="comments-list"]');
+  const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
+  await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
+  if (await inRow.isVisible()) {
+    await inRow.click({ timeout: 30_000 });
+    return;
+  }
+  await more.click();
+  await page
+    .getByRole('dialog', { name: 'More commands', exact: true })
+    .locator('[data-command="comments-list"]')
+    .click({ timeout: 30_000 });
+}
+
 // The engine needs the staged assets (scripts/stage_engine_assets.mjs). Without them a flow cannot
 // run, so the specs skip with that reason, as the existing engine specs do.
 export const STAGED = existsSync(

@@ -11,9 +11,30 @@ import {
   openPdf,
   pageSize,
   recordHostCheck,
+  runCommentsList,
   saveDownload,
   watchPage,
 } from './support';
+
+// Whether this browser keeps a file in private storage the way the stamp library needs: a probe
+// file that can be written, then removed. The library also lists the folder to find kept stamps
+// again, and a browser whose directory handles cannot be listed (WebKit) keeps nothing, so that is
+// checked too. The library then holds the stamp for this tab only, and the app says so.
+async function canKeepStamps(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    try {
+      const root = await navigator.storage.getDirectory();
+      if (typeof root.keys !== 'function') return false;
+      const handle = await root.getFileHandle('elanero-probe.tmp', { create: true });
+      const writable = await handle.createWritable();
+      await writable.close();
+      await root.removeEntry('elanero-probe.tmp');
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
 
 // A 40 by 20 solid blue PNG, as fixed base64 bytes (the file the picker is given).
 const STAMP_PNG = Buffer.from(
@@ -37,23 +58,26 @@ async function openStampMenu(page: Page): Promise<void> {
 }
 
 // Adds the PNG through Add Custom Stamp: the menu item opens the browser's picker (a file chooser).
-async function addCustomStamp(page: Page): Promise<void> {
+// Where the browser cannot keep files (WebKit), the library holds the stamp for this tab only and
+// shows the warning instead of the added message; the stamp is still placed.
+async function addCustomStamp(page: Page, keep: boolean): Promise<void> {
   await openStampMenu(page);
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
     page.getByRole('menuitem', { name: ADD_LABEL, exact: true }).click(),
   ]);
   await chooser.setFiles({ name: FILE_NAME, mimeType: 'image/png', buffer: STAMP_PNG });
-  await expect(page.getByText(`Custom stamp “${LABEL}” added.`, { exact: true })).toBeVisible();
+  const message = keep
+    ? page.getByText(`Custom stamp “${LABEL}” added.`, { exact: true })
+    : page.getByText('Custom stamps are kept for this tab only and go when it closes.', {
+        exact: true,
+      });
+  await expect(message).toBeVisible();
 }
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
   test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
-  test.skip(
-    ({ browserName }) => browserName === 'webkit',
-    'WebKit: tracked in #718, fails on a non-CSP locator wait',
-  );
   // At 1280 px the Comment tab's Manage group overflows into "More commands", so the Comments List
   // button (used after the reopen) is not on the ribbon. The comment specs use the same viewport.
   test.use({ viewport: { width: 1920, height: 1080 } });
@@ -80,7 +104,8 @@ test.describe('engine staged', () => {
     const problems = watchPage(page);
     await openApp(page);
     await openPdf(page, 'text_multipage.pdf', fixture('text_multipage.pdf'));
-    await addCustomStamp(page);
+    const keep = await canKeepStamps(page);
+    await addCustomStamp(page, keep);
 
     // The stamp tool is now the active tool: a click on page 1 places the stamp, centred on it.
     const box = await page.locator('[data-page="0"]').boundingBox();
@@ -118,17 +143,20 @@ test.describe('engine staged', () => {
     await openApp(reopened);
     await openPdf(reopened, saved.name, saved.bytes);
     await reopened.locator('.ribbon [role="tab"]', { hasText: /^Comment$/ }).click();
-    await reopened.locator('.ribbon [data-command="comments-list"]').click();
+    await runCommentsList(reopened);
     const list = reopened.getByRole('list', { name: 'Comment threads' });
     await expect(list).toBeVisible();
     await expect(list.locator('.comments-thread')).toHaveCount(1);
 
-    // A reload keeps the library: the custom stamp is still in the menu (OPFS).
+    // A reload keeps the library where files can be kept: the custom stamp is still in the menu
+    // (OPFS). Where they cannot, the stamp was for this tab only, so the reload removes it.
     await page.reload();
     await openApp(page);
     await openPdf(page, 'text_multipage.pdf', fixture('text_multipage.pdf'));
     await openStampMenu(page);
-    await expect(page.getByRole('menuitem', { name: LABEL, exact: true })).toBeVisible();
+    const stampItem = page.getByRole('menuitem', { name: LABEL, exact: true });
+    if (keep) await expect(stampItem).toBeVisible();
+    else await expect(stampItem).toHaveCount(0);
 
     expect(problems).toEqual([]);
     expect(reopenedProblems).toEqual([]);
