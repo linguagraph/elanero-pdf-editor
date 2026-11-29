@@ -7,6 +7,7 @@ import {
   getTabSession,
   setTabSession,
 } from './engineConnection';
+import { LOAD_TIMEOUT_MS } from './loadTimeout';
 import type { Stage } from './protocol';
 import type { StartOptions, WorkerClient } from './start';
 
@@ -111,6 +112,24 @@ describe('engine connection', () => {
       { status: 'ready' },
     ]);
     expect(engine.client()).toBeDefined();
+  });
+
+  // The readiness hello waits for the whole load, so it keeps LOAD_TIMEOUT_MS, not the short
+  // default deadline: it must still be pending long after the default, and fail only at the load
+  // deadline (a worker that never answers at all).
+  it('keeps the load deadline on the readiness hello', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = createEngineLoadStore();
+      const engine = createEngineConnection({ boot: BOOT, store, startWorker, report: vi.fn() });
+      engine.start();
+      await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS - 1);
+      expect(store.getState()).toEqual({ status: 'loading', stage: 'pyodide' });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(store.getState()).toEqual({ status: 'failed', stage: 'pyodide' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('has no client until the engine answers hello, and sends hello first', () => {
