@@ -186,6 +186,9 @@ jobs:
         with:
           python-version: ${{ steps.versions.outputs.host_python }}
 
+      - name: Install the libxml2 and libxslt development packages (lxml builds from source here)
+        if: ${{ inputs.run_web != 'false' }}
+        run: sudo apt-get update && sudo apt-get install -y libxml2-dev libxslt1-dev
       - name: Install the host packages and generate the fixtures
         if: ${{ inputs.run_web != 'false' }}
         run: |
