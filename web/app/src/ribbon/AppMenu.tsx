@@ -17,6 +17,7 @@ import {
 } from '../commands/run';
 import { type CommandState, type Registry } from '../commands/registry';
 import { t } from '../i18n/t';
+import { Icon } from '../theme/Icon';
 import './ribbon.css';
 
 // A side panel the menu opens on a narrow window, where the left rail is hidden (W4.2a S7b).
@@ -38,7 +39,7 @@ export interface AppMenuProps {
 // Panel keys share the menu's key space with the commands, so they carry this prefix.
 const PANEL_KEY = 'panel:';
 
-// The app menu (W1.6 section 6), opened by the ☰ button. react-aria closes it on Escape and on a
+// The app menu (W1.6 section 6), opened by the menu button. react-aria closes it on Escape and on a
 // press outside, and returns focus to the button. A disabled item is aria-disabled and does not
 // run.
 export function AppMenu({ registry, state, handlers, panelItems }: AppMenuProps) {
@@ -47,7 +48,7 @@ export function AppMenu({ registry, state, handlers, panelItems }: AppMenuProps)
   return (
     <MenuTrigger>
       <Button aria-label={t('appMenu.label')} className="app-menu-button">
-        ☰
+        <Icon name="menu" size={16} />
       </Button>
       <Popover className="app-menu-popover">
         <Menu
