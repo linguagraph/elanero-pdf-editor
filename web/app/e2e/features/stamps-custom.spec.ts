@@ -156,7 +156,16 @@ test.describe('engine staged', () => {
     await openStampMenu(page);
     const stampItem = page.getByRole('menuitem', { name: LABEL, exact: true });
     if (keep) await expect(stampItem).toBeVisible();
-    else await expect(stampItem).toHaveCount(0);
+    else {
+      // The note renders only once the library has loaded its list, so a count of 0 before that
+      // would pass for a stamp that was wrongly kept.
+      await expect(
+        page.getByText('Custom stamps are kept for this tab only and go when it closes.', {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(stampItem).toHaveCount(0);
+    }
 
     expect(problems).toEqual([]);
     expect(reopenedProblems).toEqual([]);
