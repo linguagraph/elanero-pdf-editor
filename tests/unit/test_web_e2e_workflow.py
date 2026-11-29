@@ -1,4 +1,4 @@
-"""The manual ``web-e2e`` run can pick one browser (W8.5 slice 1, #420); the nightly stays Chromium.
+"""The manual ``web-e2e`` run can pick one browser (W8.5 slice 1, #420); the nightly runs all three.
 
 These read the YAML, so they run on every PR without a browser
 (docs/web/design/W8.5-webkit-csp.md, section 2.2).
@@ -31,12 +31,12 @@ def test_browsers_input_offers_each_browser_and_all() -> None:
     assert options == ["chromium", "webkit", "firefox", "all"]
 
 
-def test_matrix_expression_maps_the_choices_and_keeps_the_nightly_on_chromium() -> None:
+def test_matrix_expression_maps_the_choices_and_runs_the_nightly_on_all_browsers() -> None:
     matrix = _doc()["jobs"]["web-e2e"]["strategy"]["matrix"]["browser"]
-    # The schedule has no inputs, so it must be checked first; then `all`; then one browser by name.
-    assert "github.event_name == 'schedule'" in matrix
-    assert '["chromium"]' in matrix
-    assert '["chromium","firefox","webkit"]' in matrix
+    # The schedule has no inputs, so it must be checked first and runs all three browsers (#718);
+    # then `all`, also all three; then one browser by name.
+    assert 'github.event_name == \'schedule\' && \'["chromium","firefox","webkit"]\'' in matrix
+    assert 'inputs.browsers == \'all\' && \'["chromium","firefox","webkit"]\'' in matrix
     assert "format('[\"{0}\"]', inputs.browsers)" in matrix
 
 
