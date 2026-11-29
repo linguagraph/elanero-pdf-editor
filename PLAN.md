@@ -626,7 +626,7 @@ The Python PDF stack (`model`, `engine`, `core`, `services`) runs in Pyodide ins
 
 - [x] **W8.1** End-to-end tests (Playwright) for required features on three browsers
 - [x] **W8.2** Visual golden tests for rendering
-- [ ] **W8.3** Performance tests in CI _(partial: S1 budget table (#704), S2 first-load size check (#721), S3 browser perf harness (#731), S4a compare rules (#743) and S4b nightly web-perf workflow with release hook (#745) merged; pending: S4 (the first web-perf run on main must be green; not verified in this change), S5 trend log (not verified as done), S6 PR trigger after the trial, which needs the owner's decision; W2 and W7 stay unenforced until the owner decides)_
+- [ ] **W8.3** Performance tests in CI _(partial: S1 budget table (#704), S2 first-load size check (#721), S3 browser perf harness (#731), S4a compare rules (#743) and S4b nightly web-perf workflow with release hook (#745) merged; pending: S4 (the first web-perf run on main must be green; not verified in this change), S5 trend log (not verified as done), S6 PR trigger after the trial, which needs the owner's decision; W2 and W7 enforced by the owner's decision: enforce true in tests/perf/budgets.json)_
 - [x] **W8.4** Fuzz and robustness tests
 - [x] **W8.5** Accessibility checks _(automated checks complete: axe, contrast, keyboard, touch-target and reduced-motion checks; the WebKit dark-mode contrast fix in #748; a green web-a11y run on main, run 46315435677. The manual NVDA and VoiceOver pass was waived by the owner, see #867)_
 - [x] **W8.6** Security review
