@@ -108,6 +108,64 @@ export async function openPdf(page: Page, name: string, buffer: Buffer): Promise
   await expect(page.getByRole('tab', { name })).toBeVisible({ timeout: 180_000 });
 }
 
+// On WebKit the first engine calls after a file opens can pass their 3 to 5 s deadline. The app then
+// shows "Elanero is still working", a modal that makes the rest of the page inert until Wait is
+// pressed. Wait only closes it and leaves the engine running (engine.notResponding), so a flow
+// presses it and carries on; the flow's own assertions still check the result.
+async function pressWaitIfStillWorking(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Elanero is still working' });
+  await dialog.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => undefined);
+  if (await dialog.isVisible()) {
+    await dialog.getByRole('button', { name: 'Wait', exact: true }).click();
+  }
+}
+
+// The Comment tab of the ribbon holds the sticky note, the rectangle tool and the markup commands.
+export async function openCommentTab(page: Page): Promise<void> {
+  await pressWaitIfStillWorking(page);
+  await page.locator('.ribbon [role="tab"]', { hasText: /^Comment$/ }).click();
+}
+
+// Runs the Comment tab's Comments List command (W7.1b S1). The ribbon keeps the groups that fit in
+// its row and moves the rest to "More commands" (W4.3a S3). At 1920 px Chromium fits the Manage
+// group, but WebKit's wider text does not, so the button is only in the menu there (#718). Either
+// place runs the same command button; the wait is bounded, so a missing button fails with a message
+// instead of the click waiting out the test.
+export async function runCommentsList(page: Page): Promise<void> {
+  await openCommentTab(page);
+  const inRow = page.locator('.ribbon [data-command="comments-list"]');
+  const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
+  await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
+  if (await inRow.isVisible()) {
+    await inRow.click({ timeout: 30_000 });
+    return;
+  }
+  await more.click();
+  await page
+    .getByRole('dialog', { name: 'More commands', exact: true })
+    .locator('[data-command="comments-list"]')
+    .click({ timeout: 30_000 });
+}
+
+// Runs one command button of the Comment tab (the markup commands, W7.1a). Like runCommentsList, the
+// button is in the row when it fits and in "More commands" when it does not (#830), so either place
+// runs the same command; the wait is bounded so a missing button fails with a message.
+export async function runCommentCommand(page: Page, command: string): Promise<void> {
+  await openCommentTab(page);
+  const inRow = page.locator(`.ribbon [data-command="${command}"]`);
+  const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
+  await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
+  if (await inRow.isVisible()) {
+    await inRow.click({ timeout: 30_000 });
+    return;
+  }
+  await more.click();
+  await page
+    .getByRole('dialog', { name: 'More commands', exact: true })
+    .locator(`[data-command="${command}"]`)
+    .click({ timeout: 30_000 });
+}
+
 // Counts the dark pixels of one rendered page canvas. A blank canvas gives 0; a page with text
 // gives more. The sample is every 17th pixel, which is enough to tell a painted page from a blank.
 // Only opaque pixels count: the engine renders RGBA, so the unpainted background is transparent

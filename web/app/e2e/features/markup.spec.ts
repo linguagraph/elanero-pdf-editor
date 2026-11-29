@@ -3,21 +3,18 @@
 // the highlight by its type, Undo removes it and Redo brings it back, and the saved file keeps it.
 // The round trip checks the file outside the browser: pikepdf finds the /Highlight annotation, and
 // pypdfium2 renders yellow ink in the word's rectangle (the highlight is drawn over the text).
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 import {
   STAGED,
   fixture,
   openApp,
   openPdf,
   recordHostCheck,
+  runCommentCommand,
+  runCommentsList,
   saveDownload,
   watchPage,
 } from './support';
-
-// The Comment tab of the ribbon holds the markup commands and the Comments List button.
-async function openCommentTab(page: Page): Promise<void> {
-  await page.locator('.ribbon [role="tab"]', { hasText: /^Comment$/ }).click();
-}
 
 // The thread row that holds the text (or the type label) given.
 function thread(list: Locator, text: string): Locator {
@@ -26,12 +23,8 @@ function thread(list: Locator, text: string): Locator {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // Firefox is tracked in #420. WebKit is tracked in #718: its failures are not CSP-related.
+  // Firefox is tracked in #420.
   test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
-  test.skip(
-    ({ browserName }) => browserName === 'webkit',
-    'WebKit: tracked in #718, fails on a non-CSP locator wait',
-  );
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a highlight from a selected word: the panel lists it, undo and redo follow, the saved file keeps it', async ({
@@ -56,8 +49,7 @@ test.describe('engine staged', () => {
     await page.mouse.up();
 
     // Highlight marks the selection at once: one markup comment, and the Undo toast.
-    await openCommentTab(page);
-    await page.locator('.ribbon [data-command="highlight"]').click();
+    await runCommentCommand(page, 'highlight');
     await expect(page.getByText('Comment added.', { exact: true })).toBeVisible();
 
     // Undo: the toast's Undo removes the highlight. It is clicked first, because the toast
@@ -66,8 +58,7 @@ test.describe('engine staged', () => {
 
     // The Comments panel is empty after the undo. With no thread the panel shows its empty status
     // line instead of the thread list, so the list is only expected again after the redo.
-    await openCommentTab(page);
-    await page.locator('.ribbon [data-command="comments-list"]').click();
+    await runCommentsList(page);
     await expect(
       page.locator('.comments-status-line', { hasText: 'This document has no comments' }),
     ).toBeVisible();

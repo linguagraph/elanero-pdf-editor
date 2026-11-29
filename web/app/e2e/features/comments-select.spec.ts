@@ -43,7 +43,10 @@ async function pointOn(page: Page, x: number, y: number) {
 // A note at (120, 150). The Note tool stays on after a note is added, as the rectangle tool does.
 async function addNote(page: Page): Promise<void> {
   await openCommentTab(page);
-  await page.locator('.ribbon [data-command="sticky-note"]').click();
+  const noteTool = page.locator('.ribbon [data-command="sticky-note"]');
+  // A bounded wait: if the ribbon overflows the viewport, the test fails here with a clear message.
+  await expect(noteTool).toBeVisible({ timeout: 30_000 });
+  await noteTool.click();
   const at = await pointOn(page, 120, 150);
   await page.mouse.click(at.x, at.y);
   await page.getByRole('textbox', { name: 'Note text' }).fill('Check the margin');
@@ -55,7 +58,10 @@ async function addNote(page: Page): Promise<void> {
 // re-arm the rectangle tool and the click would draw nothing.
 async function addRectangle(page: Page): Promise<void> {
   await openCommentTab(page);
-  await page.locator('.ribbon [data-command="rectangle"]').click();
+  const rectangleTool = page.locator('.ribbon [data-command="rectangle"]');
+  // A bounded wait: if the ribbon overflows the viewport, the test fails here with a clear message.
+  await expect(rectangleTool).toBeVisible({ timeout: 30_000 });
+  await rectangleTool.click();
   const from = await pointOn(page, 150, 300);
   const to = await pointOn(page, 350, 400);
   await page.mouse.move(from.x, from.y);
@@ -78,13 +84,9 @@ async function addRectangle(page: Page): Promise<void> {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // Firefox is tracked in #420. WebKit is tracked in #718: its failures are not CSP-related.
+  // Firefox is tracked in #420.
   test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
-  test.skip(
-    ({ browserName }) => browserName === 'webkit',
-    'WebKit: tracked in #718, fails on a non-CSP locator wait',
-  );
-  test.use({ viewport: { width: 1280, height: 1000 } });
+  test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a click selects, a Ctrl-click adds, Delete removes: the panel lists none', async ({
     page,
