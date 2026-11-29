@@ -637,7 +637,7 @@ The Python PDF stack (`model`, `engine`, `core`, `services`) runs in Pyodide ins
 - [x] **W9.2** Deploy to GitHub Pages under `/app/` _(done: app deployed to GitHub Pages; gzip sizes within the 40 MB budget)_
 - [x] **W9.3** User guide: "Web version" page
 - [x] **W9.4** `PRIVACY.md` and landing page
-- [ ] **W9.5** `AGENTS.md`: web commands and rules _(partial: web section and licence notice generator done; npm entries checked with --verify-installed except client-only; pending: "To confirm" copyright lines for Pyodide and client-only. Both were checked against the installed packages: Pyodide 314.0.8 is under web/spike/node_modules/pyodide (not web/app), its package.json says MPL-2.0 and has no licence file or copyright line; client-only 0.0.1 has no licence file and no copyright line. Both need the upstream sources, which need network access)_
+- [x] **W9.5** `AGENTS.md`: web commands and rules _(done: web section and licence notice generator are in place; npm entries are checked with `--verify-installed`; the copyright lines that the installed files confirm are in `scripts/web_licences.toml` (#859). Entries that stay "To confirm" with their reasons: Pyodide and client-only have no copyright line in their packages; Emscripten, CPython years, Pillow and fontTools details, and the Pillow sub-libraries are not in any installed file. Owner accepted these as marked (2026-11-30))_
 - [x] **W9.6** Release checklist in `RELEASING.md`
 
 ### Later / not in current scope
