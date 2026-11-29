@@ -10,6 +10,7 @@ import {
   openApp,
   openPdf,
   recordHostCheck,
+  runCommentsList,
   saveDownload,
   watchPage,
 } from './support';
@@ -26,12 +27,8 @@ function thread(list: Locator, text: string): Locator {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // Firefox is tracked in #420. WebKit is tracked in #718: its failures are not CSP-related.
+  // Firefox is tracked in #420.
   test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
-  test.skip(
-    ({ browserName }) => browserName === 'webkit',
-    'WebKit: tracked in #718, fails on a non-CSP locator wait',
-  );
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a highlight from a selected word: the panel lists it, undo and redo follow, the saved file keeps it', async ({
@@ -66,8 +63,7 @@ test.describe('engine staged', () => {
 
     // The Comments panel is empty after the undo. With no thread the panel shows its empty status
     // line instead of the thread list, so the list is only expected again after the redo.
-    await openCommentTab(page);
-    await page.locator('.ribbon [data-command="comments-list"]').click();
+    await runCommentsList(page);
     await expect(
       page.locator('.comments-status-line', { hasText: 'This document has no comments' }),
     ).toBeVisible();
