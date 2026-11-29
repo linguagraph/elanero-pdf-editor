@@ -112,6 +112,9 @@ Fixes are listed with the PR that made them. "Closed by other work" means a late
 the exposure or added the test. Fixes made after the review, which the review did not find, are
 listed separately; they get no new finding ID.
 
+Rows F6, F7, F9, F10 and F16 were re-checked on `main` at `556b9da6` (2026-11-30); each row gives
+the line evidence for that check.
+
 | ID | Sev | Status on main | Where |
 |---|---|---|---|
 | F1 | Medium | **Fixed** by #438 (engine worker network locked after boot). The second half, dropping the translation origins from `connect-src`, closed with W6.6: `connect-src` now lists only MyMemory | `web/app/src/engine/engine.worker.ts`, `networkLock.ts`, `csp.ts:3` |
@@ -119,21 +122,22 @@ listed separately; they get no new finding ID.
 | F3 | Medium | **Fixed** (second half, W8.6 S7c, this PR). The first half is done by #437 (Dependabot, nightly `npm audit` and `pip-audit`). Every `npm ci` in `.github/workflows/` now passes `--ignore-scripts`; `web-a11y.yml:56` and `web-pytest.yml:215` were the two that did not. `tests/unit/test_workflow_npm_ci.py` fails any new plain `npm ci` or `npm install` line, unless the line above is `# install scripts needed: <reason>` | `.github/workflows/*.yml`, `tests/unit/test_workflow_npm_ci.py` |
 | F4 | Medium | **Fixed** by #439: the Playwright security spec checks the CSP inside the page, engine and job worker. It runs in `web-e2e` (nightly) only, not on PRs; the PR gate is W8.1 | `web/app/e2e/features/security.spec.ts` |
 | F5 | Low | **Closed by other work**: W5.3 shipped. `links.spec.ts` checks that `javascript:` and Launch links are refused | `links.spec.ts:172-196` |
-| F6 | Low | **Open**. `csp.test.ts` still pins the two copies to each other; no test asserts `object-src`, `base-uri`, `require-trusted-types-for` or the exact `connect-src` set. Slice S2b | `web/app/src/csp.test.ts` |
-| F7 | Low | **Fixed in the S2b PR** (`trusted-types elanero-worker-url elanero-sw-url` in `csp.ts` and `index.html`; dev policy adds `'allow-duplicates'`). Checked by `csp.test.ts` (list, and a source scan of `createPolicy` names) and `build.test.ts` (bundle scan). Browser specs were **not run** for this change: Chromium through `web-e2e` or by hand, Firefox and WebKit by hand (the PR body lists the gate). | `web/app/src/csp.ts:3`; `web/app/src/csp.test.ts`; `web/app/src/build.test.ts` |
+| F6 | Low | **Fixed**. `csp.test.ts:22-26` pins the one meta copy to `CSP_POLICY`. `csp.test.ts:73-119` asserts `object-src 'none'` (77-79), `base-uri 'none'` (81-83), `require-trusted-types-for 'script'` (85-87) and the exact `connect-src` set (110-119). Removing any of those from `csp.ts` fails a test | `web/app/src/csp.test.ts:22-26, 73-119` |
+| F7 | Low | **Fixed**. `trusted-types elanero-worker-url elanero-sw-url` is in `csp.ts:3` and `index.html:8`. The two names match the `createPolicy` calls in `engine/start.ts:54` and `pwa/register.ts:28`. Checked by `csp.test.ts:121-128` (exact list, no `'allow-duplicates'`, no default) and the source scan of `createPolicy` names in `csp.test.ts`. Browser specs were **not run** for the S2b change: Chromium through `web-e2e` or by hand, Firefox and WebKit by hand (the PR body lists the gate). | `web/app/src/csp.ts:3`; `web/app/index.html:8`; `web/app/src/engine/start.ts:54`; `web/app/src/pwa/register.ts:28`; `web/app/src/csp.test.ts:121-128` |
 | F8 | Low | **Open**. `core/xmp.py` is unchanged: no DOCTYPE or ENTITY refusal, no size cap. Slice S8 | `src/pdfeditor/core/xmp.py` |
-| F9 | Low | **Fixed** (engine #749, browser #706 and #758). Engine: `tests/unit/test_webapi_pdf_javascript.py` opens `sensitive` and `xref_gap`, renders and copy-saves them with MuPDF's `pdf_js_supported` at 0 and the `/OpenAction` JavaScript kept. Browser: `web/app/e2e/features/security.spec.ts` (no dialog, console message or new page; the spec was not run in the PR that closed this) | `scripts/make_fixtures.py:574,583,792-794` |
-| F10 | Low | **Open**. `main.tsx:55` calls `shouldRefuse`, but no test frames the app. Slice S6b | `web/app/src/main.tsx` |
+| F9 | Low | **Fixed** (engine #749, browser #706 and #758). Engine: `tests/unit/test_webapi_pdf_javascript.py` opens `sensitive` and `xref_gap`, renders and copy-saves them with MuPDF's `pdf_js_supported` at 0 and the `/OpenAction` JavaScript kept. Browser: `web/app/e2e/features/security.spec.ts:115` runs the `/OpenAction` fixtures and asserts no dialog, console message or new page (the spec was not run in the PR that closed this) | `scripts/make_fixtures.py:574,583,792-794`; `web/app/e2e/features/security.spec.ts:115` |
+| F10 | Low | **Fixed**. The wiring is tested: `web/app/e2e/features/security.spec.ts:225-240` frames the app in a same-origin iframe and expects the refusal text, with no `#root` or loading screen. The check itself is `main.tsx:72-73` (`shouldRefuse`); `frame.test.ts` covers the pure function | `web/app/e2e/features/security.spec.ts:225-240`; `web/app/src/main.tsx:72-73` |
 | F11 | Low | **Open**. `"services/signing/"` is not pinned by a test. Slice S9 | `scripts/web_package.py:20` |
 | F12 | Low | (a) **Closed by other work**: `tests/unit/test_webapi_jobs.py` checks `BUSY` on a second prepare. (b) **Open**: client and engine limits are still linked only by comments; no drift test. Slice S4b | `web/app/src/documents/openFile.ts`, `webapi/limits.py` |
 | F13 | Low | **Open**. `webapi/__init__.py` still imports `MAX_JSON_DEPTH` by value; no test asserts "nested too deeply". Slice S4b | `src/pdfeditor/webapi/__init__.py:38, 237` |
-| F14 | Low | **Partly fixed** (W8.6). The three Pages actions in `web-deploy.yml` are pinned by commit SHA (`tests/unit/test_workflow_action_pins.py`). **Fixed** (wheel provenance): the release notes record the web engine wheel's file name and sha256 (`release.yml`, from `web-perf.yml`'s outputs); each Pages deploy records it in its step summary. Other workflows' actions are still tag-pinned (follow-up issue) | `web/spike/versions.json`, `.github/workflows/web-deploy.yml`, `tests/unit/test_workflow_action_pins.py` |
+| F14 | Low | **Partly fixed** (W8.6). The three Pages actions in `web-deploy.yml` are pinned by commit SHA (`tests/unit/test_workflow_action_pins.py`). **Fixed** (wheel provenance): the release notes record the web engine wheel's file name and sha256 (`release.yml`, from `web-perf.yml`'s outputs); each Pages deploy records it in its step summary. Every external action in every workflow is pinned to a commit SHA (the test checks all of `.github/workflows`); the local reusable-workflow calls (`./.github/workflows/...`) are not pinned because they are repository paths. | `web/spike/versions.json`, `.github/workflows/web-deploy.yml`, `tests/unit/test_workflow_action_pins.py` |
 | F15 | Low | **Open**. No `sw.test.ts` case for an unlisted same-origin GET. Slice S9 | `web/app/src/pwa/sw.test.ts` |
-| F16 | Low | **Open**. The five WebKit `test.fixme` messages still say "needs an issue", although #420 tracks it. Slice S6b | `web/app/e2e/features/crop.spec.ts:38` and four others |
+| F16 | Low | **Fixed (no fixme left)**. A grep of `web/app/e2e` finds no `test.fixme`, no "needs an issue" message and no `style-src` check, so the WebKit skips this finding named are gone. Whether a WebKit CSP check should come back, and under which issue, is not decided here | `web/app/e2e` (grep, 2026-11-30) |
 
 **Totals on main:** critical 0 · high 0 · medium 3 · low 13. Fixed: F1, F2, F4, and F3 once this PR
 merges. Closed by other work: F5, F12 (a). Fixed in the F9 PRs (#749, #706, #758): F9. Fixed in the S2b
-PR: F7 (browser specs pending, see §4.1). Open: F6, F8, F10, F11, F12 (b), F13, F14, F15, F16 (9 items).
+PR: F7 (browser specs pending, see §4.1). Fixed in the re-check at `556b9da6`: F6, F10, F16. Open: F8,
+F11, F12 (b), F13, F14, F15 (6 items).
 
 **Fixed after the review (not findings in the original report):**
 
