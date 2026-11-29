@@ -84,8 +84,6 @@ async function addRectangle(page: Page): Promise<void> {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // Firefox is tracked in #420.
-  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a click selects, a Ctrl-click adds, Delete removes: the panel lists none', async ({
