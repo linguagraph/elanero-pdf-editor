@@ -633,7 +633,7 @@ The Python PDF stack (`model`, `engine`, `core`, `services`) runs in Pyodide ins
 
 **W9 Build, release and docs, #142**
 
-- [ ] **W9.1** CI: build wheels and front end _(partial: ci_changes.py skips desktop CI for web-only PRs (#145), the web gate and web-pytest always report (#229, #240), and the docs workflow ignores docs/web; web build jobs pending)_
+- [x] **W9.1** CI: build wheels and front end _(done: ci_changes.py skips desktop CI for web-only PRs (#145); the web gate and web-pytest always report and are required (#229, #240); web-pytest builds the web package, stages the engine assets and builds the app with the 40 MB size gate on every web PR; web-browser runs the PR browser specs (passed on PR #853); web-deploy builds on main; the docs workflow ignores docs/web. web-browser stays non-required by owner decision.)_
 - [x] **W9.2** Deploy to GitHub Pages under `/app/` _(done: app deployed to GitHub Pages; gzip sizes within the 40 MB budget)_
 - [x] **W9.3** User guide: "Web version" page
 - [x] **W9.4** `PRIVACY.md` and landing page
