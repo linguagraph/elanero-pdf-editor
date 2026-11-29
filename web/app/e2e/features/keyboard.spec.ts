@@ -157,8 +157,40 @@ test('nested dialog: Esc closes Keyboard Shortcuts first, then Preferences; focu
   await expect(shortcuts).toBeVisible();
   await expectFocusWithin(page, shortcuts, 'Keyboard Shortcuts opened');
 
-  // `.last()` is lazy: after Esc it would name Preferences, so the count is what proves the close.
+  // PROBE (#837): sample the focus once per animation frame for about 1 s after Esc.
+  await page.evaluate(() => {
+    const w = window as unknown as { __probe: string[] };
+    w.__probe = [];
+    const describe = (el: Element | null): string => {
+      if (!el) return 'null';
+      const h = el as HTMLElement;
+      return `${h.tagName.toLowerCase()}[${h.getAttribute('aria-label') ?? ''}|${(h.textContent ?? '').trim().slice(0, 30)}]`;
+    };
+    const start = performance.now();
+    const frame = (): void => {
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).map((d) => {
+        const title = (d.getAttribute('aria-label') ?? (d.textContent ?? '').trim()).slice(0, 25);
+        return `${title}:inert=${d.closest('[inert]') !== null}:hasFocus=${d.contains(document.activeElement)}`;
+      });
+      const btn = Array.from(document.querySelectorAll('button')).find(
+        (b) => (b.textContent ?? '').trim() === 'Keyboard Shortcuts…',
+      );
+      w.__probe.push(
+        `t=${Math.round(performance.now() - start)} active=${describe(document.activeElement)} ` +
+          `shortcutsBtnInert=${btn ? btn.closest('[inert]') !== null : 'absent'} ` +
+          `shortcutsBtnFocused=${btn === document.activeElement} dialogs=[${dialogs.join(', ')}]`,
+      );
+      if (performance.now() - start < 1000) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(1200);
+  const samples = await page.evaluate(() => (window as unknown as { __probe: string[] }).__probe);
+  console.log(`PROBE #837 (${test.info().project.name}):\n${samples.join('\n')}`);
+  await test.info().attach('probe-837-focus.txt', { body: samples.join('\n') });
+
+  // `.last()` is lazy: after Esc it would name Preferences, so the count is what proves the close.
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(prefs).toBeVisible();
   await expect(shortcutsButton).toBeFocused();
