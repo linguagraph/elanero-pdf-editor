@@ -287,8 +287,9 @@
   }
 }
 
-/* At phone width the fit buttons and the presets toggle are hidden to keep the bar on one row; all
-   three stay in the View tab (#849). */
+/* At phone width the fit buttons and the presets toggle are hidden to keep the bar on one row.
+   Fit Width, Fit Page and Actual Size stay in the View tab (#849); the zoom presets are not in it,
+   so a percentage can be typed in the zoom box. */
 .app-frame[data-tier='phone'] .doc-status-fit,
 .app-frame[data-tier='phone'] .doc-status-presets-toggle {
   display: none;
