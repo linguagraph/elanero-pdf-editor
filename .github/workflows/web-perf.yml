@@ -58,6 +58,10 @@ jobs:
     name: web-perf
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    # Reads the wheel's attestation for the verify step below (W8.6 F14). The callers grant the same.
+    permissions:
+      contents: read
+      attestations: read
     outputs:
       wheel_file: ${{ steps.wheel.outputs.wheel_file }}
       wheel_sha256: ${{ steps.wheel.outputs.wheel_sha256 }}
@@ -147,6 +151,23 @@ jobs:
             echo "wheel_file=$wheel"
             echo "wheel_sha256=$(cut -d' ' -f1 wheel.sha256)"
           } >> "$GITHUB_OUTPUT"
+
+      # W8.6 F14: the wheel needs a build attestation from one of this repository's builders (the
+      # web-site job of web-deploy.yml, or web-pytest.yml, on main). A missing or invalid one fails here.
+      - name: Verify the wheel's build attestation (gh attestation verify)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          wheel=$(ls web/spike/dist/wheel-build/*.whl)
+          for builder in web-deploy.yml web-pytest.yml; do
+            if gh attestation verify "$wheel" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/$builder"; then
+              exit 0
+            fi
+          done
+          echo "::error::no build attestation from web-deploy.yml or web-pytest.yml verifies $wheel"
+          exit 1
 
       - name: Set up the host Python (fixtures, the web package and the staging)
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

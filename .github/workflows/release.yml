@@ -40,12 +40,21 @@ jobs:
 
   ci:
     needs: version
+    # Grants what ci.yml's web-tests job (web-pytest.yml) requests for the wheel attestation (W8.6 F14).
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/ci.yml
 
   # The W8.3 web perf check of this commit against the baseline_ref in tests/perf/budgets.json (the
   # previous release, moved by RELEASING.md). A failed check blocks the release, as the desktop budgets do.
   web-perf:
     needs: version
+    # Grants web-perf.yml's read of the wheel attestation (W8.6 F14).
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/web-perf.yml
     with:
       head_ref: ${{ github.sha }}

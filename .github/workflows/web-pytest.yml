@@ -40,6 +40,12 @@ jobs:
     name: web-pytest
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # The attestation of the wheel built on main (W8.6 F14). Granted here, not for the workflow, and
+    # the callers (ci.yml, release.yml) grant the same, since a called workflow cannot widen them.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Check out
         if: ${{ inputs.run_web != 'false' }}
@@ -169,6 +175,14 @@ jobs:
             '{route: $route, pyodide: $pyodide, pyodideBuild: $pyodide_build, pymupdfTag: $pymupdf_tag,
               pymupdfCommit: $commit, hostPython: $python, emscripten: $emscripten, wheel: $wheel,
               wheelSha256: $wheel_sha, coldBuildSeconds: $seconds}' > "$GITHUB_WORKSPACE/web/spike/out/build-info.json"
+
+      # Provenance (W8.6 F14): only the main build is attested. The deploy and perf jobs verify this
+      # attestation with gh attestation verify before they use the wheel.
+      - name: Attest the built wheel (main only)
+        if: ${{ inputs.run_web != 'false' && github.ref == 'refs/heads/main' && steps.wheel-cache.outputs.cache-hit != 'true' && steps.versions.outputs.route == 'build' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: web/spike/dist/wheel-build/*.whl
 
       # Runs on a cache hit too: the wheel and wheel.sha256 come back from the cache together, and
       # the wheel is hashed again here, so a damaged or swapped cache entry fails the run.
