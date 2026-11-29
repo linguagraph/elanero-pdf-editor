@@ -3,7 +3,7 @@
 // confirmation. The leak test saves the applied file and checks it outside the browser (pikepdf and
 // pdfium, through the host replay): the marked text is gone from the extracted text, and the pixels
 // under the mark are the black fill, so the image under it is removed too.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   STAGED,
   fixture,
@@ -27,6 +27,28 @@ function redactBar(page: Page) {
 // The Redactions panel's rail button; its name gains the item count when there are marks.
 function redactionsRail(page: Page) {
   return page.getByRole('button', { name: /^Redactions/ });
+}
+
+// A line's box once two reads in a row agree. The text layer is laid out after the page paints, so
+// a box read while the line is still settling aims the drag at the wrong place (Firefox, #841).
+async function settledBox(
+  line: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  let last: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const now = JSON.stringify(await line.boundingBox());
+        const settled = now === last;
+        last = now;
+        return settled;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+  const box = await line.boundingBox();
+  if (box === null) throw new Error('the line has no box');
+  return box;
 }
 
 test.describe('engine staged', () => {
@@ -147,17 +169,19 @@ test.describe('engine staged', () => {
     await openProtect(page);
 
     // Select the email line and the SSN line by a drag from the line's left edge to past its right
-    // edge (as text.spec.ts drags), one Mark Text press each.
-    for (const text of ['Email: jane', 'SSN: 123']) {
+    // edge (as text.spec.ts drags), one Mark Text press each. Each press is waited on (the count
+    // goes up) before the next drag, so the second selection never races the first mark.
+    for (const [index, text] of ['Email: jane', 'SSN: 123'].entries()) {
       const line = page.locator('.page-text-line', { hasText: text }).first();
       await expect(line).toBeVisible();
-      const box = await line.boundingBox();
-      if (box === null) throw new Error(`no box for the line ${text}`);
+      const box = await settledBox(line);
       await page.mouse.move(box.x + 1, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width + 4, box.y + box.height / 2, { steps: 10 });
       await page.mouse.up();
       await page.getByRole('button', { name: 'Mark Text', exact: true }).click();
+      const count = redactBar(page).getByText(`${index + 1} marked`, { exact: true });
+      await expect(count).toBeVisible();
     }
     await expect(redactBar(page).getByText('2 marked', { exact: true })).toBeVisible();
 
