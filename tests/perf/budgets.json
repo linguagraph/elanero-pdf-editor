@@ -100,11 +100,11 @@
       "fixture": "perf_mixed_10",
       "pct": 15,
       "abs_ms": 300,
-      "enforce": false,
-      "baseline_ms": null,
-      "baseline_date": null,
-      "baseline_machine": null,
-      "note": "PROVISIONAL: HEAD fails only when it is more than 15% AND more than 300 ms slower than the baseline_ref build (src/perf/compare.ts). Not gated until web-perf (W8.3 S4b) runs it; then set enforce to true."
+      "enforce": true,
+      "baseline_ms": 6135,
+      "baseline_date": "2026-11-29",
+      "baseline_machine": "GitHub ubuntu runner, web-perf run 46270334982 (HEAD median only; the paired baseline_ref build did not run, PAIRED false)",
+      "note": "Enforced (owner decision). HEAD fails only when it is more than 15% AND more than 300 ms slower than the baseline_ref build (src/perf/compare.ts). baseline_ms is the HEAD median of that run, recorded so the row can be enforced; the paired rule does not use it. Until baseline_ref names a commit with web/app, the row is skipped, not failed."
     },
     {
       "id": "W3",
@@ -127,11 +127,11 @@
       "stat": "median of the per-run maxima",
       "fixture": "perf_mixed_1000",
       "limit_ms": 50,
-      "enforce": false,
-      "baseline_ms": null,
-      "baseline_date": null,
-      "baseline_machine": null,
-      "note": "PROVISIONAL: the 50 ms limit (W1.4 section 14) is not yet measured on a CI runner, so the rule is not enforced (enforce false) until a baseline run is recorded."
+      "enforce": true,
+      "baseline_ms": 0,
+      "baseline_date": "2026-11-29",
+      "baseline_machine": "GitHub ubuntu runner, web-perf run 46270334982 (median of 5 per-run maxima; 0 means no task reached the 50 ms long-task threshold)",
+      "note": "Enforced (owner decision): the 50 ms limit (W1.4 section 14). baseline_ms is the measured median of run 46270334982, recorded so the row can be enforced."
     },
     {
       "id": "W8",
