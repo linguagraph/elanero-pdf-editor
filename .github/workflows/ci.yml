@@ -113,6 +113,11 @@ jobs:
     # The web-pytest run (web-pytest.yml, reusable). It always runs, so its check "web-tests /
     # web-pytest" always reports; its steps run only when the pull request changes the web.
     needs: changes
+    # Grants web-pytest.yml's attestation of the main wheel (W8.6 F14); a called workflow cannot widen them.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/web-pytest.yml
     with:
       run_web: ${{ needs.changes.outputs.web }}

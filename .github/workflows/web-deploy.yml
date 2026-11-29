@@ -40,6 +40,11 @@ jobs:
     runs-on: ubuntu-latest
     # The cold PyMuPDF wasm build (route 3) takes longer than the 30 minutes of the rest of the job.
     timeout-minutes: 120
+    # Attests the wheel when this job builds it on main (W8.6 F14). The caller (docs.yml) grants the same.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,6 +181,13 @@ jobs:
               pymupdfCommit: $commit, hostPython: $python, emscripten: $emscripten, wheel: $wheel,
               wheelSha256: $wheel_sha, coldBuildSeconds: $seconds}' > "$GITHUB_WORKSPACE/web/spike/out/build-info.json"
 
+      # Provenance (W8.6 F14): only the main build is attested, the same build as web-pytest.yml's.
+      - name: Attest the built wheel (main only)
+        if: ${{ github.ref == 'refs/heads/main' && steps.wheel-cache.outputs.cache-hit != 'true' && steps.versions.outputs.route == 'build' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: web/spike/dist/wheel-build/*.whl
+
       # Runs on a cache hit too: the wheel and wheel.sha256 come back from the cache together, and
       # the wheel is hashed again here, so a damaged or swapped cache entry fails the run.
 
@@ -186,6 +198,24 @@ jobs:
           test -f wheel.sha256 || { echo "::error::wheel.sha256 missing from the wheel cache"; exit 1; }
           sha256sum -c wheel.sha256
           echo "Engine wheel: $(ls *.whl), sha256 $(cut -d' ' -f1 wheel.sha256)" >> "$GITHUB_STEP_SUMMARY"
+
+      # W8.6 F14: the wheel needs a build attestation from one of this repository's builders (this
+      # workflow's web-site job on main, or web-pytest.yml on main). A missing or invalid one fails
+      # the run here, before the wheel is zipped or staged.
+      - name: Verify the wheel's build attestation (gh attestation verify)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          wheel=$(ls web/spike/dist/wheel-build/*.whl)
+          for builder in web-deploy.yml web-pytest.yml; do
+            if gh attestation verify "$wheel" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/$builder"; then
+              exit 0
+            fi
+          done
+          echo "::error::no build attestation from web-deploy.yml or web-pytest.yml verifies $wheel"
+          exit 1
 
       # Outside web/app/public/engine-assets, which the staging script clears first.
       - name: Build the web zip and copy the engine inputs out of the way

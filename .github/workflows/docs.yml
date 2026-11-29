@@ -54,4 +54,5 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      attestations: write # web-deploy.yml's web-site job attests the wheel it builds on main (W8.6 F14)
     uses: ./.github/workflows/web-deploy.yml

@@ -88,6 +88,7 @@ def test_the_docs_workflow_builds_strictly_and_deploys_from_main() -> None:
         "contents": "read",
         "pages": "write",
         "id-token": "write",
+        "attestations": "write",
     }
     assert "permissions" not in jobs["site"]
     build_steps = jobs["site"]["steps"]
