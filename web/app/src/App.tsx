@@ -215,6 +215,9 @@ export function App({
   // Keyboard Shortcuts (W4.5 S2): opened from Preferences only. It opens above Preferences, which
   // keeps its unsaved draft.
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // The dialog opened from Preferences (#837) is a second instance, rendered inside Preferences; the
+  // command's instance above stays closed then.
+  const [prefsShortcutsOpen, setPrefsShortcutsOpen] = useState(false);
   // The ribbon's compact and collapse choices (W4.3a S2). The page keeps its own copy, so a toggle
   // works even where the browser refuses to store it; a saved change (from Preferences too) wins.
   const [ribbonPrefs, setRibbonPrefs] = useState<RibbonPrefs>(() => {
@@ -1236,7 +1239,15 @@ export function App({
         // clearing reloads the page, which would lose its unsaved edits. A file still queued or
         // opening (docs.pending) counts too: it can finish while the confirmation is showing.
         hasDocuments={docs.tabs.tabs.length > 0 || docs.pending.length > 0}
-        onShowShortcuts={() => setShortcutsOpen(true)}
+        onShowShortcuts={() => setPrefsShortcutsOpen(true)}
+        shortcutsDialog={
+          <ShortcutsDialog
+            isOpen={prefsShortcutsOpen}
+            onClose={() => setPrefsShortcutsOpen(false)}
+            registry={REGISTRY}
+            state={state}
+          />
+        }
         clearData={clearData}
         loadTranslationInfo={loadTranslationInfo}
         fonts={fonts}

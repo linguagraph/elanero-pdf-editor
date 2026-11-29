@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type ReactNode,
 } from 'react';
 import { Checkbox, Radio, RadioGroup, TextField, Label, Input } from 'react-aria-components';
 import { t } from '../i18n/t';
@@ -60,6 +61,10 @@ export interface PreferencesDialogProps {
   reloadPage?: () => void;
   // Opens the Keyboard Shortcuts dialog above this one; the draft here is kept (W4.5 D3).
   onShowShortcuts?: () => void;
+  // The Keyboard Shortcuts dialog, rendered inside this dialog's overlay (#837): its focus scope is
+  // then nested in Preferences', so Preferences' focus containment does not pull the focus back
+  // while the Shortcuts dialog closes. The App owns its open state.
+  shortcutsDialog?: ReactNode;
   // The translation service's languages and privacy link (translation.info). Left out in tests and
   // when the engine is not ready: the page then offers only the app's language.
   loadTranslationInfo?: TranslationInfoLoader;
@@ -115,6 +120,7 @@ export function PreferencesDialog({
   clearData = () => clearLocalData(),
   reloadPage = () => window.location.reload(),
   onShowShortcuts = () => undefined,
+  shortcutsDialog = null,
   loadTranslationInfo,
   fonts,
 }: PreferencesDialogProps) {
@@ -136,6 +142,7 @@ export function PreferencesDialog({
         loadTranslationInfo={loadTranslationInfo}
         fonts={fonts}
       />
+      {shortcutsDialog}
     </Overlay>
   );
 }
