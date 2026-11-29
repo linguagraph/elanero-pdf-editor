@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { t } from '../i18n/t';
 import './layout.css';
@@ -32,6 +32,7 @@ export function Overlay({
       }}
     >
       <Modal className="overlay-modal">
+        <ReturnFocus />
         <Dialog className="overlay-dialog">
           {({ close }) => (
             <>
@@ -52,4 +53,24 @@ export function Overlay({
       </Modal>
     </ModalOverlay>
   );
+}
+
+// Returns focus to the element that opened this dialog, on unmount (#837). react-aria's useDialog
+// starts a 500 ms timer on mount that can move focus onto the dialog itself, and FocusScope's
+// restore acts only when focus is on BODY. So when a dialog closes after that timer fired (for
+// example Keyboard Shortcuts, opened from Preferences), focus stays on the wrong element. This
+// runs synchronously on unmount and only when focus has fallen to BODY, so it never overrides a
+// focus the user has moved elsewhere.
+function ReturnFocus() {
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      const active = document.activeElement;
+      if ((active === null || active === document.body) && opener instanceof HTMLElement) {
+        if (opener.isConnected) opener.focus();
+      }
+    },
+    [opener],
+  );
+  return null;
 }
