@@ -183,6 +183,12 @@ jobs:
           SELECT_GREP: ${{ inputs.grep }}
           SELECT_REPEAT: ${{ inputs.repeat_each }}
         run: |
+          # The input is typed as a number, so 2.5 is possible; reject it here rather than fail in the test
+          # arithmetic below.
+          if [ -n "$SELECT_REPEAT" ] && ! [[ "$SELECT_REPEAT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::repeat_each must be a whole number"
+            exit 2
+          fi
           args=()
           if [ -n "$SELECT_GREP" ]; then args+=(--grep "$SELECT_GREP"); fi
           if [ -n "$SELECT_REPEAT" ] && [ "$SELECT_REPEAT" -gt 1 ]; then args+=(--repeat-each="$SELECT_REPEAT" --retries=0); fi
