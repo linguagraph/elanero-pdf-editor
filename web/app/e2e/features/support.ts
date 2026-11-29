@@ -113,6 +113,25 @@ export async function runCommentsList(page: Page): Promise<void> {
     .click({ timeout: 30_000 });
 }
 
+// Runs one command button of the Comment tab (the markup commands, W7.1a). Like runCommentsList, the
+// button is in the row when it fits and in "More commands" when it does not (#830), so either place
+// runs the same command; the wait is bounded so a missing button fails with a message.
+export async function runCommentCommand(page: Page, command: string): Promise<void> {
+  await openCommentTab(page);
+  const inRow = page.locator(`.ribbon [data-command="${command}"]`);
+  const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
+  await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
+  if (await inRow.isVisible()) {
+    await inRow.click({ timeout: 30_000 });
+    return;
+  }
+  await more.click();
+  await page
+    .getByRole('dialog', { name: 'More commands', exact: true })
+    .locator(`[data-command="${command}"]`)
+    .click({ timeout: 30_000 });
+}
+
 // Counts the dark pixels of one rendered page canvas. A blank canvas gives 0; a page with text
 // gives more. The sample is every 17th pixel, which is enough to tell a painted page from a blank.
 // Only opaque pixels count: the engine renders RGBA, so the unpainted background is transparent
