@@ -155,6 +155,7 @@ export function StatusControls({
             title={t('pill.zoomPresets')}
             aria-expanded={listOpen}
             aria-controls={listId}
+            className="doc-status-presets-toggle"
             onClick={() => setListOpen(!listOpen)}
           >
             <Icon name="chevron-down" />
@@ -191,6 +192,7 @@ export function StatusControls({
           type="button"
           aria-label={t('view.fitWidth')}
           title={t('view.fitWidth')}
+          className="doc-status-fit"
           aria-pressed={fit === 'width'}
           onClick={() => onZoom({ fit: 'width' })}
         >
@@ -200,6 +202,7 @@ export function StatusControls({
           type="button"
           aria-label={t('view.fitPage')}
           title={t('view.fitPage')}
+          className="doc-status-fit"
           aria-pressed={fit === 'page'}
           onClick={() => onZoom({ fit: 'page' })}
         >

@@ -286,3 +286,10 @@
     min-height: var(--size-touch-target);
   }
 }
+
+/* At phone width the fit buttons and the presets toggle are hidden to keep the bar on one row; all
+   three stay in the View tab (#849). */
+.app-frame[data-tier='phone'] .doc-status-fit,
+.app-frame[data-tier='phone'] .doc-status-presets-toggle {
+  display: none;
+}

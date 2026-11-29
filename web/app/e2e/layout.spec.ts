@@ -246,6 +246,54 @@ test('phone width (390 px): the ribbon shows the collapsed form, no horizontal p
   expect(await horizontalOverflow(page)).toBe(0);
 });
 
+// The phone header under a touch pointer (#849): the icons sit on one line, and the app menu scrolls
+// in a short window instead of running off the bottom of it.
+test.describe('mobile header under a touch pointer (#849)', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('the menu, quick-access, search and Help icons share one centre line at 390 px', async ({
+    page,
+  }) => {
+    await openAtWidth(page, 390, 844);
+    const icons = page.locator(
+      '.app-frame-header .app-menu-button svg, .app-frame-header .quick-access [data-command] svg, .app-frame-header .ribbon-search-button svg, .app-frame-header .ribbon-help svg',
+    );
+    const centres = await icons.evaluateAll((els) =>
+      els
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => r.y + r.height / 2),
+    );
+    expect(centres.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThanOrEqual(2);
+  });
+
+  test('the app menu scrolls in a 390 by 480 window and its bottom stays inside the window', async ({
+    page,
+  }) => {
+    await openAtWidth(page, 390, 480);
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    const popover = page.locator('.app-menu-popover');
+    await expect(popover).toBeVisible();
+    expect(await popover.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
+
+    const metrics = await popover.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      bottom: el.getBoundingClientRect().bottom,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.bottom).toBeLessThanOrEqual(480);
+
+    const before = await popover.evaluate((el) => el.scrollTop);
+    await popover.evaluate((el) => {
+      el.scrollTop = 40;
+    });
+    const after = await popover.evaluate((el) => el.scrollTop);
+    expect(after).toBeGreaterThan(before);
+  });
+});
+
 // An open right panel fills the full height of its region, and its list scrolls inside it. No
 // document can be opened here (the engine assets are not staged), so the panel markup of the real
 // components is put into the frame, and the real stylesheet measures it. This checks the CSS chain
@@ -684,16 +732,29 @@ test.describe('status bar size (#808)', () => {
       }
     });
 
-    test('status bar at 390 by 844: at most two rows, the bar at most 100 px, no horizontal scroll', async ({
+    test('status bar at 390 by 844: one row, the bar at most 50 px, fit and presets hidden, no horizontal scroll', async ({
       page,
     }) => {
       await openOneDocument(page, 390, 844);
       expect(await horizontalOverflow(page)).toBe(0);
       const bar = await page.locator('.app-frame-status').boundingBox();
       if (bar === null) throw new Error('no status bar');
-      expect(bar.height).toBeLessThanOrEqual(100);
-      const rows = new Set((await controlBoxes(page)).map((box) => Math.round(box.y)));
-      expect(rows.size).toBeLessThanOrEqual(2);
+      expect(bar.height).toBeLessThanOrEqual(50);
+
+      // The two fit buttons and the presets toggle are hidden at phone width (they stay in View).
+      await expect(page.locator('.doc-status-fit')).toHaveCount(2);
+      for (const fit of await page.locator('.doc-status-fit').all()) {
+        await expect(fit).toBeHidden();
+      }
+      await expect(page.locator('.doc-status-presets-toggle')).toBeHidden();
+
+      // The hidden buttons have no box, so only the visible controls are in the row.
+      const controls = (await controlBoxes(page)).filter((box) => box.w > 0);
+      const first = controls[0];
+      if (first === undefined) throw new Error('no status bar controls');
+      for (const box of controls) {
+        expect(Math.abs(box.y - first.y)).toBeLessThanOrEqual(2);
+      }
     });
   });
 });

@@ -227,6 +227,9 @@
 
 .app-menu-popover {
   min-width: 220px;
+  /* A short window (a phone in landscape, or a tall text size) scrolls the menu, not the page. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
@@ -383,6 +386,11 @@
 .app-frame[data-tier='phone'] .ribbon-collapsed .ribbon-tabs {
   order: 1;
   flex-basis: 100%;
+}
+
+/* The phone bar keeps the start controls (the app menu and quick access) on the left. */
+.app-frame[data-tier='phone'] .ribbon-collapsed .ribbon-start {
+  margin-inline-end: auto;
 }
 
 .ribbon-help {
@@ -553,6 +561,11 @@
   .ribbon-more {
     min-width: var(--size-touch-target);
     min-height: var(--size-touch-target);
+  }
+
+  /* Centre each quick-access icon in its 44 px box, so it lines up with the menu button (#849). */
+  .quick-access .ribbon-command {
+    justify-content: center;
   }
 }
 

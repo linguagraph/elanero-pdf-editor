@@ -240,6 +240,11 @@
   color: var(--color-text-muted);
 }
 
+/* Less side padding on a phone, so the page and zoom controls fit on one row (#849). */
+.app-frame[data-tier='phone'] .app-frame-status {
+  padding: 2px var(--space-1);
+}
+
 .panel {
   display: flex;
   flex: 1 1 auto;
