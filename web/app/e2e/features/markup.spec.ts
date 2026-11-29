@@ -23,8 +23,6 @@ function thread(list: Locator, text: string): Locator {
 
 test.describe('engine staged', () => {
   test.skip(!STAGED, 'engine assets are not staged (scripts/stage_engine_assets.mjs); not run');
-  // Firefox is tracked in #420.
-  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: tracked in #420');
   test.use({ viewport: { width: 1920, height: 1080 } });
 
   test('a highlight from a selected word: the panel lists it, undo and redo follow, the saved file keeps it', async ({
