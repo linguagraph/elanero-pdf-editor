@@ -78,6 +78,41 @@ test.describe('engine staged', () => {
     await context.unroute(`${FOREIGN}**`);
   });
 
+  test('trusted types enforce the policy allow-list: an unlisted policy and a raw string are refused', async ({
+    page,
+  }) => {
+    // The CSP sets require-trusted-types-for 'script' and allows only the policies elanero-worker-url
+    // and elanero-sw-url (csp.ts). Under that enforcement, a policy with any other name throws, and a
+    // raw string given to the Worker constructor throws instead of loading. Both are refusals the
+    // browser makes, so the probe reads the thrown error names, not app code. Only Chromium ships
+    // Trusted Types today; Firefox and WebKit skip this test.
+    await openApp(page);
+    const supported = await page.evaluate(() => 'trustedTypes' in globalThis);
+    test.skip(
+      !supported,
+      'Trusted Types is not supported in this browser (only Chromium ships it); not run',
+    );
+
+    const outcome = await page.evaluate(() => {
+      type TrustedTypesLike = { createPolicy: (name: string, rules: object) => unknown };
+      const tt = (globalThis as unknown as { trustedTypes: TrustedTypesLike }).trustedTypes;
+      const thrown = (fn: () => unknown): string => {
+        try {
+          fn();
+          return 'no error';
+        } catch (error) {
+          return error instanceof Error ? error.name : String(error);
+        }
+      };
+      return {
+        policy: thrown(() => tt.createPolicy('not-listed', {})),
+        worker: thrown(() => new Worker('data:text/javascript,')),
+      };
+    });
+    expect(outcome.policy, 'createPolicy with a name the CSP does not list').toBe('TypeError');
+    expect(['TypeError', 'SecurityError'], 'Worker from a raw string').toContain(outcome.worker);
+  });
+
   test('a link annotation does not navigate the page on click', async ({ page, context }) => {
     // W5.3 is built: a web link asks first in the "Open link?" dialog (links.spec.ts covers the
     // confirm and the refused kinds). This test pins the no-navigation half: the click shows the
