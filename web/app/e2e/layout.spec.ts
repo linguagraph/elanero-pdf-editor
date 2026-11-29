@@ -746,10 +746,13 @@ test.describe('status bar size (#808)', () => {
       for (const fit of await page.locator('.doc-status-fit').all()) {
         await expect(fit).toBeHidden();
       }
+      await expect(page.locator('.doc-status-presets-toggle')).toHaveCount(1);
       await expect(page.locator('.doc-status-presets-toggle')).toBeHidden();
 
-      // The hidden buttons have no box, so only the visible controls are in the row.
+      // The hidden buttons have no box, so only the visible controls are in the row. The minimum
+      // makes a missing bar fail instead of passing with a single visible control.
       const controls = (await controlBoxes(page)).filter((box) => box.w > 0);
+      expect(controls.length).toBeGreaterThanOrEqual(5);
       const first = controls[0];
       if (first === undefined) throw new Error('no status bar controls');
       for (const box of controls) {

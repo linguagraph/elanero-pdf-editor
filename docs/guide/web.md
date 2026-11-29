@@ -336,8 +336,9 @@ message saying whether it was added.
   view does not move.
 - **Zoom.** The same bar holds the zoom box (type a percentage, or open the list of presets), the
   zoom minus and plus, and the Fit width and Fit page buttons. The bar is the same height at all
-  times. On a phone the Fit width and Fit page buttons and the presets list are hidden to keep the
-  bar on one row; the same three are in the View tab.
+  times. On a phone the Fit width and Fit page buttons and the presets toggle are hidden to keep
+  the bar on one row. The Fit Width and Fit Page commands stay in the View tab, with Actual Size.
+  The zoom presets are not in the View tab, so on a phone type a percentage in the zoom box.
 - **Back and Forward.** The **Back** and **Forward** buttons are in the ribbon's Home tab, in the
   Navigate group, and on Alt+Left and Alt+Right. They return to pages you jumped from, or went to
   from a thumbnail, and go forward again. A small move of one page is not
