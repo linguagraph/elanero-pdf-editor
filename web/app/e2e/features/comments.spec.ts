@@ -9,29 +9,13 @@ import {
   STAGED,
   fixture,
   openApp,
+  openCommentTab,
   openPdf,
   recordHostCheck,
+  runCommentsList,
   saveDownload,
   watchPage,
 } from './support';
-
-// On WebKit the first engine calls after a file opens can pass their 3 to 5 s deadline. The app then
-// shows "Elanero is still working", a modal that makes the rest of the page inert until Wait is
-// pressed. Wait only closes it and leaves the engine running (engine.notResponding), so a flow
-// presses it and carries on; the flow's own assertions still check the result.
-async function pressWaitIfStillWorking(page: Page): Promise<void> {
-  const dialog = page.getByRole('dialog', { name: 'Elanero is still working' });
-  await dialog.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => undefined);
-  if (await dialog.isVisible()) {
-    await dialog.getByRole('button', { name: 'Wait', exact: true }).click();
-  }
-}
-
-// The Comment tab of the ribbon holds the sticky note and the rectangle tool.
-async function openCommentTab(page: Page): Promise<void> {
-  await pressWaitIfStillWorking(page);
-  await page.locator('.ribbon [role="tab"]', { hasText: /^Comment$/ }).click();
-}
 
 // A point at (x, y) CSS pixels from the top left of a page's box, in the viewport.
 async function pointOn(page: Page, index: number, x: number, y: number) {
@@ -46,27 +30,6 @@ async function openComments(page: Page): Promise<Locator> {
   const list = page.getByRole('list', { name: 'Comment threads' });
   await expect(list).toBeVisible();
   return list;
-}
-
-// Runs the Comment tab's Comments List command (W7.1b S1). The ribbon keeps the groups that fit in
-// its row and moves the rest to "More commands" (W4.3a S3). At 1920 px Chromium fits the Manage
-// group, but WebKit's wider text does not, so the button is only in the menu there (#718). Either
-// place runs the same command button; the wait is bounded, so a missing button fails with a message
-// instead of the click waiting out the test.
-async function runCommentsList(page: Page): Promise<void> {
-  await openCommentTab(page);
-  const inRow = page.locator('.ribbon [data-command="comments-list"]');
-  const more = page.locator('.ribbon').getByRole('button', { name: 'More commands', exact: true });
-  await expect(inRow.or(more).first()).toBeVisible({ timeout: 30_000 });
-  if (await inRow.isVisible()) {
-    await inRow.click({ timeout: 30_000 });
-    return;
-  }
-  await more.click();
-  await page
-    .getByRole('dialog', { name: 'More commands', exact: true })
-    .locator('[data-command="comments-list"]')
-    .click({ timeout: 30_000 });
 }
 
 // The panel opens from the Comment tab's Comments List button, which shows it.
