@@ -1,7 +1,7 @@
 name: Web end-to-end (W8.1)
 
 # The W8.1 feature round trips (web/app/e2e/features, their config playwright.features.config.ts)
-# one job per browser. It runs nightly on Chromium only, after the 03:00 CI nightly has warmed the
+# one job per browser. It runs nightly on all three browsers (#718), after the 03:00 CI nightly has warmed the
 # PyMuPDF wheel cache. By hand, `browsers` picks chromium (default), webkit, firefox or all (W8.1
 # section 3; W8.5 slice 1). It is not a required check and does not run on pull requests.
 #
@@ -62,9 +62,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The nightly (schedule) runs Chromium only; Firefox and WebKit stay off it until the feature
-        # failures are fixed (#718). By hand, `browsers` picks one browser, or all three (#420 needs WebKit).
-        browser: ${{ fromJSON(github.event_name == 'schedule' && '["chromium"]' || inputs.browsers == 'all' && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browsers)) }}
+        # The nightly (schedule) runs all three browsers (#718), so a Firefox or WebKit regression shows up
+        # without a manual dispatch. By hand, `browsers` picks one browser, or all three (#420 needs WebKit).
+        browser: ${{ fromJSON(github.event_name == 'schedule' && '["chromium","firefox","webkit"]' || inputs.browsers == 'all' && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browsers)) }}
         # Each browser's feature suite is split by Playwright's --shard. WebKit and Firefox run three
         # shards each (a WebKit run was cancelled about eight minutes in, so each job is kept shorter);
         # Chromium runs one. The exclude entries drop the shards a browser does not have.
