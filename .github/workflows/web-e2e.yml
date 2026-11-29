@@ -24,6 +24,18 @@ on:
           - webkit
           - firefox
           - all
+      # Optional filter for the feature round trips (#837): a Playwright --grep pattern, and a --repeat-each
+      # count (above 1 also sets --retries=0). Empty and 1 by default, so a run is unchanged; used to measure a flaky test.
+      grep:
+        description: "Playwright --grep pattern for the feature round trips (empty: all)"
+        type: string
+        required: false
+        default: ""
+      repeat_each:
+        description: "Playwright --repeat-each count for the feature round trips (1: once)"
+        type: number
+        required: false
+        default: 1
       # W8.2 S4 (docs/web/design/W8.2-visual-golden.md, D6): rewrites the web UI screenshot references in
       # tests/golden/web/linux and uploads them as the web-ui-snapshots artifact. The nightly run never sets it.
       update_snapshots:
@@ -167,7 +179,20 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OPEN: never
           E2E_WORKERS: ${{ matrix.browser == 'webkit' && '2' || vars.E2E_WORKERS || '4' }}
-        run: npx playwright test -c playwright.features.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }} --reporter=list,html
+          # Passed through env, not interpolated into the script, so an input cannot inject shell.
+          SELECT_GREP: ${{ inputs.grep }}
+          SELECT_REPEAT: ${{ inputs.repeat_each }}
+        run: |
+          # The input is typed as a number, so 2.5 is possible; reject it here rather than fail in the test
+          # arithmetic below.
+          if [ -n "$SELECT_REPEAT" ] && ! [[ "$SELECT_REPEAT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::repeat_each must be a whole number"
+            exit 2
+          fi
+          args=()
+          if [ -n "$SELECT_GREP" ]; then args+=(--grep "$SELECT_GREP"); fi
+          if [ -n "$SELECT_REPEAT" ] && [ "$SELECT_REPEAT" -gt 1 ]; then args+=(--repeat-each="$SELECT_REPEAT" --retries=0); fi
+          npx playwright test -c playwright.features.config.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }} --reporter=list,html "${args[@]}"
 
       - name: Resource log after the feature round trips
         if: ${{ always() }}

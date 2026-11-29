@@ -155,7 +155,10 @@ test('nested dialog: Esc closes Keyboard Shortcuts first, then Preferences; focu
   await page.keyboard.press('Enter');
   const shortcuts = page.getByRole('dialog').last();
   await expect(shortcuts).toBeVisible();
-  await expectFocusWithin(page, shortcuts, 'Keyboard Shortcuts opened');
+  // The focus lands in the dialog after its autofocus frame, so poll for it rather than read it once (#837).
+  await expect
+    .poll(() => shortcuts.evaluate((node) => node.contains(document.activeElement)))
+    .toBe(true);
 
   // `.last()` is lazy: after Esc it would name Preferences, so the count is what proves the close.
   await page.keyboard.press('Escape');
