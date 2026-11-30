@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata  # THROWAWAY M0.4
 
 ROOT = Path(SPECPATH).parent
 GENERATED = ROOT / "build" / "generated"
@@ -80,6 +80,8 @@ a = Analysis(
             "data/branding/elanero/README.txt",
         ],
     )
+    # THROWAWAY M0.4: mcp's version metadata for importlib.metadata in the frozen exe
+    + copy_metadata("mcp")
     # license texts written by scripts/build_exe.py (AGPL notice + third-party notices)
     + [(str(GENERATED / "THIRD_PARTY_NOTICES.txt"), "pdfeditor/data"),
        (str(ROOT / "LICENSE"), "pdfeditor/data")],

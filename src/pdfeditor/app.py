@@ -85,6 +85,10 @@ def _option_value(argv: list[str], name: str) -> str | None:
 
 
 def run(argv: list[str]) -> int:
+    if any(f in argv for f in ("--mcp-probe", "--mcp-probe-http")):  # THROWAWAY M0.4 spike
+        from pdfeditor._m04_probe import main as _m04  # THROWAWAY M0.4
+
+        return _m04(argv)
     if "--self-test" in argv:
         from pdfeditor.selftest import run_self_test
 
