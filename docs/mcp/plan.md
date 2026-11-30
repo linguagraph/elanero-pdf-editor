@@ -20,7 +20,7 @@ Elanero becomes a local Model Context Protocol (MCP) server. An MCP host (Claude
 Code, VS Code and others) starts `Elanero.exe` and reads, searches and edits PDFs through Elanero's
 own engine, with the same safety rules as the app: every change is an undoable action, saves go
 through temp, verify and atomic replace, forms and signatures are never silently flattened, and
-redaction is checked for leaks. Elanero also serves **Agent Skills over MCP** (SEP-2640): Markdown
+redaction is checked for leaks. Elanero also serves **Agent Skills over MCP** (SEP-2640; deferred, see M2): Markdown
 instructions, versioned with the server, that teach an agent to use these tools safely.
 
 Documents stay on the user's machine. The server is a local process started by the host.
@@ -32,7 +32,7 @@ In scope:
 - A headless MCP core in `pdfeditor.mcp` over the actions layer (`pdfeditor.actions`), services and
   core: read tools, an allowlist of action tools, undo, redo, save and save-as, resources and long
   jobs with progress.
-- Skills over MCP (`io.modelcontextprotocol/skills`), bundled in `src/pdfeditor/data/skills/`.
+- Skills over MCP (`io.modelcontextprotocol/skills`), bundled in `src/pdfeditor/data/skills/`. _(Deferred: see M2.)_
 - A stdio transport in the shipped executable, an MCPB bundle for Claude Desktop, and config
   snippets for other hosts.
 - Desktop integration: Preferences, an activity log, and (after v1) a live mode that edits the
@@ -121,7 +121,9 @@ Slices, line estimates and test locations for each task are in
 - [ ] M1.7 Redaction safety (leak report surfaced; save refused while a leak is unresolved).
 - [ ] M1.8 Long jobs with progress and cancellation (progress plumbing with OCR and optimize; then merge, split and extract-pages tools).
 
-### M2: Agent Skills over MCP (SEP-2640) · [#880](https://github.com/linguagraph/elanero-pdf-editor/issues/880) · depends on M1.1
+### M2: DEFERRED (owner decision 2026-11-30: no skills in v1; revisit when a released mcp SDK includes the skills module) · Agent Skills over MCP (SEP-2640) · [#880](https://github.com/linguagraph/elanero-pdf-editor/issues/880) · depends on M1.1
+
+_Out of the active plan. The tasks below are kept as the design on record; none is planned for v1._
 
 - [ ] M2.1 Filesystem-backed skills provider over `data/skills/`.
 - [ ] M2.2 Catalogue content: `pdf-basics`, `redaction`, `page-assembly`, `review-and-comments`, `forms-and-signatures-safety`, `search-ocr-export`.
@@ -155,7 +157,7 @@ Slices, line estimates and test locations for each task are in
 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
 - [ ] M6.2 Adversarial fixtures.
-- [ ] M6.3 Conformance suite in CI (nightly and release).
+- [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
 - [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency).
 - [ ] M6.5 User guide checked end to end, with troubleshooting.
 - [ ] M6.6 Release.
@@ -175,6 +177,7 @@ are recorded under "Owner decisions" in [design/m0.md](design/m0.md#owner-decisi
    destructive tools carry `destructiveHint: true`.
 6. WebMCP ships in the public web app, feature-detected, with no visible UI until Chrome ships it.
 7. GitHub Pages hosts no MCP server and no skill copies; M5 depends on M1 only (owner, 2026-11-30).
+8. Agent Skills over MCP (SEP-2640) are deferred for v1 (owner decision 2026-11-30): no skills module, no `skills/*` methods, no skills capability. Revisit when a released mcp SDK includes the skills module. The SDK pin (decision 2) stays; skills are no longer a reason for it.
 
 ## Review checklist (Sonnet 5.5)
 
