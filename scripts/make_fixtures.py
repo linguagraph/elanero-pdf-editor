@@ -1394,6 +1394,33 @@ def form_fields() -> None:
     _save(doc, "form_fields.pdf")
 
 
+def form_field_types() -> None:
+    """One widget of each type the listing maps: a combo box with a value, a list box, a radio
+    button, a signature field and a push button. Built here on desktop, because PyMuPDF's
+    add_widget fails under Pyodide (a radio button is validated against a parent that is not
+    yet in the document: "bad xref"), so the tests read this file instead of building it."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    specs = [
+        (pymupdf.PDF_WIDGET_TYPE_COMBOBOX, "Country", "Denmark", pymupdf.Rect(72, 100, 300, 120)),
+        (pymupdf.PDF_WIDGET_TYPE_LISTBOX, "Pick", "", pymupdf.Rect(72, 130, 300, 170)),
+        (pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON, "Size", "", pymupdf.Rect(72, 180, 90, 198)),
+        (pymupdf.PDF_WIDGET_TYPE_SIGNATURE, "Sig1", "", pymupdf.Rect(72, 210, 300, 260)),
+        (pymupdf.PDF_WIDGET_TYPE_BUTTON, "Go", "", pymupdf.Rect(72, 280, 160, 300)),
+    ]
+    for kind, name, value, rect in specs:
+        widget = pymupdf.Widget()
+        widget.field_type = kind
+        widget.field_name = name
+        widget.rect = rect
+        if kind == pymupdf.PDF_WIDGET_TYPE_COMBOBOX:
+            widget.choice_values = ["Bulgaria", "Denmark"]
+        if value:
+            widget.field_value = value
+        page.add_widget(widget)
+    _save(doc, "form_field_types.pdf")
+
+
 def annotations_signed() -> None:
     """The annotations sample with a signature field and /SigFlags 3, so the catalog says it is
     signed while the comments stay (a flatten of a signed document keeps the signature field and
@@ -1706,6 +1733,7 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "comments_overlap": comments_overlap,
     "annotations_form": annotations_form,
     "form_fields": form_fields,
+    "form_field_types": form_field_types,
     "annotations_signed": annotations_signed,
     "damaged_pubsec_filter": damaged_pubsec_filter,
 }
