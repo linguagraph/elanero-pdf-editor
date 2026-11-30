@@ -103,12 +103,14 @@ Slices, line estimates and test locations for each task are in
 
 ### M0: Design, decisions and spikes (Opus 5.5) · [#878](https://github.com/linguagraph/elanero-pdf-editor/issues/878)
 
-- [ ] M0.1 Plan file (this file) and the AGENTS.md line naming Phase M.
-- [ ] M0.2 Design note [design/m0.md](design/m0.md).
-- [ ] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note).
-- [ ] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note).
-- [ ] M0.5 Owner decisions recorded in the note (the six from the tracking issue, plus any the spikes raise).
-- [ ] M0.6 Slice plan for M1 to M6.
+_Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure", in [design/m0.md](design/m0.md#owner-decisions)). The open spike checks are carried to M3.1 and M5.1._
+
+- [x] M0.1 Plan file (this file) and the AGENTS.md line naming Phase M.
+- [x] M0.2 Design note [design/m0.md](design/m0.md).
+- [ ] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note). _(partial: PASS in both builds; 1,000 round trips, 1 MiB line, Node spawn, orphan kill, stderr separation and cold start carried to M3.1)_
+- [ ] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note). _(partial: size, version and core conformance recorded; Pyodide import check carried to M5.1, not a gate)_
+- [x] M0.5 Owner decisions recorded in the note (the six from the tracking issue, plus any the spikes raise).
+- [x] M0.6 Slice plan for M1 to M6.
 
 ### M1: Headless MCP core · [#879](https://github.com/linguagraph/elanero-pdf-editor/issues/879) · depends on M0
 
@@ -133,7 +135,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M3: Transports, packaging and install · [#881](https://github.com/linguagraph/elanero-pdf-editor/issues/881) · depends on M1 and the M0.3/M0.4 results
 
-- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it).
+- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30).
 - [ ] M3.2 Self-test of the server in the frozen exe; size budget held.
 - [ ] M3.3 MCPB bundle for Claude Desktop, from the same build.
 - [ ] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`).
@@ -149,7 +151,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
 
-- [ ] M5.1 Design note `docs/mcp/design/m5.md`.
+- [ ] M5.1 Design note `docs/mcp/design/m5.md`. Records the Pyodide import check of the `mcp` SDK carried from M0.4 (not a gate).
 - [ ] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`).
 - [ ] M5.3 Install section in the user guide.
 
@@ -170,8 +172,9 @@ are recorded under "Owner decisions" in [design/m0.md](design/m0.md#owner-decisi
 1. Separate plan file and Phase M naming: `docs/mcp/plan.md`, branches `phase-m-<task-id>-<short-name>`.
 2. The official `mcp` SDK, pinned to a minor range: **confirmed (2.3.x) 2026-11-30**, after M0.4.
    The in-house stdio JSON-RPC fallback is not needed.
-3. stdio from `Elanero.exe --mcp`. **Conditional on M0.3**; fallback: a console launcher
-   `elanero-mcp.exe` in the folder (onedir) build.
+3. stdio from `Elanero.exe --mcp`. **Confirmed by M0.3 (PASS in both builds)**; the remaining checks
+   run in M3.1, and only if one fails there: a console launcher `elanero-mcp.exe` in the folder (onedir)
+   build (M3.1b).
 4. v1 is a separate headless process that works on files; live mode is M4.3.
 5. Save-as to a new path in an allowed folder by default; overwriting is opt-in per folder;
    destructive tools carry `destructiveHint: true`.
