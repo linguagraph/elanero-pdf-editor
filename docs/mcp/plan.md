@@ -88,7 +88,7 @@ AGENTS.md "Agent roles and the issue procedure" applies to every task:
 1. An Opus 5.5 design note at `docs/mcp/design/<task-id>.md` when the task needs one beyond
    [design/m0.md](design/m0.md) (M4.3 and M5.1 do). The owner approves; the coordinator merges design
    PRs by hand, never with auto-merge.
-2. Haiku 5.5 implements **one slice per PR, at most 400 production lines**, on branch
+2. Haiku 5.5 implements **one slice per PR, at most 600 production lines**, on branch
    `phase-m-<task-id>-<short-name>` (for example `phase-m-m1.2-handles`), from an up-to-date
    `origin/main` in its own worktree.
 3. Sonnet 5.5 reviews with `gh pr review --comment`, using the checklist below; fixes go on the same
@@ -113,6 +113,8 @@ _Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure"
 - [x] M0.6 Slice plan for M1 to M6.
 
 ### M1: Headless MCP core · [#879](https://github.com/linguagraph/elanero-pdf-editor/issues/879) · depends on M0
+
+_Design: [design/m1.md](design/m1.md) (merged in PR 890; 13 slices, decisions D1 to D36, cap 600 lines per PR)._
 
 - [ ] M1.1 Package skeleton, `server/discover`, SDK dependency, import-linter contracts.
 - [ ] M1.2 Handles and file policy (`open_document`, `close_document`).
@@ -186,7 +188,7 @@ are recorded under "Owner decisions" in [design/m0.md](design/m0.md#owner-decisi
 
 Every Phase M implementation PR is checked against this list, in addition to AGENTS.md:
 
-- [ ] The slice matches its contract in [design/m0.md](design/m0.md) and stays within 400 production lines.
+- [ ] The slice matches its contract in [design/m0.md](design/m0.md) and stays within 600 production lines.
 - [ ] `pdfeditor.mcp` imports no `ui`, `webapi`, PyMuPDF or Qt; `lint-imports` passes with the contracts unchanged except as the slice says.
 - [ ] Every engine call holds `session.lock`; every mutation goes through an action or Command; no PyMuPDF object leaves the engine.
 - [ ] No path is opened or written without the file policy (`mcp/paths.py`); no new way to widen the allowed folders exists in any tool.
