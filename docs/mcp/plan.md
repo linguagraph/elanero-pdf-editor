@@ -1,0 +1,196 @@
+# Phase M: Elanero MCP server (tools and Agent Skills over MCP)
+
+Tracking issue: [#877](https://github.com/linguagraph/elanero-pdf-editor/issues/877). One sub-issue per
+stage: M0 [#878](https://github.com/linguagraph/elanero-pdf-editor/issues/878), M1
+[#879](https://github.com/linguagraph/elanero-pdf-editor/issues/879), M2
+[#880](https://github.com/linguagraph/elanero-pdf-editor/issues/880), M3
+[#881](https://github.com/linguagraph/elanero-pdf-editor/issues/881), M4
+[#882](https://github.com/linguagraph/elanero-pdf-editor/issues/882), M5
+[#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883), M6
+[#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884). Design notes go in
+`docs/mcp/design/`; the first is [design/m0.md](design/m0.md), which holds the evidence, the
+detailed design, the slice plan and the owner decisions this plan refers to.
+
+This phase is **separate from `PLAN.md`**. Its tasks are ticked here and in their stage issue, never
+in `PLAN.md`.
+
+## Goal
+
+Elanero becomes a local Model Context Protocol (MCP) server. An MCP host (Claude Desktop, Claude
+Code, VS Code and others) starts `Elanero.exe` and reads, searches and edits PDFs through Elanero's
+own engine, with the same safety rules as the app: every change is an undoable action, saves go
+through temp, verify and atomic replace, forms and signatures are never silently flattened, and
+redaction is checked for leaks. Elanero also serves **Agent Skills over MCP** (SEP-2640): Markdown
+instructions, versioned with the server, that teach an agent to use these tools safely.
+
+Documents stay on the user's machine. The server is a local process started by the host.
+
+## Scope
+
+In scope:
+
+- A headless MCP core in `pdfeditor.mcp` over the actions layer (`pdfeditor.actions`), services and
+  core: read tools, an allowlist of action tools, undo, redo, save and save-as, resources and long
+  jobs with progress.
+- Skills over MCP (`io.modelcontextprotocol/skills`), bundled in `src/pdfeditor/data/skills/`.
+- A stdio transport in the shipped executable, an MCPB bundle for Claude Desktop, and config
+  snippets for other hosts.
+- Desktop integration: Preferences, an activity log, and (after v1) a live mode that edits the
+  document open in the window.
+- WebMCP tools in the browser app, feature-detected (M5).
+
+Out of scope (for now):
+
+- Digital signing, the certificate store, and anything that touches a PIN or token. Signing tools are
+  never exposed.
+- Password-protected PDFs in v1, so passwords never pass through the model.
+- Remote or multi-user hosting. **Owner decision of 2026-11-30: GitHub Pages hosts no MCP server and
+  no skill copies. Pages only serves the web app, whose in-page WebMCP tools are stage M5.**
+  Pages is static (GET only, no server code), so it cannot answer MCP's JSON-RPC POSTs, and a server
+  hosted elsewhere would have to receive the user's PDFs.
+- Streamable HTTP on localhost (needs its own design note if a host ever requires it).
+- MCP Apps (`ui://` views), Sampling, Roots and Logging (the last three are deprecated in the
+  2026-07-28 spec).
+- Forms authoring (as in the rest of the project).
+
+## Architecture
+
+```
+pdfeditor.ui | pdfeditor.webapi | pdfeditor.mcp     front ends, independent of each other
+pdfeditor.actions                                     typed, undoable actions (REGISTRY)
+pdfeditor.services                                    search, text, assembly, OCR, optimize, ...
+pdfeditor.core                                        DocumentSession, safe save, ENGINE_LOCK, jobs
+pdfeditor.engine                                      Protocols + MuPDF backend
+pdfeditor.model                                       pure dataclasses (+ the shared type walk)
+```
+
+- `pdfeditor.mcp` is a third independent front end beside `ui` and `webapi` in the "Layered
+  architecture" contract. It imports `actions`, `services`, `core`, `model` and `bundle`, and is
+  added to the "no PyMuPDF" and "Qt-free" forbidden contracts. Nothing below it imports it. The
+  `--mcp` switch is dispatched in `pdfeditor.app` (outside the layer contract) before Qt is
+  imported. M4's live mode decides, in its own note, how `ui` talks to it.
+- Elanero's logic (tool table, handlers, file policy, handles) is plain Python with no SDK import;
+  a thin adapter binds it to the official `mcp` SDK. That keeps the in-house fallback cheap and lets
+  build scripts and the web generator read the tool table without the SDK.
+- Tool schemas are generated at development time into `src/pdfeditor/data/mcp/tools.json` by
+  `scripts/make_mcp_tools.py` (with `--check` for drift), from the action arg dataclasses through a
+  type walk shared with `scripts/make_web_types.py`. The exe reads the JSON through
+  `bundle.data_path()`; M5 generates the web's WebMCP definitions from the same JSON.
+- Stateless handles (SEP-2567): `open_document` returns an opaque `doc` handle that every other tool
+  takes. Handles live in an in-process LRU.
+- File access is limited to folders the user allows (`--allow-dir`, later Preferences). Writes create
+  new files by default; overwriting is opt-in per folder.
+
+## Workflow
+
+AGENTS.md "Agent roles and the issue procedure" applies to every task:
+
+1. An Opus 5.5 design note at `docs/mcp/design/<task-id>.md` when the task needs one beyond
+   [design/m0.md](design/m0.md) (M4.3 and M5.1 do). The owner approves; the coordinator merges design
+   PRs by hand, never with auto-merge.
+2. Haiku 5.5 implements **one slice per PR, at most 400 production lines**, on branch
+   `phase-m-<task-id>-<short-name>` (for example `phase-m-m1.2-handles`), from an up-to-date
+   `origin/main` in its own worktree.
+3. Sonnet 5.5 reviews with `gh pr review --comment`, using the checklist below; fixes go on the same
+   branch and are re-reviewed.
+4. Auto-merge only after the review, the owner's approval and green required checks (and a checked
+   web-e2e run when M5 touches browser specs). Then tick the task here and in its stage issue.
+
+## Tasks
+
+Slices, line estimates and test locations for each task are in
+[design/m0.md, "Slice plan"](design/m0.md#slice-plan-m1-to-m6).
+
+### M0: Design, decisions and spikes (Opus 5.5) · [#878](https://github.com/linguagraph/elanero-pdf-editor/issues/878)
+
+- [ ] M0.1 Plan file (this file) and the AGENTS.md line naming Phase M.
+- [ ] M0.2 Design note [design/m0.md](design/m0.md).
+- [ ] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note).
+- [ ] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note).
+- [ ] M0.5 Owner decisions recorded in the note (the six from the tracking issue, plus any the spikes raise).
+- [ ] M0.6 Slice plan for M1 to M6.
+
+### M1: Headless MCP core · [#879](https://github.com/linguagraph/elanero-pdf-editor/issues/879) · depends on M0
+
+- [ ] M1.1 Package skeleton, `server/discover`, SDK dependency, import-linter contracts.
+- [ ] M1.2 Handles and file policy (`open_document`, `close_document`).
+- [ ] M1.3 Read tools (shared type walk first; then text, search, render, metadata, outline; then annotations, forms, signatures, page objects, attachments).
+- [ ] M1.4 Action tools from the allowlist (`tools.json` generator; then decoding, dispatch and error mapping).
+- [ ] M1.5 Undo, redo, save and save-as, with the round-trip test.
+- [ ] M1.6 Resources (`elanero://doc/<handle>/page/<n>.png` and `.../text`).
+- [ ] M1.7 Redaction safety (leak report surfaced; save refused while a leak is unresolved).
+- [ ] M1.8 Long jobs with progress and cancellation (progress plumbing with OCR and optimize; then merge, split and extract-pages tools).
+
+### M2: Agent Skills over MCP (SEP-2640) · [#880](https://github.com/linguagraph/elanero-pdf-editor/issues/880) · depends on M1.1
+
+- [ ] M2.1 Filesystem-backed skills provider over `data/skills/`.
+- [ ] M2.2 Catalogue content: `pdf-basics`, `redaction`, `page-assembly`, `review-and-comments`, `forms-and-signatures-safety`, `search-ocr-export`.
+- [ ] M2.3 Conformance and integrity tests (digests, sizes, frontmatter, limits, `sep-2640.yaml`).
+- [ ] M2.4 Frozen-exe check (spec collects `data/skills/**`; `--self-test` lists skills and checks a digest).
+- [ ] M2.5 (stretch) The same skills as a local Claude Code plugin folder, shipped with the desktop install only.
+
+### M3: Transports, packaging and install · [#881](https://github.com/linguagraph/elanero-pdf-editor/issues/881) · depends on M1 and the M0.3/M0.4 results
+
+- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it).
+- [ ] M3.2 Self-test of the server in the frozen exe; size budget held.
+- [ ] M3.3 MCPB bundle for Claude Desktop, from the same build.
+- [ ] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`).
+- [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves.
+- [ ] M3.6 Store (MSIX) and installer builds checked; limits recorded in the guide.
+
+### M4: Desktop integration · [#882](https://github.com/linguagraph/elanero-pdf-editor/issues/882) · depends on M3
+
+- [ ] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config).
+- [ ] M4.2 Activity log (tool, file name, result code, time; no document text).
+- [ ] M4.3 Live document mode (design note first).
+- [ ] M4.4 Confirmation for destructive calls in live mode.
+
+### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
+
+- [ ] M5.1 Design note `docs/mcp/design/m5.md`.
+- [ ] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`).
+- [ ] M5.3 Install section in the user guide.
+
+### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M2 to M5
+
+- [ ] M6.1 Security review `docs/mcp/security-review.md`.
+- [ ] M6.2 Adversarial fixtures.
+- [ ] M6.3 Conformance suite in CI (nightly and release).
+- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency).
+- [ ] M6.5 User guide checked end to end, with troubleshooting.
+- [ ] M6.6 Release.
+
+## Decisions
+
+The owner approved the plan in the tracking issue on 2026-11-30. The decisions, with their reasons,
+are recorded under "Owner decisions" in [design/m0.md](design/m0.md#owner-decisions). In short:
+
+1. Separate plan file and Phase M naming: `docs/mcp/plan.md`, branches `phase-m-<task-id>-<short-name>`.
+2. The official `mcp` SDK, pinned to a minor range. **Conditional on M0.4**; fallback: a small
+   in-house stdio JSON-RPC layer.
+3. stdio from `Elanero.exe --mcp`. **Conditional on M0.3**; fallback: a console launcher
+   `elanero-mcp.exe` in the folder (onedir) build.
+4. v1 is a separate headless process that works on files; live mode is M4.3.
+5. Save-as to a new path in an allowed folder by default; overwriting is opt-in per folder;
+   destructive tools carry `destructiveHint: true`.
+6. WebMCP ships in the public web app, feature-detected, with no visible UI until Chrome ships it.
+7. GitHub Pages hosts no MCP server and no skill copies; M5 depends on M1 only (owner, 2026-11-30).
+
+## Review checklist (Sonnet 5.5)
+
+Every Phase M implementation PR is checked against this list, in addition to AGENTS.md:
+
+- [ ] The slice matches its contract in [design/m0.md](design/m0.md) and stays within 400 production lines.
+- [ ] `pdfeditor.mcp` imports no `ui`, `webapi`, PyMuPDF or Qt; `lint-imports` passes with the contracts unchanged except as the slice says.
+- [ ] Every engine call holds `session.lock`; every mutation goes through an action or Command; no PyMuPDF object leaves the engine.
+- [ ] No path is opened or written without the file policy (`mcp/paths.py`); no new way to widen the allowed folders exists in any tool.
+- [ ] No signing, certificate, security (`security.set`/`security.remove`) or password input is reachable; password fields are fixed to `None`.
+- [ ] Every tool has its annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint: false`) from the allowlist, and `tools.json` is regenerated (`--check` clean).
+- [ ] Errors use the codes in the note's error table; no stack traces, paths or document text in error messages.
+- [ ] Document-derived text (page text, annotation contents, outline titles, metadata, file names inside the PDF) is returned only in fields marked as document content.
+- [ ] Output caps hold (characters, hits, pixels, pages per call) and are tested.
+- [ ] Nothing writes to the protocol stream except the transport; logs go to stderr or the log file.
+- [ ] Editing tools have a round-trip test (edit, save, reopen, assert; pikepdf opens it, pypdfium2 renders it); redaction has a leak test.
+- [ ] The tests fail on main (they test the change), and the PR names the checks it did not run (Pyodide, Playwright, exe build).
+- [ ] A new runtime dependency works frozen (hidden imports, data files, `DEV_EXCLUDES`), is recorded in `pyproject.toml`, and its licence is AGPL-compatible and in the notices.
+- [ ] User-facing changes update `docs/guide/`; the task is ticked here and in its stage issue, not in `PLAN.md`.
