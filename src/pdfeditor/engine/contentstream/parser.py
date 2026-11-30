@@ -7,7 +7,6 @@ Engine-neutral and pure Python: backends hand over raw stream bytes and get byte
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TypeAlias
 
 WHITESPACE = b"\x00\t\n\x0c\r "
 DELIMITERS = b"()<>[]{}/%"
@@ -29,9 +28,7 @@ class HexString(bytes):
     __slots__ = ()
 
 
-Operand: TypeAlias = (
-    int | float | bool | Name | bytes | list["Operand"] | dict[Name, "Operand"] | None
-)
+type Operand = int | float | bool | Name | bytes | list["Operand"] | dict[Name, "Operand"] | None
 
 
 @dataclass

@@ -23,7 +23,7 @@ saving too.
 ## Setup and commands
 
 ```sh
-uv venv --python 3.11 .venv
+uv venv --python 3.12 .venv
 uv pip install -e ".[dev]"            # add ",ocr,export" for optional features
 uv run python scripts/make_fixtures.py  # regenerate tests/fixtures/generated (git-ignored)
 uv run pytest                          # all tests; GUI tests need QT_QPA_PLATFORM=offscreen headless
@@ -148,7 +148,7 @@ No feature may need Python, an installer or an external tool at runtime.
 
 ## Coding conventions
 
-- Python ≥3.11, `from __future__ import annotations`, full type hints. `mypy --strict` applies to
+- Python ≥3.12, `from __future__ import annotations`, full type hints. `mypy --strict` applies to
   `model/`, `engine/base.py` and `core/`.
 - Ruff config in `pyproject.toml` (line length 100). Match surrounding code's naming and comment
   density; docstrings explain *why*, not *what*.
