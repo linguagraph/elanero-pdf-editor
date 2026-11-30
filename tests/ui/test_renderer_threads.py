@@ -86,7 +86,10 @@ def _collect(r: TileRenderer) -> tuple[list[TileKey], list[threading.Thread]]:
 
 def test_many_requests_are_cached_and_emitted_once(renderer: TileRenderer) -> None:
     emitted, threads = _collect(renderer)
-    before_none = sys.getrefcount(None)
+    # None and True are immortal on CPython 3.12+, so their refcounts are fixed and cannot
+    # show a leak. A private object is mortal and does.
+    sentinel = object()
+    before_sentinel = sys.getrefcount(sentinel)
     before_true = sys.getrefcount(True)
     keys = [_key(i) for i in range(2000)]
     for k in keys:
@@ -100,7 +103,7 @@ def test_many_requests_are_cached_and_emitted_once(renderer: TileRenderer) -> No
     # Emission happens on the thread that drains results, which is the GUI thread here.
     assert set(threads) == {threading.main_thread()}
     # A refcount error in the render path shows up as a drop in the shared singletons.
-    assert sys.getrefcount(None) >= before_none - 10
+    assert sys.getrefcount(sentinel) == before_sentinel
     assert sys.getrefcount(True) >= before_true - 10
 
 
