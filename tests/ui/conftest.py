@@ -52,6 +52,7 @@ def renderer(qtbot) -> Iterator[TileRenderer]:
     r = TileRenderer(RenderCache[QImage](64 * 1024 * 1024))
     yield r
     r.wait_idle()
+    r.shutdown()
 
 
 @pytest.fixture
