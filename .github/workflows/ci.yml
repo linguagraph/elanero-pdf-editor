@@ -312,7 +312,8 @@ jobs:
       - run: uv run python scripts/make_fixtures.py
       - run: uv run python scripts/fetch_tessdata.py
       - run: uv run pytest -n "${{ env.PYTEST_WORKERS }}" --ignore=tests/benchmarks
-      - run: uv run pytest tests/benchmarks
+      # Diagnostic (exit 134 abort): -X faulthandler plus -s stop pytest's capture from hiding the native stack.
+      - run: uv run python -X faulthandler -m pytest tests/benchmarks -v -s
 
       # The desktop performance numbers for the trend (perf-trend.yml, W8.3 S5). Kept 90 days; not on
       # pull requests. Written by tests/benchmarks/conftest.py, so it exists only after the budgets ran.
