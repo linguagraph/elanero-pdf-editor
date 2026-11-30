@@ -84,7 +84,33 @@ def _option_value(argv: list[str], name: str) -> str | None:
     return None
 
 
+def _mcp_spike() -> int:  # THROWAWAY M0.3 spike, never merged
+    import os
+    import tempfile
+
+    notes = [f"argv-ok stdin={sys.stdin!r} stdout={sys.stdout!r} stderr={sys.stderr!r}"]
+    line = ""
+    try:
+        line = sys.stdin.readline()
+        notes.append(f"read={line!r}")
+    except Exception as exc:
+        notes.append(f"read-error={exc!r}")
+    try:
+        sys.stdout.write(f"ECHO:{line.rstrip(chr(10))}\n")
+        sys.stdout.flush()
+        notes.append("write-ok")
+    except Exception as exc:
+        notes.append(f"write-error={exc!r}")
+    with open(
+        os.path.join(tempfile.gettempdir(), "elanero-mcp-spike.log"), "a", encoding="utf-8"
+    ) as f:
+        f.write(" | ".join(notes) + "\n")
+    return 0
+
+
 def run(argv: list[str]) -> int:
+    if "--mcp-spike" in argv:
+        return _mcp_spike()
     if "--self-test" in argv:
         from pdfeditor.selftest import run_self_test
 
