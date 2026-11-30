@@ -19,7 +19,7 @@ from pdfeditor.engine.base import ColorMode, RenderRequest, RenderResult
 from pdfeditor.model.geometry import Matrix
 from pdfeditor.ui.view.renderer import TileRenderer
 
-pytestmark = pytest.mark.gui
+pytestmark = [pytest.mark.gui, pytest.mark.desktop_only]
 
 PAGE_COUNT = 4
 
