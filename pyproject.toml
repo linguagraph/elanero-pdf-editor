@@ -38,7 +38,12 @@ build = ["pyinstaller>=6.10"]
 # The user guide site (docs/guide, mkdocs.yml). Docs tooling only: never a runtime dependency.
 # Pinned: the docs workflow installs exactly these. Both are MIT.
 docs = ["mkdocs==1.6.1", "mkdocs-material==9.8.2"]
+# The MCP server (pdfeditor.mcp, Phase M). Optional: the desktop app runs without it. The SDK is
+# pinned to the 2.3 line that the M0 design verified; jsonschema validates tool arguments (MIT).
+mcp = ["mcp>=2.3,<2.4", "jsonschema>=4.20"]
 dev = [
+    "mcp>=2.3,<2.4",  # tests/mcp/ run in CI's checks and test-windows jobs (D13)
+    "jsonschema>=4.20",
     "pytest>=9.2.0,<9.3",  # 9.2 breaks pytest-benchmark 5.3 (Function._nodeid)
     "pytest-qt>=4.3",
     "pytest-benchmark>=4.0",
@@ -73,6 +78,10 @@ exclude = ["*.md"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 
+[tool.ruff.lint.isort]
+# tests/mcp/ makes `src = ["src", "tests"]` treat `mcp` as first-party; the SDK is third-party (D36).
+known-third-party = ["mcp"]
+
 [tool.ruff.lint.per-file-ignores]
 # test data in Cyrillic/other scripts is intentional
 "tests/**" = ["RUF001"]
@@ -96,6 +105,8 @@ module = [
     "pdfeditor.actions.*",
     "pdfeditor.webapi",
     "pdfeditor.webapi.*",
+    "pdfeditor.mcp",
+    "pdfeditor.mcp.*",
 ]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
@@ -137,7 +148,9 @@ include_external_packages = true
 name = "Layered architecture"
 type = "layers"
 layers = [
-    "pdfeditor.ui | pdfeditor.webapi",
+    # The MCP server is a front end beside the UI and the web API: it may use every layer below,
+    # and no front end imports another (design m1.md 2.1).
+    "pdfeditor.ui | pdfeditor.webapi | pdfeditor.mcp",
     "pdfeditor.actions",
     "pdfeditor.services",
     "pdfeditor.core",
@@ -159,6 +172,7 @@ source_modules = [
     "pdfeditor.engine.registry",
     "pdfeditor.engine.contentstream",
     "pdfeditor.engine.deskew",
+    "pdfeditor.mcp",
 ]
 forbidden_modules = ["fitz", "pymupdf"]
 
@@ -175,3 +189,22 @@ name = "webapi stays Qt-free"
 type = "forbidden"
 source_modules = ["pdfeditor.webapi"]
 forbidden_modules = ["PySide6", "shiboken6"]
+
+[[tool.importlinter.contracts]]
+# The MCP server runs headless (CLI and host processes), so no Qt in its import graph.
+name = "MCP server stays Qt-free"
+type = "forbidden"
+source_modules = ["pdfeditor.mcp"]
+forbidden_modules = ["PySide6", "shiboken6"]
+
+[[tool.importlinter.contracts]]
+# Only the app's --mcp dispatch (pdfeditor.app, M3.1) starts the server; nothing else imports it.
+name = "Only the app starts the MCP server"
+type = "forbidden"
+source_modules = [
+    "pdfeditor.bundle",
+    "pdfeditor.licenses",
+    "pdfeditor.selftest",
+    "pdfeditor.__main__",
+]
+forbidden_modules = ["pdfeditor.mcp"]

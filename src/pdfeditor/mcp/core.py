@@ -1,0 +1,207 @@
+"""The request pipeline of the MCP server, with no SDK types (design m1.md 2.2 to 2.4, 2.14).
+
+:class:`McpCore` answers ``tools/list`` and runs the steps of ``tools/call`` in the order of design
+2.3. Every call runs on one engine worker thread: MuPDF is not thread-safe, and a host may pipeline
+calls. ``sdk.py`` is the only module that speaks the protocol; this one sees :class:`ClientInfo`.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import cache
+from typing import TYPE_CHECKING, Any
+
+import jsonschema
+
+from pdfeditor.core import engine_lock
+from pdfeditor.core.jobs import CancelToken
+from pdfeditor.mcp.catalogue import TOOLS, ClientNeed, ToolDef
+from pdfeditor.mcp.errors import (
+    INVALID_PARAMS,
+    MISSING_CLIENT_CAPABILITY,
+    ProtocolFault,
+    ToolError,
+    map_exception,
+)
+
+if TYPE_CHECKING:
+    from pdfeditor.mcp import ServerConfig
+
+log = logging.getLogger(__name__)
+
+# Collecting garbage under the engine lock costs tens of milliseconds on a big document, so it
+# runs at most once a second, not after every call (D16).
+_GC_INTERVAL = 1.0
+_NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+
+
+@dataclass(frozen=True, slots=True)
+class ClientInfo:
+    """What core needs to know about the caller. The SDK adapter fills it from the session."""
+
+    elicitation_form: bool = False
+    protocol_version: str = ""
+
+
+class ProgressSink:
+    """Receives progress for a long tool. M1.1 reports nothing; M1.8a forwards it to the client."""
+
+    def progress(self, done: float, total: float | None) -> None:
+        pass
+
+
+NO_PROGRESS = ProgressSink()
+
+
+@dataclass(frozen=True, slots=True)
+class ToolOutcome:
+    structured: Mapping[str, Any]
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class CallContext:
+    arguments: Mapping[str, Any]
+    client: ClientInfo
+    sink: ProgressSink
+    token: CancelToken
+
+
+Handler = Callable[[CallContext], ToolOutcome]
+
+
+@cache
+def _resolve(dotted: str) -> Handler:
+    """Import a handler named "package.module:function". Lazy, so an unused tool costs nothing."""
+    module_name, _, attribute = dotted.partition(":")
+    handler: Handler = getattr(importlib.import_module(module_name), attribute)
+    return handler
+
+
+def _pointer(path: Iterable[object]) -> str:
+    """A JSON pointer (RFC 6901) to where the arguments failed the schema, for example ``/pages/3``.
+
+    Only schema names and array indices reach here, never values the client chose.
+    """
+    return "/" + "/".join(str(part).replace("~", "~0").replace("/", "~1") for part in path)
+
+
+def _describe(tool: ToolDef) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "name": tool.name,
+        "title": tool.title,
+        "description": tool.description,
+        "inputSchema": dict(tool.input_schema) if tool.input_schema is not None else _NO_ARGUMENTS,
+        "annotations": {
+            "title": tool.title,
+            "readOnlyHint": tool.annotations.read_only,
+            "destructiveHint": tool.annotations.destructive,
+            "idempotentHint": tool.annotations.idempotent,
+            "openWorldHint": False,
+        },
+    }
+    if tool.output_schema is not None:
+        entry["outputSchema"] = dict(tool.output_schema)
+    return entry
+
+
+class McpCore:
+    """The tool table, the capability gate, argument validation and the engine worker."""
+
+    def __init__(self, config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> None:
+        self.config = config
+        by_name: dict[str, ToolDef] = {}
+        for tool in TOOLS if tools is None else tools:  # None is the real catalogue (D29, D30)
+            if tool.name in by_name:
+                raise ValueError(f"duplicate tool name: {tool.name}")
+            by_name[tool.name] = tool
+        self._tools = dict(sorted(by_name.items()))
+        self._validators: dict[str, Any] = {
+            name: jsonschema.Draft202012Validator(
+                dict(tool.input_schema) if tool.input_schema is not None else _NO_ARGUMENTS
+            )
+            for name, tool in self._tools.items()
+        }
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-engine")
+        self._last_collect = float("-inf")
+
+    def list_tools(self) -> list[dict[str, Any]]:
+        """Every tool, sorted by name, so two servers built alike answer with identical bytes."""
+        return [_describe(tool) for tool in self._tools.values()]
+
+    def submit(
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None,
+        client: ClientInfo,
+        sink: ProgressSink,
+        token: CancelToken,
+    ) -> Future[ToolOutcome]:
+        """Run :meth:`call_tool` on the engine worker. The SDK adapter awaits the future."""
+        return self._worker.submit(self._run, name, arguments, client, sink, token)
+
+    def call_tool(
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None,
+        client: ClientInfo,
+        sink: ProgressSink,
+        token: CancelToken,
+    ) -> ToolOutcome:
+        """The ``tools/call`` pipeline (design 2.3). Runs on the worker thread.
+
+        Raises :class:`ProtocolFault` for steps 1 and 2 (JSON-RPC) and :class:`ToolError` for
+        the rest (a tool error result). The handler runs only when every earlier step passed.
+        """
+        tool = self._tools.get(name)
+        if tool is None:  # step 1: an unknown name is malformed params, not a tool error
+            raise ProtocolFault(INVALID_PARAMS, f"Unknown tool: {name}")
+        if ClientNeed.ELICITATION_FORM in tool.client_needs and not client.elicitation_form:
+            raise ProtocolFault(  # step 2: refused before any argument is read (D1)
+                MISSING_CLIENT_CAPABILITY,
+                "The client must declare form elicitation for this tool.",
+                {"requiredCapabilities": {"elicitation": {"form": {}}}},
+            )
+        args = dict(arguments or {})
+        try:
+            self._validate(tool, args)  # step 3
+            outcome = _resolve(tool.handler)(CallContext(args, client, sink, token))  # step 7
+        except Exception as exc:
+            error = map_exception(exc)  # a ToolError comes back unchanged
+            log.info("tool %s: %s", name, error.code)
+            if error is exc:
+                raise
+            raise error from exc
+        log.info("tool %s: ok", name)
+        return outcome
+
+    def close(self) -> None:
+        """Stop the worker after the running call, then collect garbage under the lock."""
+        self._worker.shutdown(wait=True, cancel_futures=True)
+        engine_lock.collect()
+
+    def _run(
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None,
+        client: ClientInfo,
+        sink: ProgressSink,
+        token: CancelToken,
+    ) -> ToolOutcome:
+        try:
+            return self.call_tool(name, arguments, client, sink, token)
+        finally:
+            now = time.monotonic()
+            if now - self._last_collect >= _GC_INTERVAL:
+                engine_lock.collect()
+                self._last_collect = now
+
+    def _validate(self, tool: ToolDef, args: dict[str, Any]) -> None:
+        failure = next(iter(self._validators[tool.name].iter_errors(args)), None)
+        if failure is not None:
+            raise ToolError("INVALID_ARGS", _pointer(failure.absolute_path))
