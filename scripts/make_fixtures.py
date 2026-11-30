@@ -1369,6 +1369,96 @@ def annotations_form() -> None:
     src.close()
 
 
+def form_fields() -> None:
+    """One document with a text field, a checkbox and a read-only text field on page 1, and a
+    text field on a page rotated 90 degrees (page 2): the form-field listing (M1.3b) reports
+    names, types, values, read-only flags and rects in visible space."""
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842)
+    doc.new_page(width=595, height=842).set_rotation(90)
+    specs = [
+        (0, "Name1", pymupdf.PDF_WIDGET_TYPE_TEXT, "Ada", pymupdf.Rect(72, 500, 300, 520), 0),
+        (0, "Agree", pymupdf.PDF_WIDGET_TYPE_CHECKBOX, "Yes", pymupdf.Rect(72, 540, 90, 558), 0),
+        (0, "Id", pymupdf.PDF_WIDGET_TYPE_TEXT, "A-1", pymupdf.Rect(72, 580, 300, 600), 1),
+        (1, "Rotated", pymupdf.PDF_WIDGET_TYPE_TEXT, "R", pymupdf.Rect(100, 100, 260, 120), 0),
+    ]
+    for page_index, name, kind, value, rect, read_only in specs:
+        widget = pymupdf.Widget()
+        widget.field_type = kind
+        widget.field_name = name
+        widget.field_value = value
+        widget.rect = rect
+        if read_only:
+            widget.field_flags = pymupdf.PDF_FIELD_IS_READ_ONLY
+        doc[page_index].add_widget(widget)
+    _save(doc, "form_fields.pdf")
+
+
+def form_field_types() -> None:
+    """One widget of each type the listing maps: a combo box with a value, a list box, a radio
+    button, a signature field and a push button. The radio is built as a valid AcroForm group
+    (see _add_radio_group): add_widget on a radio fails on some PyMuPDF builds ("bad xref", it
+    validates the widget against a /Parent that is not in the document yet). The tests read
+    this file rather than building it, because add_widget also fails under Pyodide."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    specs = [
+        (pymupdf.PDF_WIDGET_TYPE_COMBOBOX, "Country", "Denmark", pymupdf.Rect(72, 100, 300, 120)),
+        (pymupdf.PDF_WIDGET_TYPE_LISTBOX, "Pick", "", pymupdf.Rect(72, 130, 300, 170)),
+        (pymupdf.PDF_WIDGET_TYPE_SIGNATURE, "Sig1", "", pymupdf.Rect(72, 210, 300, 260)),
+        (pymupdf.PDF_WIDGET_TYPE_BUTTON, "Go", "", pymupdf.Rect(72, 280, 160, 300)),
+    ]
+    for kind, name, value, rect in specs:
+        widget = pymupdf.Widget()
+        widget.field_type = kind
+        widget.field_name = name
+        widget.rect = rect
+        if kind == pymupdf.PDF_WIDGET_TYPE_COMBOBOX:
+            widget.choice_values = ["Bulgaria", "Denmark"]
+        if value:
+            widget.field_value = value
+        page.add_widget(widget)
+    _add_radio_group(doc, page, "Size", pymupdf.Rect(72, 180, 90, 198))
+    _save(doc, "form_field_types.pdf")
+
+
+def _add_radio_group(
+    doc: pymupdf.Document, page: pymupdf.Page, name: str, rect: pymupdf.Rect
+) -> None:
+    """A one-button radio group stored the way a valid AcroForm has it: a Btn parent field with
+    the radio flag (Ff bit 16, 32768) and /Kids that holds the widget, which has /Parent set,
+    and the parent listed in /AcroForm /Fields instead of the widget. The widget is added as a
+    checkbox because a radio fails in add_widget on some PyMuPDF builds ("bad xref"). Whether
+    add_widget already builds the parent depends on the build, so the parent is made here when
+    it is missing."""
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+    widget.field_name = name
+    widget.rect = rect
+    kid = page.add_widget(widget).xref
+    _, parent_ref = doc.xref_get_key(kid, "Parent")
+    if parent_ref == "null":
+        parent = doc.get_new_xref()
+        doc.update_object(parent, f"<< /FT /Btn /T ({name}) /Kids [{kid} 0 R] >>")
+        doc.xref_set_key(kid, "Parent", f"{parent} 0 R")
+        # The widget's own name and type come from the parent now (its full name is the parent's).
+        for key in ("T", "FT", "Ff"):
+            doc.xref_set_key(kid, key, "null")
+    else:
+        parent = int(parent_ref.split()[0])
+    doc.xref_set_key(parent, "Ff", "32768")
+    doc.xref_set_key(kid, "AS", "/Off")
+    catalog = doc.pdf_catalog()
+    _, fields = doc.xref_get_key(catalog, "AcroForm/Fields")
+    listed = [int(x) for x in fields[1:-1].replace("0 R", "").split()]
+    listed = [parent if x == kid else x for x in listed]
+    if parent not in listed:
+        listed.append(parent)
+    doc.xref_set_key(
+        catalog, "AcroForm/Fields", "[" + " ".join(f"{x} 0 R" for x in dict.fromkeys(listed)) + "]"
+    )
+
+
 def annotations_signed() -> None:
     """The annotations sample with a signature field and /SigFlags 3, so the catalog says it is
     signed while the comments stay (a flatten of a signed document keeps the signature field and
@@ -1680,6 +1770,8 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "comments_flags": comments_flags,
     "comments_overlap": comments_overlap,
     "annotations_form": annotations_form,
+    "form_fields": form_fields,
+    "form_field_types": form_field_types,
     "annotations_signed": annotations_signed,
     "damaged_pubsec_filter": damaged_pubsec_filter,
 }

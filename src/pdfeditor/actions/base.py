@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Any, TypeVar
 
 from pdfeditor.core.commands import Command, MacroCommand, SnapshotCommand
 from pdfeditor.core.session import DocumentSession
@@ -19,7 +19,7 @@ R = TypeVar("R")
 
 
 @dataclass(frozen=True, slots=True)
-class ActionResult(Generic[T]):
+class ActionResult[T]:
     label: str  # the undo label, as the desktop has always shown it
     value: T  # the action's own result (new indices, a count, ...) or None
     executed: bool = True  # False when there was nothing to do
@@ -95,7 +95,7 @@ def execute_all(session: DocumentSession, commands: Sequence[Command], label: st
     return True
 
 
-def snapshot(session: DocumentSession, label: str, op: Callable[[Document], R]) -> R:
+def snapshot[R](session: DocumentSession, label: str, op: Callable[[Document], R]) -> R:
     """Run ``op`` as one disk-backed snapshot step and return what it returned."""
     # Checked here as well as in each action: a refused execute would leave ``results`` empty.
     ensure_idle(session)

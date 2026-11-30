@@ -23,16 +23,25 @@ import inspect
 import io
 import sys
 import tokenize
-import types
 import typing
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
-from typing import Union, get_args, get_origin
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from pdfeditor.model.typeshape import (  # noqa: E402
+    DataclassRef,
+    EnumRef,
+    Field,
+    ListOf,
+    Nullable,
+    RecordOf,
+    Scalar,
+    Shape,
+    TypeWalk,
+)
 from pdfeditor.services.optimize import PRESETS  # noqa: E402
 from pdfeditor.webapi import METHODS, Method, dto  # noqa: E402
 from pdfeditor.webapi import jobs as job_specs  # noqa: E402
@@ -110,8 +119,6 @@ DEADLINE_CLASS: dict[str, str] = {
 IO_EXTRA_BYTES = 4 * 1024 * 1024
 IO_EXTRA_MS = 1_000
 
-_NONE = type(None)
-
 
 def _quote(text: str) -> str:
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
@@ -156,121 +163,81 @@ def _class_source(cls: type) -> tuple[list[str], dict[str, str]]:
     return [], {}
 
 
-class _Types:
-    """Collects the dataclasses and enums reachable from the call table, by name."""
-
-    def __init__(self) -> None:
-        self.classes: dict[str, type] = {}
-        self.enums: dict[str, type[Enum]] = {}
-        self._queue: list[type] = []
-
-    def _register(self, tp: type) -> str:
-        name = tp.__name__
-        is_enum = issubclass(tp, Enum)
-        own, other = (self.enums, self.classes) if is_enum else (self.classes, self.enums)
-        if name in other or (name in own and own[name] is not tp):
-            raise TypeError(f"two different types are named {name}")
-        if name not in own:
-            if is_enum:
-                values = [member.value for member in tp]
-                if not all(isinstance(value, str) for value in values):
-                    raise TypeError(f"{name} must have str values (W1.2 section 6)")
-            own[name] = tp  # type: ignore[assignment]
-            self._queue.append(tp)
-        return name
-
-    def ts(self, tp: object) -> str:
-        """The TypeScript type of a Python type hint (W1.2 section 6)."""
-        if tp is _NONE:
-            return "null"
-        if tp is bool:
-            return "boolean"
-        if tp is int or tp is float:
-            return "number"
-        if tp is str:
-            return "string"
-        if tp is bytes:
-            return "ArrayBuffer"
-        if tp is object:
-            return "unknown"
-        if tp is dto.JsonObject:
-            return "Record<string, unknown>"
-        origin = get_origin(tp)
-        args = get_args(tp)
-        if origin is Union or origin is types.UnionType:
-            rest = [arg for arg in args if arg is not _NONE]
-            if len(args) != 2 or len(rest) != 1:
-                raise TypeError(f"only X | None is supported, not {tp!r}")
-            return f"{self.ts(rest[0])} | null"
-        if origin is tuple and len(args) == 2 and args[1] is Ellipsis:
-            item = self.ts(args[0])
-            return f"({item})[]" if "|" in item else f"{item}[]"
-        if origin is dict and args[0] is str:
-            return f"Record<string, {self.ts(args[1])}>"
-        if isinstance(tp, type) and (issubclass(tp, Enum) or dataclasses.is_dataclass(tp)):
-            return self._register(tp)
-        raise TypeError(f"no TypeScript form for {tp!r} (W1.2 section 6)")
-
-    def drain(self) -> None:
-        """Visits the fields of every registered dataclass, which can register more types."""
-        while self._queue:
-            tp = self._queue.pop()
-            if dataclasses.is_dataclass(tp) and not issubclass(tp, Enum):
-                for hint in typing.get_type_hints(tp).values():
-                    self.ts(hint)
+_SCALAR_TS: dict[str, str] = {
+    "none": "null",
+    "bool": "boolean",
+    "int": "number",
+    "float": "number",
+    "str": "string",
+    "bytes": "ArrayBuffer",
+    "any": "unknown",
+    "json_object": "Record<string, unknown>",
+}
 
 
-def _decoder(tp: object, value: str, path: str, ctx: list[int]) -> str:
-    """The TypeScript expression that decodes ``value`` (a JS expression) of type ``tp``.
+def _ts(shape: Shape) -> str:
+    """The TypeScript type of a shape (W1.2 section 6)."""
+    if isinstance(shape, Scalar):
+        return _SCALAR_TS[shape.kind]
+    if isinstance(shape, Nullable):
+        return f"{_ts(shape.item)} | null"
+    if isinstance(shape, ListOf):
+        item = _ts(shape.item)
+        return f"({item})[]" if "|" in item else f"{item}[]"
+    if isinstance(shape, RecordOf):
+        return f"Record<string, {_ts(shape.item)}>"
+    return shape.cls.__name__  # an enum or a dataclass: its generated name
+
+
+def _decoder(shape: Shape, value: str, path: str, ctx: list[int]) -> str:
+    """The TypeScript expression that decodes ``value`` (a JS expression) of ``shape``.
 
     ``path`` is a JS expression for the field path in error details. ``ctx`` is a one-item
     counter that gives nested callbacks distinct parameter names.
     """
-    if tp is bool:
-        return f"expectBoolean({value}, {path})"
-    if tp is int:
-        return f"expectInteger({value}, {path})"
-    if tp is float:
-        return f"expectNumber({value}, {path})"
-    if tp is str:
-        return f"expectString({value}, {path})"
-    if tp is bytes:
-        return f"takeBinary({value}, ctx, {path})"
-    if tp is dto.JsonObject:
-        return f"expectObject({value}, {path})"
-    if tp is object:
-        return f"decodeJsonValue({value}, ctx, {path})"
-    origin = get_origin(tp)
-    args = get_args(tp)
-    if origin is Union or origin is types.UnionType:
-        rest = [arg for arg in args if arg is not _NONE]
+    if isinstance(shape, Scalar):
+        kind = shape.kind
+        if kind == "bytes":
+            return f"takeBinary({value}, ctx, {path})"
+        if kind == "any":
+            return f"decodeJsonValue({value}, ctx, {path})"
+        check = {
+            "bool": "expectBoolean",
+            "int": "expectInteger",
+            "float": "expectNumber",
+            "str": "expectString",
+            "json_object": "expectObject",
+        }.get(kind)
+        if check is None:
+            raise TypeError(f"no decoder for {kind!r}")
+        return f"{check}({value}, {path})"
+    if isinstance(shape, Nullable):
         ctx[0] += 1
         n = ctx[0]
-        inner = _decoder(rest[0], f"v{n}", f"p{n}", ctx)
+        inner = _decoder(shape.item, f"v{n}", f"p{n}", ctx)
         return f"orNull({value}, {path}, (v{n}, p{n}) => {inner})"
-    if origin is tuple:
+    if isinstance(shape, ListOf):
         ctx[0] += 1
         n = ctx[0]
-        inner = _decoder(args[0], f"item{n}", f"`${{{path}}}[${{index{n}}}]`", ctx)
+        inner = _decoder(shape.item, f"item{n}", f"`${{{path}}}[${{index{n}}}]`", ctx)
         return f"expectArray({value}, {path}).map((item{n}, index{n}) => {inner})"
-    if origin is dict:
+    if isinstance(shape, RecordOf):
         ctx[0] += 1
         n = ctx[0]
-        inner = _decoder(args[1], f"item{n}", f"p{n}", ctx)
+        inner = _decoder(shape.item, f"item{n}", f"p{n}", ctx)
         return f"decodeRecord({value}, {path}, (item{n}, p{n}) => {inner})"
-    if isinstance(tp, type) and issubclass(tp, Enum):
-        values = ", ".join(_quote(member.value) for member in tp)
+    if isinstance(shape, EnumRef):
+        values = ", ".join(_quote(member.value) for member in shape.cls)
         return f"expectOneOf({value}, [{values}] as const, {path})"
-    if isinstance(tp, type) and dataclasses.is_dataclass(tp):
-        return f"decode{tp.__name__}({value}, ctx, {path})"
-    raise TypeError(f"no decoder for {tp!r}")
+    if isinstance(shape, DataclassRef):
+        return f"decode{shape.cls.__name__}({value}, ctx, {path})"
+    raise TypeError(f"no decoder for {shape!r}")
 
 
-def _dataclass_block(name: str, tp: type, types_: _Types) -> tuple[list[str], list[str]]:
+def _dataclass_block(name: str, tp: type, walk: TypeWalk) -> tuple[list[str], list[str]]:
     """The interface and the decoder of one dataclass."""
     doc, comments = _class_source(tp)
-    hints = typing.get_type_hints(tp)
-    fields = dataclasses.fields(tp)
+    fields: tuple[Field, ...] = walk.fields(tp)
     field_names = [f.name for f in fields]
 
     interface = _doc_lines(doc, "")
@@ -280,7 +247,7 @@ def _dataclass_block(name: str, tp: type, types_: _Types) -> tuple[list[str], li
         interface.append(f"export interface {name} {{")
         for f in fields:
             interface += _doc_lines([comments[f.name]] if f.name in comments else [], "  ")
-            interface.append(f"  {f.name}: {types_.ts(hints[f.name])};")
+            interface.append(f"  {f.name}: {_ts(f.shape)};")
         interface.append("}")
 
     decoder = [
@@ -299,7 +266,7 @@ def _dataclass_block(name: str, tp: type, types_: _Types) -> tuple[list[str], li
         for f in fields:
             field_path = f"`${{path}}.{f.name}`"
             value = f"field(o, {_quote(f.name)}, path)"
-            decoder.append(f"    {f.name}: {_decoder(hints[f.name], value, field_path, [0])},")
+            decoder.append(f"    {f.name}: {_decoder(f.shape, value, field_path, [0])},")
         decoder.append("  };")
     decoder.append("}")
     return interface, decoder
@@ -385,13 +352,13 @@ def render(
         if klass not in DEADLINE_MS:
             raise ValueError(f"unknown deadline class {klass!r}")
 
-    types_ = _Types()
+    walk = TypeWalk(markers={dto.JsonObject: "json_object"})
     names = sorted(methods)
     signatures: dict[str, tuple[object, object]] = {}
     for method_name in names:
         params, result = _method_hints(methods[method_name])
-        types_.ts(params)
-        types_.ts(result)
+        walk.classify(params)
+        walk.classify(result)
         signatures[method_name] = (params, result)
     # The change events (W1.2 section 7) are not reachable from a call's result, so they are
     # registered here; their interfaces and decoders are emitted like any other dataclass.
@@ -399,8 +366,8 @@ def render(
         event_class = dto.EVENT_TYPES[kind]
         if not dataclasses.is_dataclass(event_class):
             raise TypeError(f"event {kind!r} must be a dataclass (W1.2 section 7)")
-        types_.ts(event_class)
-    types_.drain()
+        walk.classify(event_class)
+    walk.drain()
 
     lines: list[str] = [
         "// Generated by scripts/make_web_types.py from src/pdfeditor/webapi (W1.2 section 14).",
@@ -447,12 +414,11 @@ def render(
     ]
 
     blocks = {
-        name: _dataclass_block(name, types_.classes[name], types_)
-        for name in sorted(types_.classes)
+        name: _dataclass_block(name, walk.classes[name], walk) for name in sorted(walk.classes)
     }
-    for name in sorted(types_.enums):
-        lines += [*_enum_block(name, types_.enums[name]), ""]
-    for name in sorted(types_.classes):
+    for name in sorted(walk.enums):
+        lines += [*_enum_block(name, walk.enums[name]), ""]
+    for name in sorted(walk.classes):
         lines += [*blocks[name][0], ""]
 
     lines += [
@@ -462,8 +428,8 @@ def render(
     for method_name in names:
         params, result = signatures[method_name]
         lines.append(
-            f"  {_quote(method_name)}: {{ params: {types_.ts(params)}; "
-            f"result: {types_.ts(result)}; deadline: {_quote(deadlines[method_name])} }};"
+            f"  {_quote(method_name)}: {{ params: {_ts(walk.classify(params))}; "
+            f"result: {_ts(walk.classify(result))}; deadline: {_quote(deadlines[method_name])} }};"
         )
     lines += [
         "}",
@@ -515,7 +481,7 @@ def render(
         "",
     ]
 
-    for name in sorted(types_.classes):
+    for name in sorted(walk.classes):
         lines += [*blocks[name][1], ""]
 
     return "\n".join(lines).rstrip("\n") + "\n"

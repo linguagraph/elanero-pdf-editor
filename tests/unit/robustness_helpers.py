@@ -60,7 +60,7 @@ def check_reply(reply_json: str, label: str) -> dict[str, Any]:
     return reply
 
 
-def run_bounded(func: Callable[[], T], seconds: float = CASE_SECONDS) -> T:
+def run_bounded[T](func: Callable[[], T], seconds: float = CASE_SECONDS) -> T:
     """Run ``func`` on a worker thread and return its value, or fail if it does not finish.
 
     A call that hangs keeps running on its daemon thread; the test fails and the process still

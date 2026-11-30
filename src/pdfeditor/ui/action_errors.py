@@ -19,7 +19,7 @@ T = TypeVar("T")
 log = logging.getLogger(__name__)
 
 
-def run_action(
+def run_action[T](
     fn: Callable[[], ActionResult[T]], notify: Callable[[str], object] | None = None
 ) -> ActionResult[T] | None:
     try:

@@ -6,7 +6,7 @@ import math
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import TypeVar
 
 V = TypeVar("V")
 
@@ -45,7 +45,7 @@ def quantize_scale(scale: float) -> int:
     return max(1, round(1000 * step**n))
 
 
-class RenderCache(Generic[V]):
+class RenderCache[V]:
     def __init__(self, max_bytes: int = 256 * 1024 * 1024) -> None:
         self.max_bytes = max_bytes
         self._items: OrderedDict[TileKey, tuple[V, int]] = OrderedDict()

@@ -24,7 +24,7 @@ for the closest one; the steps stay the same.
 3. **Python environment**, from the repository folder:
 
    ```powershell
-   uv venv --python 3.11 .venv
+   uv venv --python 3.12 .venv
    uv pip install -e ".[dev,build]"
    ```
 

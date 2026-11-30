@@ -35,6 +35,10 @@ EXCLUDED: tuple[str, ...] = (
     "data/icons/",
     "data/sRGB.icc",
     "data/selftest.pdf",
+    # The MCP server (Phase M) is a desktop-only host process: it needs the mcp SDK, which Pyodide
+    # does not have. Its data folder (data/mcp, tools.json) is added here with the slice that
+    # creates it (M1.4b), because test_web_package rejects entries that match nothing.
+    "mcp/",
 )
 
 # Packages that don't exist or aren't wanted on the web. numpy exists in Pyodide, but the app

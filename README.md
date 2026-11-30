@@ -252,7 +252,7 @@ compatibility or performance guarantees.
 
 ## Project and development
 
-Elanero is written in **Python 3.11+** with a **PySide6 / Qt 6** interface. PDF operations go
+Elanero is written in **Python 3.12+** with a **PySide6 / Qt 6** interface. PDF operations go
 through an abstract engine layer, currently backed by **PyMuPDF**. The internal package name
 is `pdfeditor`, and the Windows executable is `Elanero.exe`.
 
@@ -266,7 +266,7 @@ round trips, with independent PDF parsing/rendering checks using pikepdf and pyp
 From a clone of this repository, with [uv](https://docs.astral.sh/uv/) installed:
 
 ```sh
-uv venv --python 3.11 .venv
+uv venv --python 3.12 .venv
 uv pip install -e ".[dev]"
 uv run python scripts/make_fixtures.py
 uv run python -m pdfeditor

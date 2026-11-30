@@ -14,13 +14,12 @@ as before.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
-from typing import TypeAlias
 
 from pdfeditor.engine.contentstream.objects import CLIPPING, PATH_CONSTRUCTION, PATH_PAINTING
 from pdfeditor.engine.contentstream.parser import Name, Operation
 
 # -- visibility -------------------------------------------------------------------------------
-VisibilityExpr: TypeAlias = "int | list[str | VisibilityExpr]"
+type VisibilityExpr = "int | list[str | VisibilityExpr]"
 """An OCMD /VE expression: an OCG id, or ``["And" | "Or" | "Not", operand, ...]``."""
 
 

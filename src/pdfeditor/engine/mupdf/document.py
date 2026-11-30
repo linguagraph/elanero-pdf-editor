@@ -28,7 +28,7 @@ from pdfeditor.engine.base import (
     SaveError,
     SaveOptions,
 )
-from pdfeditor.engine.mupdf import autotag, pages, space
+from pdfeditor.engine.mupdf import autotag, forms, pages, space
 from pdfeditor.engine.mupdf import convert as cv
 from pdfeditor.engine.mupdf import optimize as opt
 from pdfeditor.engine.mupdf import sanitize as scrub
@@ -37,6 +37,7 @@ from pdfeditor.engine.mupdf.page import MuPage
 from pdfeditor.engine.mupdf.pagecopy import SharingIndex, ensure_page_unshared
 from pdfeditor.model.annotations import SYNTHETIC_NAME_PREFIX
 from pdfeditor.model.color import Color
+from pdfeditor.model.forms import FormFieldInfo
 from pdfeditor.model.metadata import (
     DocumentInfo,
     EmbeddedFile,
@@ -606,6 +607,10 @@ class MuDocument:
                 kwargs["owner_pw"] = s.owner_password or s.user_password
                 kwargs["permissions"] = _permission_bits(s.permissions)
         return kwargs
+
+    # -- form fields (read only: no edit counter, no Command) ------------------------------------
+    def form_fields(self) -> list[FormFieldInfo]:
+        return forms.form_fields(self._fz)
 
     # -- structure (tags) -------------------------------------------------------------------------
     def structure_tree(self) -> list[StructNode]:

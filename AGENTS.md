@@ -23,7 +23,7 @@ saving too.
 ## Setup and commands
 
 ```sh
-uv venv --python 3.11 .venv
+uv venv --python 3.12 .venv
 uv pip install -e ".[dev]"            # add ",ocr,export" for optional features
 uv run python scripts/make_fixtures.py  # regenerate tests/fixtures/generated (git-ignored)
 uv run pytest                          # all tests; GUI tests need QT_QPA_PLATFORM=offscreen headless
@@ -148,7 +148,7 @@ No feature may need Python, an installer or an external tool at runtime.
 
 ## Coding conventions
 
-- Python ≥3.11, `from __future__ import annotations`, full type hints. `mypy --strict` applies to
+- Python ≥3.12, `from __future__ import annotations`, full type hints. `mypy --strict` applies to
   `model/`, `engine/base.py` and `core/`.
 - Ruff config in `pyproject.toml` (line length 100). Match surrounding code's naming and comment
   density; docstrings explain *why*, not *what*.
@@ -184,6 +184,7 @@ dependencies with licenses that conflict with AGPL, and record every new runtime
 
 - One branch per plan phase (`phase-N-short-name`), branched from an up-to-date `main`.
 - Phase W (the web version, [docs/web/plan.md](docs/web/plan.md)) is too big for one branch: it uses one branch per task, `phase-w-<task-id>-<short-name>` (e.g. `phase-w-w2.1-actions-layer`), and each PR ticks its task in `PLAN.md` (and in the stage's sub-issue).
+- Phase M (the MCP server, [docs/mcp/plan.md](docs/mcp/plan.md)) is planned outside `PLAN.md`: one branch per task, `phase-m-<task-id>-<short-name>`, design notes in `docs/mcp/design/`, and each PR ticks its task in `docs/mcp/plan.md` and its stage issue, never in `PLAN.md`.
 - When the phase's checks pass: commit, push, open a PR against `main`, review it, and turn on
   auto-merge (squash). It merges once the owner approves and the required CI checks pass, and
   GitHub deletes the branch. Only a code owner's approval counts (ruleset on `main`). Commit
@@ -238,7 +239,7 @@ which step and why, instead of skipping it.
    `docs/web/design/<id>.md` for Phase W. Other issues record their note at the path their issue or PR
    names. The owner reviews the design PR and approves it. The coordinator then merges it by hand, after
    the approval. A design PR never gets auto-merge.
-3. **One approved slice per PR, with a hard cap of 400 production lines per PR.** Lines are added or
+3. **One approved slice per PR, with a hard cap of 600 production lines per PR.** Lines are added or
    changed lines in production code; tests and generated files do not count. A slice that does not fit is
    stopped and reported, not widened or narrowed silently.
 4. **Haiku implementation** on its own branch: `phase-w-<task-id>-<short-name>` for Phase W PLAN items,

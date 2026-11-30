@@ -97,7 +97,9 @@ def text_show_points(ops: Sequence[Operation]) -> dict[int, Point]:
     return out
 
 
-def text_runs(ops: Sequence[Operation], owner: Mapping[int, K]) -> list[tuple[int, int, K]]:
+def text_runs[K: Hashable](
+    ops: Sequence[Operation], owner: Mapping[int, K]
+) -> list[tuple[int, int, K]]:
     """Group consecutive text shows with the same owner into ``(start, end, owner)`` ranges.
 
     A run never leaves its text object and never contains a marked-content operator, so
