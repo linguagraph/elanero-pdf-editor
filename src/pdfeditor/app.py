@@ -108,9 +108,42 @@ def _mcp_spike() -> int:  # THROWAWAY M0.3 spike, never merged
     return 0
 
 
+def _mcp_sdk_probe() -> int:  # THROWAWAY M0.4 spike, never merged
+    import os
+    import tempfile
+
+    notes = []
+    try:
+        import importlib.metadata as md
+
+        from mcp.server.mcpserver import MCPServer
+        from mcp.server.stdio import stdio_server  # noqa: F401
+
+        srv = MCPServer("elanero-spike")
+
+        @srv.tool()
+        def echo(text: str) -> str:
+            return text
+
+        try:
+            ver = md.version("mcp")
+        except Exception as exc:
+            ver = f"metadata-error={exc!r}"
+        notes.append(f"mcp-import-ok version={ver} server={type(srv).__name__}")
+    except Exception as exc:
+        notes.append(f"mcp-import-error={exc!r}")
+    with open(
+        os.path.join(tempfile.gettempdir(), "elanero-mcp-sdk.log"), "a", encoding="utf-8"
+    ) as f:
+        f.write(" | ".join(notes) + "\n")
+    return 0
+
+
 def run(argv: list[str]) -> int:
     if "--mcp-spike" in argv:
         return _mcp_spike()
+    if "--mcp-sdk" in argv:
+        return _mcp_sdk_probe()
     if "--self-test" in argv:
         from pdfeditor.selftest import run_self_test
 
