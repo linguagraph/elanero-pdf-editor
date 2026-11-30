@@ -1,4 +1,4 @@
-# Phase M: Elanero MCP server (tools and Agent Skills over MCP)
+# Phase M: Elanero MCP server (tools over MCP)
 
 Tracking issue: [#877](https://github.com/linguagraph/elanero-pdf-editor/issues/877). One sub-issue per
 stage: M0 [#878](https://github.com/linguagraph/elanero-pdf-editor/issues/878), M1
@@ -153,7 +153,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [ ] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`).
 - [ ] M5.3 Install section in the user guide.
 
-### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M2 to M5
+### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M3 to M5 (M2 deferred)
 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
 - [ ] M6.2 Adversarial fixtures.
