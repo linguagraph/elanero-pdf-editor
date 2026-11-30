@@ -239,7 +239,7 @@ which step and why, instead of skipping it.
    `docs/web/design/<id>.md` for Phase W. Other issues record their note at the path their issue or PR
    names. The owner reviews the design PR and approves it. The coordinator then merges it by hand, after
    the approval. A design PR never gets auto-merge.
-3. **One approved slice per PR, with a hard cap of 400 production lines per PR.** Lines are added or
+3. **One approved slice per PR, with a hard cap of 600 production lines per PR.** Lines are added or
    changed lines in production code; tests and generated files do not count. A slice that does not fit is
    stopped and reported, not widened or narrowed silently.
 4. **Haiku implementation** on its own branch: `phase-w-<task-id>-<short-name>` for Phase W PLAN items,
