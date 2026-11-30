@@ -121,7 +121,7 @@ def _entry(
     return path, item
 
 
-def _edit(
+def _edit[T](
     session: DocumentSession, label: str, change: Callable[[list[OutlineItem], int], T]
 ) -> ActionResult[T]:
     """Apply ``change`` to a copy of the bookmarks and commit it as one undo step.
