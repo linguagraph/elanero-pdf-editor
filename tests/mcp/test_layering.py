@@ -20,14 +20,12 @@ def _run_python(code: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_lint_imports_passes() -> None:
-    linter = Path(sys.executable).with_name("lint-imports")
-    if not linter.exists() and not linter.with_suffix(".exe").exists():
-        pytest.skip("lint-imports is not installed in this environment")
-    executable = linter if linter.exists() else linter.with_suffix(".exe")
+    # The venv's own script, found next to the interpreter, so the test never depends on PATH.
+    name = "lint-imports.exe" if sys.platform == "win32" else "lint-imports"
+    linter = Path(sys.executable).with_name(name)
+    assert linter.exists(), f"{linter} is missing; install the dev extra"
 
-    result = subprocess.run(
-        [str(executable)], cwd=REPO, capture_output=True, text=True, check=False
-    )
+    result = subprocess.run([str(linter)], cwd=REPO, capture_output=True, text=True, check=False)
 
     assert result.returncode == 0, result.stdout + result.stderr
 

@@ -16,6 +16,8 @@ from pdfeditor.core.jobs import Cancelled
 from pdfeditor.engine.base import OpenError, PasswordRequired, SaveError, UnsupportedFeature
 from pdfeditor.mcp.errors import ALL_CODES, RESERVED, ToolError, map_exception
 
+pytestmark = pytest.mark.desktop_only
+
 # The codes M1.1 can produce: map_exception's table, the protocol path and the INTERNAL fallback.
 PRODUCED_IN_M1_1 = frozenset(
     {
