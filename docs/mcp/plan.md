@@ -168,8 +168,8 @@ The owner approved the plan in the tracking issue on 2026-11-30. The decisions, 
 are recorded under "Owner decisions" in [design/m0.md](design/m0.md#owner-decisions). In short:
 
 1. Separate plan file and Phase M naming: `docs/mcp/plan.md`, branches `phase-m-<task-id>-<short-name>`.
-2. The official `mcp` SDK, pinned to a minor range. **Conditional on M0.4**; fallback: a small
-   in-house stdio JSON-RPC layer.
+2. The official `mcp` SDK, pinned to a minor range: **confirmed (2.3.x) 2026-11-30**, after M0.4.
+   The in-house stdio JSON-RPC fallback is not needed.
 3. stdio from `Elanero.exe --mcp`. **Conditional on M0.3**; fallback: a console launcher
    `elanero-mcp.exe` in the folder (onedir) build.
 4. v1 is a separate headless process that works on files; live mode is M4.3.
