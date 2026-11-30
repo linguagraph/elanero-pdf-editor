@@ -15,6 +15,7 @@ from typing import Protocol, runtime_checkable
 
 from pdfeditor.model.annotations import AnnotationModel
 from pdfeditor.model.color import Color
+from pdfeditor.model.forms import FormFieldInfo
 from pdfeditor.model.geometry import Matrix, Quad, Rect
 from pdfeditor.model.metadata import (
     DocumentInfo,
@@ -415,6 +416,14 @@ class Document(Protocol):
 
     def has_owner_access(self) -> bool:
         """True when the document isn't encrypted or was unlocked with its owner password."""
+        ...
+
+    def form_fields(self) -> list[FormFieldInfo]:
+        """Every form widget (name, type, value, read-only flag, page and rect), read only.
+
+        Widgets are not in ``Page.annotations()``, so this is the only reader. It exists for
+        agents and forms-safety checks: form values are document content, and listing them must
+        never change the document (no Command, no edit counter)."""
         ...
 
     # Optional (``capabilities.structure``).

@@ -1369,6 +1369,31 @@ def annotations_form() -> None:
     src.close()
 
 
+def form_fields() -> None:
+    """One document with a text field, a checkbox and a read-only text field on page 1, and a
+    text field on a page rotated 90 degrees (page 2): the form-field listing (M1.3b) reports
+    names, types, values, read-only flags and rects in visible space."""
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842)
+    doc.new_page(width=595, height=842).set_rotation(90)
+    specs = [
+        (0, "Name1", pymupdf.PDF_WIDGET_TYPE_TEXT, "Ada", pymupdf.Rect(72, 500, 300, 520), 0),
+        (0, "Agree", pymupdf.PDF_WIDGET_TYPE_CHECKBOX, "Yes", pymupdf.Rect(72, 540, 90, 558), 0),
+        (0, "Id", pymupdf.PDF_WIDGET_TYPE_TEXT, "A-1", pymupdf.Rect(72, 580, 300, 600), 1),
+        (1, "Rotated", pymupdf.PDF_WIDGET_TYPE_TEXT, "R", pymupdf.Rect(100, 100, 260, 120), 0),
+    ]
+    for page_index, name, kind, value, rect, read_only in specs:
+        widget = pymupdf.Widget()
+        widget.field_type = kind
+        widget.field_name = name
+        widget.field_value = value
+        widget.rect = rect
+        if read_only:
+            widget.field_flags = pymupdf.PDF_FIELD_IS_READ_ONLY
+        doc[page_index].add_widget(widget)
+    _save(doc, "form_fields.pdf")
+
+
 def annotations_signed() -> None:
     """The annotations sample with a signature field and /SigFlags 3, so the catalog says it is
     signed while the comments stay (a flatten of a signed document keeps the signature field and
@@ -1680,6 +1705,7 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "comments_flags": comments_flags,
     "comments_overlap": comments_overlap,
     "annotations_form": annotations_form,
+    "form_fields": form_fields,
     "annotations_signed": annotations_signed,
     "damaged_pubsec_filter": damaged_pubsec_filter,
 }
