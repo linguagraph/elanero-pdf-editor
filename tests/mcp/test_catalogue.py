@@ -19,6 +19,8 @@ from pdfeditor.mcp.errors import INVALID_PARAMS, ProtocolFault
 from pdfeditor.model import platform
 from tests.mcp import fakes
 
+pytestmark = pytest.mark.desktop_only
+
 
 def test_every_allowed_tool_is_a_registry_action() -> None:
     for tool in ALLOWED:
