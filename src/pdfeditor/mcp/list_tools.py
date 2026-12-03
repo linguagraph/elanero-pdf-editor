@@ -1,0 +1,195 @@
+"""The read tools, part 2: annotations, redaction marks, page objects, attachments, form fields and
+the signature status (design m1.md 2.9).
+
+Like ``read_tools``, none of these changes the document, each runs its engine calls under the
+session lock, and document-derived strings go only into the fields listed in
+``catalogue.DOCUMENT_FIELDS``. A result that holds such a field starts its text block with
+``UNTRUSTED``. Lists are capped at ``LIST_LIMIT`` entries per call and resume with a cursor.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from pdfeditor.mcp.core import CallContext, ToolOutcome
+from pdfeditor.mcp.errors import ToolError
+from pdfeditor.mcp.handles import Entry
+from pdfeditor.mcp.read_tools import (
+    _entry,
+    _labelled,
+    _next,
+    _pages,
+    _position,
+    _rect,
+)
+from pdfeditor.model.annotations import AnnotationModel, AnnotationType
+from pdfeditor.model.objects import ObjectType
+from pdfeditor.services.redaction import mark_areas
+
+LIST_LIMIT = 200  # entries per list call (design 2.9)
+
+
+def _walk[T](
+    ctx: CallContext,
+    entry: Entry,
+    tool: str,
+    pages: list[int],
+    fetch: Callable[[int], list[T]],
+) -> tuple[list[T], str | None]:
+    """Rows from ``fetch`` for each page in ``pages``, at most ``LIST_LIMIT`` per call.
+
+    The cursor's ``i`` counts into ``pages`` and its ``o`` into that page's rows, so a page that
+    holds more rows than one call carries is resumed in the middle (the same walk as search).
+    """
+    item, offset = _position(ctx, entry, tool, len(pages))
+    rows: list[T] = []
+    with entry.session.lock:
+        while item < len(pages) and len(rows) < LIST_LIMIT:
+            found = fetch(pages[item])[offset:]
+            taken = found[: LIST_LIMIT - len(rows)]
+            rows.extend(taken)
+            if len(found) > len(taken):  # this page has more rows than this call can carry
+                offset += len(taken)
+                break
+            item, offset = item + 1, 0
+    more = item < len(pages)
+    return rows, (_next(tool, entry, item, offset) if more else None)
+
+
+def _flat[T](
+    ctx: CallContext, entry: Entry, tool: str, rows: list[T]
+) -> tuple[list[T], str | None]:
+    """One slice of a list that is not split by page, capped and resumable (as get_outline)."""
+    start, _ = _position(ctx, entry, tool, len(rows))
+    chosen = rows[start : start + LIST_LIMIT]
+    end = start + len(chosen)
+    return chosen, (_next(tool, entry, end) if end < len(rows) else None)
+
+
+def _with_cursor(structured: dict[str, Any], cursor_token: str | None) -> dict[str, Any]:
+    if cursor_token is not None:
+        structured["nextCursor"] = cursor_token
+    return structured
+
+
+def list_annotations(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    pages = _pages(ctx, entry)
+    engine_page = entry.session.document.page
+
+    rows, more = _walk(
+        ctx,
+        entry,
+        "list_annotations",
+        pages,
+        lambda index: [_annotation_row(a) for a in engine_page(index).annotations()],
+    )
+    structured = _with_cursor({"annotations": rows}, more)
+    text = _labelled(f"[page {r['page'] + 1}] {r['type']}: {r['contents']}" for r in rows)
+    return ToolOutcome(structured, text=text)
+
+
+def _annotation_row(annot: AnnotationModel) -> dict[str, Any]:
+    return {
+        "page": annot.page_index,
+        "name": annot.name,
+        "type": annot.type.value,
+        "rect": _rect(annot.rect),
+        "contents": annot.contents,
+        "author": annot.author,
+    }
+
+
+def list_redaction_marks(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    engine_page = entry.session.document.page
+
+    def marks_on(index: int) -> list[dict[str, Any]]:
+        found = [a for a in engine_page(index).annotations() if a.type is AnnotationType.REDACT]
+        return [
+            {
+                "page": a.page_index,
+                "name": a.name,
+                "rects": [_rect(r) for r in mark_areas(a)],
+                "overlay_text": a.overlay_text,
+            }
+            for a in found
+        ]
+
+    rows, more = _walk(ctx, entry, "list_redaction_marks", _pages(ctx, entry), marks_on)
+    structured = _with_cursor({"marks": rows}, more)
+    text = _labelled(f"[page {m['page'] + 1}] {m['overlay_text']}" for m in rows)
+    return ToolOutcome(structured, text=text)
+
+
+def list_page_objects(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    index: int = ctx.arguments["page"]
+    if index >= entry.session.page_count:
+        raise ToolError("INVALID_ARGS", "page")
+    engine_page = entry.session.document.page
+
+    def objects_on(page: int) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for obj in engine_page(page).content_objects():
+            row: dict[str, Any] = {"key": obj.key, "type": obj.type.value, "bbox": _rect(obj.bbox)}
+            if obj.type is ObjectType.TEXT:
+                row["text"] = obj.text  # only text carries document words (DOCUMENT_FIELDS)
+            rows.append(row)
+        return rows
+
+    rows, more = _walk(ctx, entry, "list_page_objects", [index], objects_on)
+    structured = _with_cursor({"objects": rows}, more)
+    text = _labelled(o["text"] for o in rows if "text" in o)
+    return ToolOutcome(structured, text=text)
+
+
+def list_attachments(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    with entry.session.lock:
+        files = entry.session.document.embedded_files()
+    rows = [{"name": f.name, "file_name": f.filename, "size": f.size} for f in files]
+    chosen, more = _flat(ctx, entry, "list_attachments", rows)
+    structured = _with_cursor({"attachments": chosen}, more)
+    text = _labelled(f"{a['name']} ({a['file_name']}, {a['size']} bytes)" for a in chosen)
+    return ToolOutcome(structured, text=text)
+
+
+def list_form_fields(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    with entry.session.lock:
+        widgets = entry.session.document.form_fields()  # read only: no Command, not dirty
+    rows = [
+        {
+            "name": w.name,
+            "type": w.type.value,
+            "page": w.page_index,
+            "value": w.value,
+            "read_only": w.read_only,
+        }
+        for w in widgets
+    ]
+    chosen, more = _flat(ctx, entry, "list_form_fields", rows)
+    structured = _with_cursor({"fields": chosen}, more)
+    text = _labelled(f"{f['name']} = {f['value']}" for f in chosen)
+    return ToolOutcome(structured, text=text)
+
+
+def signature_status(ctx: CallContext) -> ToolOutcome:
+    """What the engine knows about signatures and the next save (D10). It reads the document and
+    the session's save flag only: it never validates, signs, or opens a key or a certificate."""
+    entry = _entry(ctx)
+    with entry.session.lock:
+        document = entry.session.document
+        signed = document.info().has_signatures
+        full_save = entry.session.require_full_save
+        keeps = signed and not full_save and document.can_save_incrementally()
+    structured: dict[str, Any] = {"signed": signed, "next_save_keeps_signatures": keeps}
+    if signed and full_save:
+        structured["reason"] = "redaction"
+    state = "signed" if signed else "not signed"
+    keep = "keeps" if keeps else "does not keep"
+    return ToolOutcome(
+        structured, text=f"The document is {state}; the next save {keep} signatures."
+    )

@@ -100,8 +100,10 @@ DOCUMENT_FIELDS: frozenset[str] = frozenset(
         "hits[].text",
         "hits[].context",
         "outline[].title",
+        "annotations[].name",
         "annotations[].contents",
         "annotations[].author",
+        "marks[].name",
         "attachments[].name",
         "attachments[].file_name",
         "fields[].name",
@@ -225,6 +227,69 @@ TOOLS: tuple[ToolDef, ...] = (
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_outline",
         input_schema=_read_schema(cursor_only=True),
+    ),
+    ToolDef(
+        name="list_annotations",
+        title="List comments",
+        description="The annotations of the pages (comments, marks, links), with their page, "
+        "type, rectangle and text. Up to 200 per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.list_tools:list_annotations",
+        input_schema=_read_schema(pages=True),
+    ),
+    ToolDef(
+        name="list_redaction_marks",
+        title="List redaction marks",
+        description="The redaction marks that are not applied yet, with their page, rectangles "
+        "and overlay text. Up to 200 per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.list_tools:list_redaction_marks",
+        input_schema=_read_schema(cursor_only=True),
+    ),
+    ToolDef(
+        name="list_page_objects",
+        title="List page objects",
+        description="The text, image, form and path objects of one page, with the key that "
+        "content tools take and each bounding box. Up to 200 per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.list_tools:list_page_objects",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "page": {"type": "integer", "minimum": 0},
+                "cursor": _CURSOR,
+            },
+            "required": ["doc", "page"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="list_attachments",
+        title="List attachments",
+        description="The files embedded in the document, with their names and sizes. Up to 200 "
+        "per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.list_tools:list_attachments",
+        input_schema=_read_schema(cursor_only=True),
+    ),
+    ToolDef(
+        name="list_form_fields",
+        title="List form fields",
+        description="The form fields with their names, types, values and pages. Read only. Up "
+        "to 200 per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.list_tools:list_form_fields",
+        input_schema=_read_schema(cursor_only=True),
+    ),
+    ToolDef(
+        name="signature_status",
+        title="Signature status",
+        description="Whether the document is signed, and whether the next save keeps the "
+        "signatures. It does not check the signatures.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.list_tools:signature_status",
+        input_schema=_read_schema(),
     ),
 )
 
