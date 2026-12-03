@@ -37,7 +37,17 @@ def test_the_sdk_list_matches_the_core_list() -> None:
 
 
 def test_production_table_holds_the_lifecycle_tools_in_name_order() -> None:
-    # M1.2 (D30): the production table is the three lifecycle tools, sorted by name.
+    # M1.2 (D30) and M1.3a: the production table is the lifecycle and read tools, sorted by name.
     names = [entry["name"] for entry in McpCore(ServerConfig()).list_tools()]
 
-    assert names == ["close_document", "list_documents", "open_document"]
+    assert names == [
+        "close_document",
+        "get_metadata",
+        "get_outline",
+        "get_page_info",
+        "get_text",
+        "list_documents",
+        "open_document",
+        "render_page",
+        "search",
+    ]

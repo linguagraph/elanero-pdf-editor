@@ -66,6 +66,25 @@ def text_multipage() -> None:
     _save(doc, "text_multipage.pdf")
 
 
+def many_pages() -> None:
+    """25 pages of 60 lines, each with one "needle" hit: past the get_text page and character caps
+    and the search hit cap (M1.3a)."""
+    doc = pymupdf.open()
+    for _ in range(25):
+        page = doc.new_page(width=A4.width, height=A4.height)
+        for line in range(60):
+            text = f"needle line {line} " + "x" * 60
+            page.insert_text((36, 40 + 12 * line), text, fontsize=8, fontname="cour")
+    _save(doc, "many_pages.pdf")
+
+
+def big_page() -> None:
+    """One 1000 by 1000 point page: 96 dpi fits the render cap, 150 dpi does not (M1.3a)."""
+    doc = pymupdf.open()
+    doc.new_page(width=1000, height=1000).insert_text((72, 72), "Big page", fontsize=24)
+    _save(doc, "big_page.pdf")
+
+
 def images() -> None:
     doc = pymupdf.open()
     page = doc.new_page(width=A4.width, height=A4.height)
@@ -1731,6 +1750,8 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "broken_xref": broken_xref,
     "xref_gap": xref_gap,
     "text_multipage": text_multipage,
+    "many_pages": many_pages,
+    "big_page": big_page,
     "images": images,
     "several_images": several_images,
     "attachments": attachments,

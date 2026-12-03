@@ -58,7 +58,17 @@ def test_tool_names_are_unique_and_the_order_is_deterministic() -> None:
 
 def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
     # M1.2 (#903) fills TOOLS with the lifecycle tools; the action tools live in ALLOWED.
-    assert [tool.name for tool in TOOLS] == ["open_document", "close_document", "list_documents"]
+    assert [tool.name for tool in TOOLS] == [
+        "open_document",
+        "close_document",
+        "list_documents",
+        "get_page_info",
+        "get_text",
+        "search",
+        "render_page",
+        "get_metadata",
+        "get_outline",
+    ]
 
 
 def test_no_password_or_security_action_is_reachable() -> None:

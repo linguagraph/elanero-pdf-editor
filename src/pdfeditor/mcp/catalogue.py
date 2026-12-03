@@ -59,6 +59,58 @@ _DOC: dict[str, Any] = {
     "description": "The doc handle that open_document returned.",
 }
 _NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+_PAGES: dict[str, Any] = {
+    "type": "array",
+    "items": {"type": "integer", "minimum": 0},
+    "maxItems": 200,
+    "description": "0-based page indices, read in this order. Omit for every page.",
+}
+_CURSOR: dict[str, Any] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 4096,
+    "description": "The nextCursor of the previous call, with the same other arguments.",
+}
+
+
+def _read_schema(*, pages: bool = False, cursor_only: bool = False) -> dict[str, Any]:
+    """The schema of a read tool: the handle, then the paging arguments it takes."""
+    properties: dict[str, Any] = {"doc": _DOC}
+    if pages:
+        properties["pages"] = _PAGES
+    if pages or cursor_only:
+        properties["cursor"] = _CURSOR
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": ["doc"],
+        "additionalProperties": False,
+    }
+
+
+# Fields that hold text from the document, not from the server (design 2.9). A result puts them
+# only here, and its text block starts with ``read_tools.UNTRUSTED``. A dotted name covers the
+# fields below it; ``[]`` marks a list. The test in test_untrusted walks every result against this.
+DOCUMENT_FIELDS: frozenset[str] = frozenset(
+    {
+        "title",  # open_document
+        "document_text",
+        "document_metadata",
+        "pages[].label",
+        "hits[].text",
+        "hits[].context",
+        "outline[].title",
+        "annotations[].contents",
+        "annotations[].author",
+        "attachments[].name",
+        "attachments[].file_name",
+        "fields[].name",
+        "fields[].value",
+        "objects[].text",
+        "marks[].overlay_text",
+        "leak_report.leaks",
+    }
+)
 
 # The real tool table. M1.2 adds the lifecycle tools (D30); later slices add the rest. tests/mcp
 # pass their own table to build_server.
@@ -99,6 +151,80 @@ TOOLS: tuple[ToolDef, ...] = (
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.lifecycle:list_documents",
         input_schema=_NO_ARGUMENTS,
+    ),
+    ToolDef(
+        name="get_page_info",
+        title="Page info",
+        description="Each page's number, label, size in points and rotation. Up to 200 per call.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.read_tools:get_page_info",
+        input_schema=_read_schema(pages=True),
+    ),
+    ToolDef(
+        name="get_text",
+        title="Get text",
+        description="The text of the pages, in reading order. Up to 20 pages and 50,000 "
+        "characters per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.read_tools:get_text",
+        input_schema=_read_schema(pages=True),
+    ),
+    ToolDef(
+        name="search",
+        title="Search text",
+        description="Find text in the document. The query is literal, not a pattern. Up to 200 "
+        "hits per call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.read_tools:search",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "query": {"type": "string", "minLength": 1, "maxLength": 500},
+                "case_sensitive": {"type": "boolean", "default": False},
+                "whole_word": {"type": "boolean", "default": False},
+                "pages": _PAGES,
+                "cursor": _CURSOR,
+            },
+            "required": ["doc", "query"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="render_page",
+        title="Render page",
+        description="A PNG picture of a page at 36 to 150 dpi (default 96). Coordinates in "
+        "other tools are points, not pixels.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.read_tools:render_page",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "page": {"type": "integer", "minimum": 0},
+                "dpi": {"type": "integer", "minimum": 36, "maximum": 150, "default": 96},
+            },
+            "required": ["doc", "page"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="get_metadata",
+        title="Document metadata",
+        description="The document properties (title, author and dates), the PDF version and the "
+        "form, signature and tagging flags.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.read_tools:get_metadata",
+        input_schema=_read_schema(),
+    ),
+    ToolDef(
+        name="get_outline",
+        title="Get bookmarks",
+        description="The bookmarks in order, with their level and target page. Up to 200 per "
+        "call; nextCursor resumes.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.read_tools:get_outline",
+        input_schema=_read_schema(cursor_only=True),
     ),
 )
 
