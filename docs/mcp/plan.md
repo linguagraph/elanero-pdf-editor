@@ -116,10 +116,10 @@ _Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure"
 
 _Design: [design/m1.md](design/m1.md) (merged in PR 890; 13 slices, decisions D1 to D36, cap 600 lines per PR)._
 
-- [ ] M1.1 Package skeleton, `server/discover`, SDK dependency, import-linter contracts.
-- [ ] M1.2 Handles and file policy (`open_document`, `close_document`).
-- [ ] M1.3 Read tools (shared type walk first; then text, search, render, metadata, outline; then annotations, forms, signatures, page objects, attachments).
-- [ ] M1.4 Action tools from the allowlist (`tools.json` generator; then decoding, dispatch and error mapping).
+- [x] M1.1 Package skeleton, `server/discover`, SDK dependency, import-linter contracts. _(PR #897)_
+- [ ] M1.2 Handles and file policy (`open_document`, `close_document`). _(partial: handles, file policy and lifecycle tools merged in PR #903; post-open recheck (design 2.8) not implemented: known gap, the recheck is realpath after open; the swap-and-restore window stays until the engine opens by handle; not yet recorded as accepted in the design note)_
+- [ ] M1.3 Read tools (shared type walk first; then text, search, render, metadata, outline; then annotations, forms, signatures, page objects, attachments). _(partial: engine form-fields listing merged in PR #898 (M1.3b engine part); the other read tools and tool wiring pending)_
+- [ ] M1.4 Action tools from the allowlist (`tools.json` generator; then decoding, dispatch and error mapping). _(partial: M1.4a shared type walk merged in PR #891; M1.4b1 tool catalogue and requires filter merged in PR #904; M1.4b2 generator and M1.4c action tools pending)_
 - [ ] M1.5 Undo, redo, save and save-as, with the round-trip test.
 - [ ] M1.6 Resources (`elanero://doc/<handle>/page/<n>.png` and `.../text`).
 - [ ] M1.7 Redaction safety (leak report surfaced; save refused while a leak is unresolved).
