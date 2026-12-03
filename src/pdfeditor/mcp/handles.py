@@ -67,6 +67,7 @@ class HandleTable:
         with ENGINE_LOCK:
             document = engine.open(source, None)  # no password: encrypted files fail (D21)
             try:
+                self._policy.recheck_opened(source)  # a link swapped in since the check (2.8)
                 info = document.info()
                 if info.encryption is not EncryptionMethod.NONE:
                     raise ToolError("ENCRYPTED_NOT_SUPPORTED")  # owner-only encryption too (D21)

@@ -13,9 +13,13 @@ import re
 
 from pdfeditor.mcp.paths import FilePolicy
 
+_SEPARATORS = re.compile(r"[\\/]+")
+
 
 def _key(text: str) -> str:
-    return text.lower().replace("\\", "/")
+    """Lower case, with each run of separators as one ``/``. A repr doubles every backslash
+    (OSError text, ``%r``), so ``C:\\\\x`` and ``C:\\x`` both reduce to ``c:/x``."""
+    return _SEPARATORS.sub("/", text).lower()
 
 
 class AllowedPathFilter(logging.Filter):
@@ -23,8 +27,10 @@ class AllowedPathFilter(logging.Filter):
         super().__init__()
         folders = sorted(policy.folder_texts(), key=lambda item: -len(item[1]))  # longest first
         self._index = {_key(text): index for index, text in folders}
-        alternatives = "|".join(re.escape(key) for key in self._index)
-        pattern = alternatives.replace("/", r"[\\/]")
+        # Each separator matches a run of backslashes or slashes, single or repr-doubled.
+        pattern = "|".join(
+            r"[\\/]+".join(re.escape(part) for part in key.split("/")) for key in self._index
+        )
         self._pattern = re.compile(pattern, re.IGNORECASE) if folders else None
 
     def scrub(self, text: str) -> str:

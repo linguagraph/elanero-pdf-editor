@@ -126,6 +126,20 @@ class FilePolicy:
             raise ToolError("OPEN_FAILED", "missing")
         return Path(real)
 
+    def recheck_opened(self, source: Path) -> None:
+        """After the engine opened ``source``: it must still resolve to itself, inside an allowed
+        folder, with no link on the way. A link swapped in after the check is refused (design m1.md
+        2.8, the realpath fallback of the post-open recheck)."""
+        key = os.path.normcase(str(source))
+        real = os.path.normcase(os.path.realpath(source))
+        if real != key:
+            raise _refuse("link")
+        for root in self._roots:
+            if _inside(real, root.real):
+                _refuse_links(root.real, real)
+                return
+        raise _refuse("outside")
+
     def read_bytes(self, raw: object, *, max_bytes: int) -> bytes:
         """The file's bytes, at most ``max_bytes``. The size is checked again after opening, so
         a file that grows between the check and the read is still refused."""

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,7 @@ from pdfeditor.mcp import ServerConfig, handles
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
 from pdfeditor.mcp.errors import ToolError
+from pdfeditor.mcp.paths import FilePolicy
 
 pytestmark = pytest.mark.desktop_only
 
@@ -241,3 +244,61 @@ def test_a_document_over_the_page_cap_is_refused_and_closed(
 
     _refused(core, "open_document", "TOO_MANY_PAGES", path=str(path))
     assert core.handles.entries() == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the swap uses a Windows junction")
+def test_a_junction_that_appears_after_the_check_is_refused_and_closed(
+    tmp_path: Path,
+    folder: Path,
+    fixture_pdf: Callable[[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A swap between the path check and the engine open (design m1.md 2.8, post-open recheck)."""
+    import _winapi
+
+    folder.mkdir(exist_ok=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sub = folder / "sub"
+    sub.mkdir()
+    source = fixture_pdf("text_multipage")
+    shutil.copyfile(source, sub / "a.pdf")
+    shutil.copyfile(source, outside / "a.pdf")
+    real_engine = handles.get_engine(handles.DEFAULT_ENGINE)
+    documents: list[SpyDocument] = []
+
+    class SpyDocument:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+            self._inner.close()
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+    class SwapEngine:
+        def open(self, path: Path, password: object) -> SpyDocument:
+            # The race: after the check, the folder is replaced by a junction to outside.
+            os.rename(sub, folder / "sub_moved")
+            _winapi.CreateJunction(str(outside), str(sub))
+            document = SpyDocument(real_engine.open(path, password))
+            documents.append(document)
+            return document
+
+    swap = SwapEngine()
+    monkeypatch.setattr(handles, "get_engine", lambda _name=None: swap)
+    table = handles.HandleTable(ServerConfig(allowed_dirs=(folder,)), FilePolicy([folder], []))
+    try:
+        with pytest.raises(ToolError) as info:
+            table.open(str(sub / "a.pdf"))
+        assert info.value.code == "PATH_NOT_ALLOWED"
+        assert info.value.reason == "link"
+        assert table.entries() == []  # no handle left behind
+        assert documents
+        assert documents[0].closed
+    finally:
+        if os.path.isjunction(sub):
+            os.rmdir(sub)  # removes the junction only, not what it points to
