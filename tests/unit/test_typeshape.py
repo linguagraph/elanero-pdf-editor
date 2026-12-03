@@ -173,3 +173,20 @@ def test_two_different_types_with_one_name_are_rejected() -> None:
 def test_unsupported_hints_are_rejected(hint: object) -> None:
     with pytest.raises(TypeError):
         TypeWalk().classify(hint)
+
+
+def test_a_map_keyed_by_a_str_enum_is_a_keyed_record() -> None:
+    # D37: the key is the enum, its members are registered like any enum's (the web codegen
+    # refuses the shape, and the MCP schema lists the members).
+    walk = TypeWalk()
+    assert walk.classify(dict[Mode, str]) == RecordOf(Scalar("str"), key=Mode)
+    assert walk.enums == {"Mode": Mode}
+
+
+def test_a_string_keyed_record_has_no_key() -> None:
+    assert RecordOf(Scalar("str")).key is None
+
+
+def test_a_map_keyed_by_a_non_string_enum_is_rejected() -> None:
+    with pytest.raises(TypeError, match="must have str values"):
+        TypeWalk().classify(dict[Count, str])

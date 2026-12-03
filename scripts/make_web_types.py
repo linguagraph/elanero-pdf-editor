@@ -185,8 +185,15 @@ def _ts(shape: Shape) -> str:
         item = _ts(shape.item)
         return f"({item})[]" if "|" in item else f"{item}[]"
     if isinstance(shape, RecordOf):
+        _refuse_keyed(shape)
         return f"Record<string, {_ts(shape.item)}>"
     return shape.cls.__name__  # an enum or a dataclass: its generated name
+
+
+def _refuse_keyed(shape: RecordOf) -> None:
+    """An enum-keyed map has no form here (D37): generated.ts cannot change for it."""
+    if shape.key is not None:
+        raise TypeError(f"no TypeScript form for a map keyed by {shape.key.__name__} (D37)")
 
 
 def _decoder(shape: Shape, value: str, path: str, ctx: list[int]) -> str:
@@ -222,6 +229,7 @@ def _decoder(shape: Shape, value: str, path: str, ctx: list[int]) -> str:
         inner = _decoder(shape.item, f"item{n}", f"`${{{path}}}[${{index{n}}}]`", ctx)
         return f"expectArray({value}, {path}).map((item{n}, index{n}) => {inner})"
     if isinstance(shape, RecordOf):
+        _refuse_keyed(shape)
         ctx[0] += 1
         n = ctx[0]
         inner = _decoder(shape.item, f"item{n}", f"p{n}", ctx)

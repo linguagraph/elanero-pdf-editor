@@ -269,6 +269,7 @@ ALLOWED: tuple[ToolDef, ...] = (
         "Add a watermark",
         "Add a watermark to pages. Marks are tagged so they can be removed.",
         long=True,
+        paths={"spec.image": "spec.image_path"},  # D38: the image is read from a file
     ),
     _act(
         "marks.background",
