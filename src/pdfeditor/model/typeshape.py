@@ -12,12 +12,14 @@ This module is pure: no Qt, no engine, no I/O.
 from __future__ import annotations
 
 import dataclasses
+import math
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING, dataclass
+from datetime import datetime
 from enum import Enum
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Any, Literal, NoReturn, Union, get_args, get_origin
 
 ScalarKind = Literal["none", "bool", "int", "float", "str", "bytes", "any", "json_object"]
 
@@ -163,3 +165,168 @@ class TypeWalk:
                 raise TypeError(f"{name} must have str values (W1.2 section 6)")
             own[name] = tp
             self._queue.append(tp)
+
+
+# The largest integer a JSON number carries exactly (W1.2 section 3).
+MAX_SAFE_INT = 2**53 - 1
+
+
+class DecodeError(Exception):
+    """A JSON value the type does not accept. ``path`` names where it is and ``reason`` the rule.
+
+    Neither ever holds the value itself: a value can be a password, and an error can reach a log
+    or a client.
+    """
+
+    def __init__(self, path: str, reason: str) -> None:
+        super().__init__(f"{path}: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+OnBytes = Callable[[object, str], bytes]
+
+
+def decode(
+    tp: object,
+    data: object,
+    *,
+    path: str,
+    on_bytes: OnBytes,
+    json_object: object | None = None,
+) -> Any:
+    """The value of type ``tp`` for JSON ``data``, strictly: unknown keys, missing fields and wrong
+    types raise :class:`DecodeError`. ``path`` names ``data`` in the error.
+
+    ``on_bytes(value, path)`` turns the JSON value of a ``bytes`` field into its bytes: the web
+    reads a buffer table, the MCP server reads a file through its policy. ``json_object`` is the
+    marker type that stands for an arbitrary JSON object (the web's ``JsonObject``), which this
+    module cannot import.
+    """
+    return _Decoder(on_bytes, json_object).value(tp, data, path)
+
+
+class _Decoder:
+    def __init__(self, on_bytes: OnBytes, json_object: object | None) -> None:
+        self._on_bytes = on_bytes
+        self._json_object = json_object
+
+    def value(self, tp: object, data: object, path: str) -> Any:
+        origin = get_origin(tp)
+        if origin is Union or origin is types.UnionType:
+            args = get_args(tp)
+            others = [arg for arg in args if arg is not _NONE_TYPE]
+            if len(args) != 2 or len(others) != 1:
+                raise TypeError(f"only X | None is supported, not {tp!r}")
+            if data is None:
+                return None
+            return self.value(others[0], data, path)
+        if tp is bool:
+            if not isinstance(data, bool):
+                _fail(path, "expected true or false")
+            return data
+        if tp is int:
+            if type(data) is not int:
+                _fail(path, "expected an integer")
+            if abs(data) > MAX_SAFE_INT:
+                _fail(path, "integer is out of range")
+            return data
+        if tp is float:
+            if isinstance(data, bool) or not isinstance(data, int | float):
+                _fail(path, "expected a number")
+            if not math.isfinite(data):
+                _fail(path, "number must be finite")
+            return float(data)
+        if tp is str:
+            if not isinstance(data, str):
+                _fail(path, "expected a string")
+            return data
+        if tp is bytes:
+            return self._on_bytes(data, path)
+        if self._json_object is not None and tp is self._json_object:
+            if not isinstance(data, dict):
+                _fail(path, "expected an object")
+            return data
+        if tp is datetime:
+            if not isinstance(data, str):
+                _fail(path, "expected an ISO 8601 string")
+            try:
+                value = datetime.fromisoformat(data)
+            except ValueError:
+                _fail(path, "expected an ISO 8601 string")
+            if value.tzinfo is None:
+                _fail(path, "expected an offset in the date")
+            return value
+        if isinstance(tp, type) and issubclass(tp, Enum):
+            try:
+                return tp(data)
+            except ValueError:
+                _fail(path, "not one of the allowed values")
+        if isinstance(tp, type) and dataclasses.is_dataclass(tp):
+            return self._dataclass(tp, data, path)
+        if origin is tuple:
+            return self._tuple(get_args(tp), data, path)
+        if origin is frozenset:
+            (item_tp,) = get_args(tp)
+            items = _list(data, path)
+            return frozenset(
+                self.value(item_tp, item, f"{path}[{i}]") for i, item in enumerate(items)
+            )
+        if origin is dict:
+            return self._dict(get_args(tp), data, path)
+        raise TypeError(f"no JSON mapping for {tp!r}")
+
+    def _dataclass(self, tp: type, data: object, path: str) -> Any:
+        if not isinstance(data, dict):
+            _fail(path, "expected an object")
+        fields = dataclasses.fields(tp)
+        names = {f.name for f in fields}
+        for key in data:
+            if key not in names:
+                _fail(f"{path}.{key}", "unknown field")
+        hints = typing.get_type_hints(tp)
+        kwargs: dict[str, object] = {}
+        for f in fields:
+            field_path = f"{path}.{f.name}"
+            if f.name not in data:
+                if f.default is MISSING and f.default_factory is MISSING:
+                    _fail(field_path, "missing field")
+                continue
+            kwargs[f.name] = self.value(hints[f.name], data[f.name], field_path)
+        return tp(**kwargs)
+
+    def _tuple(self, args: tuple[object, ...], data: object, path: str) -> tuple[Any, ...]:
+        items = _list(data, path)
+        if len(args) == 2 and args[1] is Ellipsis:
+            return tuple(self.value(args[0], item, f"{path}[{i}]") for i, item in enumerate(items))
+        if len(items) != len(args):
+            _fail(path, f"expected {len(args)} items")
+        return tuple(
+            self.value(tp, item, f"{path}[{i}]")
+            for i, (tp, item) in enumerate(zip(args, items, strict=True))
+        )
+
+    def _dict(self, args: tuple[object, ...], data: object, path: str) -> dict[Any, Any]:
+        key_tp, value_tp = args
+        if key_tp is not str and not (isinstance(key_tp, type) and issubclass(key_tp, Enum)):
+            raise TypeError(f"dict keys must be str or a str enum, not {key_tp!r}")
+        if not isinstance(data, dict):
+            _fail(path, "expected an object")
+        result: dict[Any, Any] = {}
+        for key, item in data.items():
+            try:
+                typed_key = key if key_tp is str else key_tp(key)
+            except ValueError:
+                _fail(f"{path}.{key}", "unknown key")
+            result[typed_key] = self.value(value_tp, item, f"{path}.{key}")
+        return result
+
+
+def _list(data: object, path: str) -> list[object]:
+    if not isinstance(data, list):
+        _fail(path, "expected an array")
+    return list(data)
+
+
+def _fail(path: str, reason: str) -> NoReturn:
+    raise DecodeError(path, reason)

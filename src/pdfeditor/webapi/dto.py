@@ -11,12 +11,11 @@ from __future__ import annotations
 
 import dataclasses
 import math
-import types
-import typing
 from datetime import datetime
 from enum import Enum, IntFlag
-from typing import Any, NoReturn, Union, get_args, get_origin
+from typing import Any, NoReturn
 
+from pdfeditor.model import typeshape
 from pdfeditor.model.annotations import AnnotationType, ReviewState
 from pdfeditor.model.metadata import EncryptionMethod, Permissions
 from pdfeditor.model.objects import Align, ObjectType
@@ -1270,130 +1269,16 @@ def to_json(value: object, out: list[bytes]) -> object:
 
 
 def from_json(tp: object, data: object, buffers: BufferTable, path: str) -> Any:
-    """The value of type ``tp`` for JSON ``data``. ``path`` names ``data`` in error details."""
-    origin = get_origin(tp)
-    if origin is Union or origin is types.UnionType:
-        args = get_args(tp)
-        others = [arg for arg in args if arg is not _NONE_TYPE]
-        if len(args) != 2 or len(others) != 1:
-            raise TypeError(f"only X | None is supported, not {tp!r}")
-        if data is None:
-            return None
-        return from_json(others[0], data, buffers, path)
-    if tp is bool:
-        if not isinstance(data, bool):
-            _invalid(path, "expected true or false")
-        return data
-    if tp is int:
-        if not _is_int(data):
-            _invalid(path, "expected an integer")
-        if abs(typing.cast(int, data)) > MAX_SAFE_INT:
-            _invalid(path, "integer is out of range")
-        return data
-    if tp is float:
-        if isinstance(data, bool) or not isinstance(data, int | float):
-            _invalid(path, "expected a number")
-        if not math.isfinite(data):
-            _invalid(path, "number must be finite")
-        return float(data)
-    if tp is str:
-        if not isinstance(data, str):
-            _invalid(path, "expected a string")
-        return data
-    if tp is bytes:
-        return buffers.take(data, path)
-    if tp is JsonObject:
-        if not isinstance(data, dict):
-            _invalid(path, "expected an object")
-        return data
-    if tp is datetime:
-        if not isinstance(data, str):
-            _invalid(path, "expected an ISO 8601 string")
-        try:
-            value = datetime.fromisoformat(data)
-        except ValueError:
-            _invalid(path, "expected an ISO 8601 string")
-        if value.tzinfo is None:
-            _invalid(path, "expected an offset in the date")
-        return value
-    if isinstance(tp, type) and issubclass(tp, Enum):
-        try:
-            return tp(data)
-        except ValueError:
-            _invalid(path, "not one of the allowed values")
-    if isinstance(tp, type) and dataclasses.is_dataclass(tp):
-        return _dataclass(tp, data, buffers, path)
-    if origin is tuple:
-        return _tuple(get_args(tp), data, buffers, path)
-    if origin is frozenset:
-        (item_tp,) = get_args(tp)
-        items = _list(data, path)
-        return frozenset(
-            from_json(item_tp, item, buffers, f"{path}[{i}]") for i, item in enumerate(items)
-        )
-    if origin is dict:
-        return _dict(get_args(tp), data, buffers, path)
-    raise TypeError(f"no JSON mapping for {tp!r}")
+    """The value of type ``tp`` for JSON ``data``. ``path`` names ``data`` in error details.
 
-
-def _dataclass(tp: type, data: object, buffers: BufferTable, path: str) -> Any:
-    if not isinstance(data, dict):
-        _invalid(path, "expected an object")
-    fields = dataclasses.fields(tp)
-    names = {f.name for f in fields}
-    for key in data:
-        if key not in names:
-            _invalid(f"{path}.{key}", "unknown field")
-    hints = typing.get_type_hints(tp)
-    kwargs: dict[str, object] = {}
-    for f in fields:
-        field_path = f"{path}.{f.name}"
-        if f.name not in data:
-            if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
-                _invalid(field_path, "missing field")
-            continue
-        kwargs[f.name] = from_json(hints[f.name], data[f.name], buffers, field_path)
-    return tp(**kwargs)
-
-
-def _tuple(
-    args: tuple[object, ...], data: object, buffers: BufferTable, path: str
-) -> tuple[Any, ...]:
-    items = _list(data, path)
-    if len(args) == 2 and args[1] is Ellipsis:
-        return tuple(
-            from_json(args[0], item, buffers, f"{path}[{i}]") for i, item in enumerate(items)
-        )
-    if len(items) != len(args):
-        _invalid(path, f"expected {len(args)} items")
-    return tuple(
-        from_json(tp, item, buffers, f"{path}[{i}]")
-        for i, (tp, item) in enumerate(zip(args, items, strict=True))
-    )
-
-
-def _dict(
-    args: tuple[object, ...], data: object, buffers: BufferTable, path: str
-) -> dict[Any, Any]:
-    key_tp, value_tp = args
-    if key_tp is not str and not (isinstance(key_tp, type) and issubclass(key_tp, Enum)):
-        raise TypeError(f"dict keys must be str or a str enum, not {key_tp!r}")
-    if not isinstance(data, dict):
-        _invalid(path, "expected an object")
-    result: dict[Any, Any] = {}
-    for key, item in data.items():
-        try:
-            typed_key = key if key_tp is str else key_tp(key)
-        except ValueError:
-            _invalid(f"{path}.{key}", "unknown key")
-        result[typed_key] = from_json(value_tp, item, buffers, f"{path}.{key}")
-    return result
-
-
-def _list(data: object, path: str) -> list[object]:
-    if not isinstance(data, list):
-        _invalid(path, "expected an array")
-    return list(data)
+    The walk is shared with the MCP server (``model/typeshape.py``); only the error type is web's.
+    """
+    try:
+        return typeshape.decode(tp, data, path=path, on_bytes=buffers.take, json_object=JsonObject)
+    except typeshape.DecodeError as error:
+        raise RpcFailure(
+            INVALID_ARGS, f"{error.path}: {error.reason}", {"path": error.path}
+        ) from None
 
 
 def _marker_index(data: object) -> int | None:
@@ -1402,10 +1287,6 @@ def _marker_index(data: object) -> int | None:
         if type(index) is int and index >= 0:
             return index
     return None
-
-
-def _is_int(data: object) -> bool:
-    return type(data) is int
 
 
 def _safe_int(value: int) -> int:

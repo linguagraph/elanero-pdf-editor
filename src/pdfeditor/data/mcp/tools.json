@@ -76,6 +76,11 @@
           "author": {
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "file_name": {
             "type": "string"
           },
@@ -110,6 +115,7 @@
           }
         },
         "required": [
+          "doc",
           "tool",
           "page",
           "rect"
@@ -149,6 +155,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "refs": {
             "items": {
               "$ref": "#/$defs/AnnotRef"
@@ -157,6 +168,7 @@
           }
         },
         "required": [
+          "doc",
           "refs"
         ],
         "type": "object"
@@ -224,6 +236,11 @@
           "author": {
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "note": {
             "type": "string"
           },
@@ -235,6 +252,7 @@
           }
         },
         "required": [
+          "doc",
           "pages"
         ],
         "type": "object"
@@ -254,12 +272,18 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "xfdf_path": {
             "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
             "type": "string"
           }
         },
         "required": [
+          "doc",
           "xfdf_path"
         ],
         "type": "object"
@@ -361,11 +385,17 @@
           "author": {
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/$defs/MarkupKind"
           }
         },
         "required": [
+          "doc",
           "kind",
           "areas"
         ],
@@ -417,6 +447,11 @@
           "author": {
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "parent": {
             "$ref": "#/$defs/AnnotRef"
           },
@@ -428,6 +463,7 @@
           }
         },
         "required": [
+          "doc",
           "parent",
           "text",
           "author"
@@ -514,6 +550,11 @@
               }
             ]
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "field": {
             "$ref": "#/$defs/StyleField"
           },
@@ -534,6 +575,7 @@
           }
         },
         "required": [
+          "doc",
           "refs",
           "field"
         ],
@@ -572,6 +614,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "ref": {
             "$ref": "#/$defs/AnnotRef"
           },
@@ -580,6 +627,7 @@
           }
         },
         "required": [
+          "doc",
           "ref",
           "text"
         ],
@@ -607,11 +655,17 @@
           "description": {
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           }
         },
         "required": [
+          "doc",
           "data_path",
           "filename"
         ],
@@ -632,11 +686,17 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "name": {
             "type": "string"
           }
         },
         "required": [
+          "doc",
           "name"
         ],
         "type": "object"
@@ -716,6 +776,11 @@
             "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "keep_proportion": {
             "type": "boolean"
           },
@@ -727,6 +792,7 @@
           }
         },
         "required": [
+          "doc",
           "page",
           "rect",
           "data_path"
@@ -868,6 +934,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "page": {
             "type": "integer"
           },
@@ -876,6 +947,7 @@
           }
         },
         "required": [
+          "doc",
           "page",
           "spec"
         ],
@@ -1029,6 +1101,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "page": {
             "type": "integer"
           },
@@ -1043,6 +1120,7 @@
           }
         },
         "required": [
+          "doc",
           "page",
           "rect",
           "text",
@@ -1087,6 +1165,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "objects": {
             "items": {
               "$ref": "#/$defs/ObjectRef"
@@ -1095,6 +1178,7 @@
           }
         },
         "required": [
+          "doc",
           "objects"
         ],
         "type": "object"
@@ -1140,11 +1224,17 @@
             "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "object": {
             "$ref": "#/$defs/ObjectRef"
           }
         },
         "required": [
+          "doc",
           "object",
           "data_path"
         ],
@@ -1294,6 +1384,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "object": {
             "$ref": "#/$defs/ObjectRef"
           },
@@ -1312,6 +1407,7 @@
           }
         },
         "required": [
+          "doc",
           "object",
           "text"
         ],
@@ -1380,10 +1476,18 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "options": {
             "$ref": "#/$defs/SanitizeOptions"
           }
         },
+        "required": [
+          "doc"
+        ],
         "type": "object"
       },
       "name": "document_sanitize",
@@ -1433,17 +1537,163 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "metadata": {
             "$ref": "#/$defs/Metadata"
           }
         },
         "required": [
+          "doc",
           "metadata"
         ],
         "type": "object"
       },
       "name": "document_set_metadata",
       "title": "Set document properties"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Document metadata"
+      },
+      "description": "The document properties (title, author and dates), the PDF version and the form, signature and tagging flags.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "get_metadata",
+      "title": "Document metadata"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get bookmarks"
+      },
+      "description": "The bookmarks in order, with their level and target page. Up to 200 per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "get_outline",
+      "title": "Get bookmarks"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Page info"
+      },
+      "description": "Each page's number, label, size in points and rotation. Up to 200 per call.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "pages": {
+            "description": "0-based page indices, read in this order. Omit for every page.",
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "get_page_info",
+      "title": "Page info"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get text"
+      },
+      "description": "The text of the pages, in reading order. Up to 20 pages and 50,000 characters per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "pages": {
+            "description": "0-based page indices, read in this order. Omit for every page.",
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "get_text",
+      "title": "Get text"
     },
     {
       "annotations": {
@@ -1502,6 +1752,11 @@
           "color": {
             "$ref": "#/$defs/Color"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "opacity": {
             "type": "number"
           },
@@ -1516,6 +1771,7 @@
           }
         },
         "required": [
+          "doc",
           "color",
           "opacity",
           "pages"
@@ -1672,6 +1928,11 @@
             "description": "Bates numbers are their own kind of mark",
             "type": "boolean"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "file_name": {
             "description": "for <<file>>",
             "type": "string"
@@ -1691,6 +1952,7 @@
           }
         },
         "required": [
+          "doc",
           "spec",
           "pages"
         ],
@@ -1722,11 +1984,17 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/$defs/MarkKind"
           }
         },
         "required": [
+          "doc",
           "kind"
         ],
         "type": "object"
@@ -1848,6 +2116,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -1862,6 +2135,7 @@
           }
         },
         "required": [
+          "doc",
           "spec",
           "pages"
         ],
@@ -1924,6 +2198,11 @@
             "description": "make it the first child of ``after`` instead of its next sibling",
             "type": "boolean"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "expect_after": {
             "anyOf": [
               {
@@ -1953,6 +2232,7 @@
           }
         },
         "required": [
+          "doc",
           "title",
           "page"
         ],
@@ -1973,6 +2253,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "expect_title": {
             "description": "removes the entry and its whole subtree",
             "type": "string"
@@ -1982,6 +2267,7 @@
           }
         },
         "required": [
+          "doc",
           "index",
           "expect_title"
         ],
@@ -2002,6 +2288,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "expect_title": {
             "type": "string"
           },
@@ -2025,6 +2316,7 @@
           }
         },
         "required": [
+          "doc",
           "index",
           "expect_title",
           "parent",
@@ -2047,6 +2339,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "expect_title": {
             "type": "string"
           },
@@ -2058,6 +2355,7 @@
           }
         },
         "required": [
+          "doc",
           "index",
           "expect_title",
           "title"
@@ -2079,6 +2377,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "expect_title": {
             "type": "string"
           },
@@ -2100,6 +2403,7 @@
           }
         },
         "required": [
+          "doc",
           "index",
           "expect_title",
           "page"
@@ -2124,6 +2428,11 @@
           "bottom": {
             "type": "number"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "left": {
             "type": "number"
           },
@@ -2141,6 +2450,7 @@
           }
         },
         "required": [
+          "doc",
           "pages",
           "left",
           "top",
@@ -2190,6 +2500,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -2202,6 +2517,7 @@
           }
         },
         "required": [
+          "doc",
           "pages",
           "rect"
         ],
@@ -2222,6 +2538,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -2230,6 +2551,7 @@
           }
         },
         "required": [
+          "doc",
           "pages"
         ],
         "type": "object"
@@ -2249,6 +2571,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -2257,6 +2584,7 @@
           }
         },
         "required": [
+          "doc",
           "pages"
         ],
         "type": "object"
@@ -2279,6 +2607,11 @@
           "at": {
             "type": "integer"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "like_page": {
             "anyOf": [
               {
@@ -2292,6 +2625,7 @@
           }
         },
         "required": [
+          "doc",
           "at"
         ],
         "type": "object"
@@ -2318,6 +2652,11 @@
             "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "anyOf": [
               {
@@ -2333,6 +2672,7 @@
           }
         },
         "required": [
+          "doc",
           "data_path",
           "at"
         ],
@@ -2360,11 +2700,17 @@
             "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "label": {
             "type": "string"
           }
         },
         "required": [
+          "doc",
           "at",
           "data_path"
         ],
@@ -2389,6 +2735,11 @@
             "description": "in the original numbering",
             "type": "integer"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -2397,6 +2748,7 @@
           }
         },
         "required": [
+          "doc",
           "pages",
           "before"
         ],
@@ -2421,6 +2773,11 @@
             "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -2435,6 +2792,7 @@
           }
         },
         "required": [
+          "doc",
           "pages",
           "data_path",
           "source_pages"
@@ -2460,6 +2818,11 @@
             "description": "degrees; 90 is \"Right\", 270 or -90 is \"Left\"",
             "type": "integer"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "pages": {
             "items": {
               "type": "integer"
@@ -2468,6 +2831,7 @@
           }
         },
         "required": [
+          "doc",
           "pages",
           "delta"
         ],
@@ -2522,6 +2886,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "rules": {
             "items": {
               "$ref": "#/$defs/PageLabelRule"
@@ -2530,6 +2899,7 @@
           }
         },
         "required": [
+          "doc",
           "rules"
         ],
         "type": "object"
@@ -2549,6 +2919,11 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "padding": {
             "type": "number"
           },
@@ -2560,6 +2935,7 @@
           }
         },
         "required": [
+          "doc",
           "pages"
         ],
         "type": "object"
@@ -2628,6 +3004,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "marks": {
             "anyOf": [
               {
@@ -2646,6 +3027,9 @@
             "$ref": "#/$defs/RedactOptions"
           }
         },
+        "required": [
+          "doc"
+        ],
         "type": "object"
       },
       "name": "redaction_apply",
@@ -2801,11 +3185,17 @@
           "author": {
             "type": "string"
           },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "style": {
             "$ref": "#/$defs/MarkStyle"
           }
         },
         "required": [
+          "doc",
           "areas"
         ],
         "type": "object"
@@ -2843,6 +3233,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "marks": {
             "items": {
               "$ref": "#/$defs/MarkRef"
@@ -2851,6 +3246,7 @@
           }
         },
         "required": [
+          "doc",
           "marks"
         ],
         "type": "object"
@@ -2911,6 +3307,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "fill": {
             "anyOf": [
               {
@@ -2949,12 +3350,105 @@
           }
         },
         "required": [
+          "doc",
           "marks"
         ],
         "type": "object"
       },
       "name": "redaction_restyle_marks",
       "title": "Restyle redaction marks"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Render page"
+      },
+      "description": "A PNG picture of a page at 36 to 150 dpi (default 96). Coordinates in other tools are points, not pixels.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "dpi": {
+            "default": 96,
+            "maximum": 150,
+            "minimum": 36,
+            "type": "integer"
+          },
+          "page": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc",
+          "page"
+        ],
+        "type": "object"
+      },
+      "name": "render_page",
+      "title": "Render page"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Search text"
+      },
+      "description": "Find text in the document. The query is literal, not a pattern. Up to 200 hits per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "case_sensitive": {
+            "default": false,
+            "type": "boolean"
+          },
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "pages": {
+            "description": "0-based page indices, read in this order. Omit for every page.",
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "query": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "whole_word": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "doc",
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search",
+      "title": "Search text"
     }
   ]
 }

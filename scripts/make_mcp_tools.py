@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from pdfeditor.actions import REGISTRY  # noqa: E402
-from pdfeditor.mcp.catalogue import ALLOWED, TOOLS, ToolDef  # noqa: E402
+from pdfeditor.mcp.catalogue import _DOC, ALLOWED, TOOLS, ToolDef  # noqa: E402
 from pdfeditor.mcp.core import _describe  # noqa: E402
 from pdfeditor.model.typeshape import (  # noqa: E402
     DataclassRef,
@@ -194,6 +194,9 @@ def input_schema(tool: ToolDef) -> dict[str, Any]:
     schema = _object(
         args, walk, defs, tool.name, paths=tool.path_fields, fixed=tuple(tool.fixed_fields)
     )
+    # Every action but open_document takes the doc handle (design m1.md 2.3 step 4).
+    schema["properties"] = {"doc": _DOC, **schema["properties"]}
+    schema["required"] = ["doc", *schema.get("required", [])]
     if defs:
         schema["$defs"] = dict(sorted(defs.items()))
     return schema
