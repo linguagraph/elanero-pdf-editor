@@ -57,15 +57,8 @@ ALL_CODES: frozenset[str] = frozenset(_MESSAGES)
 RESERVED: frozenset[str] = frozenset(
     {
         "STALE_CURSOR",
-        "UNKNOWN_HANDLE",
-        "PATH_NOT_ALLOWED",
-        "TARGET_EXISTS",
         "OVERWRITE_NOT_ALLOWED",
-        "FILE_TOO_LARGE",
-        "TOO_MANY_PAGES",
-        "TOO_MANY_DOCUMENTS",
         "RENDER_TOO_LARGE",
-        "UNSAVED_CHANGES",
         "LEAK_UNRESOLVED",
         "LEAK_DETECTED",
         "DECLINED",

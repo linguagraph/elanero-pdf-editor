@@ -36,6 +36,8 @@ def test_the_sdk_list_matches_the_core_list() -> None:
     assert asyncio.run(scenario()) == ["probe", "save_probe"]
 
 
-def test_production_table_is_empty_until_the_lifecycle_tools_land() -> None:
-    # D30: tools/list answers [] in production; only tests pass a table.
-    assert McpCore(ServerConfig()).list_tools() == []
+def test_production_table_holds_the_lifecycle_tools_in_name_order() -> None:
+    # M1.2 (D30): the production table is the three lifecycle tools, sorted by name.
+    names = [entry["name"] for entry in McpCore(ServerConfig()).list_tools()]
+
+    assert names == ["close_document", "list_documents", "open_document"]

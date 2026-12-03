@@ -33,6 +33,14 @@ PRODUCED_IN_M1_1 = frozenset(
         "CANCELLED",
         "OUT_OF_MEMORY",
         "INTERNAL",
+        # M1.2: the lifecycle and file policy raise these.
+        "UNKNOWN_HANDLE",
+        "PATH_NOT_ALLOWED",
+        "TARGET_EXISTS",
+        "FILE_TOO_LARGE",
+        "TOO_MANY_PAGES",
+        "TOO_MANY_DOCUMENTS",
+        "UNSAVED_CHANGES",
     }
 )
 
