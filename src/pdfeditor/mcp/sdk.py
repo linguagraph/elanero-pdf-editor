@@ -8,6 +8,7 @@ envelope: a malformed ``params`` object is -32602 before a handler sees it.
 from __future__ import annotations
 
 import asyncio
+import base64
 from typing import Any
 
 from mcp import types
@@ -64,10 +65,12 @@ def create_server(core: McpCore) -> Server[Any]:
             )
         except ProtocolFault as fault:
             raise MCPError(fault.code, fault.message, fault.data) from None
-        return types.CallToolResult(
-            content=[types.TextContent(text=outcome.text or "Done.")],
-            structured_content=dict(outcome.structured),
-        )
+        content: list[types.ContentBlock] = [types.TextContent(text=outcome.text or "Done.")]
+        if outcome.image is not None:
+            data, media_type = outcome.image
+            encoded = base64.b64encode(data).decode("ascii")
+            content.append(types.ImageContent(data=encoded, mime_type=media_type))
+        return types.CallToolResult(content=content, structured_content=dict(outcome.structured))
 
     return Server(
         "elanero",

@@ -7,10 +7,14 @@ each: the session on the handshake, the request envelope on the modern version.
 from __future__ import annotations
 
 import asyncio
+import tempfile
+from pathlib import Path
 
 import pytest
 from mcp.shared.exceptions import MCPError
 
+from pdfeditor.mcp import ServerConfig
+from pdfeditor.mcp import catalogue as catalogue_module
 from tests.mcp import fakes
 from tests.mcp.harness import mcp_client
 
@@ -57,3 +61,18 @@ def test_read_tool_is_never_refused_for_missing_capabilities(mode: str) -> None:
 
     assert result.is_error is False  # type: ignore[attr-defined]
     assert fakes.CALLS == ["probe"]
+
+
+def test_a_read_tool_needs_no_capability_and_a_misspelt_one_is_unknown() -> None:
+    # A read tool is never refused by the gate (D1), and a misspelt name is -32602 (step 1).
+    with tempfile.TemporaryDirectory() as folder:
+        config = ServerConfig(allowed_dirs=(Path(folder),))
+
+        async def scenario() -> MCPError:
+            async with mcp_client(catalogue_module.TOOLS, config=config) as client:
+                with pytest.raises(MCPError) as caught:
+                    await client.call_tool("get_txt", {"doc": "doc_x"})
+                return caught.value
+
+        error = asyncio.run(scenario())
+    assert error.error.code == -32602

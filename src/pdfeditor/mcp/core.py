@@ -64,6 +64,7 @@ NO_PROGRESS = ProgressSink()
 class ToolOutcome:
     structured: Mapping[str, Any]
     text: str
+    image: tuple[bytes, str] | None = None  # (data, media type), for render_page (M1.3a)
 
 
 @dataclass(frozen=True, slots=True)

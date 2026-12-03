@@ -18,6 +18,7 @@ from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.paths import FilePolicy
 from pdfeditor.model.metadata import DocumentInfo, EncryptionMethod
+from pdfeditor.services.text import TextIndexCache
 
 if TYPE_CHECKING:
     from pdfeditor.mcp import ServerConfig
@@ -37,6 +38,7 @@ class Entry:
     title: str
     last_used: float
     saved_version: int  # undo_stack.version at open or at the last save (saves come in M1.5)
+    text_cache: TextIndexCache  # page text for get_text and search (M1.3a)
 
     @property
     def unsaved(self) -> bool:
@@ -87,6 +89,7 @@ class HandleTable:
             title=title,
             last_used=self._config.clock(),
             saved_version=session.undo_stack.version,
+            text_cache=TextIndexCache(session),
         )
         self._open[entry.handle] = entry
         return entry

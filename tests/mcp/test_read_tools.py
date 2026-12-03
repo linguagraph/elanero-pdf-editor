@@ -1,0 +1,319 @@
+"""The read tools, part 1, through the SDK client as a host sees them (design m1.md 2.9, sec. 4)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp import types
+from PIL import Image
+
+from pdfeditor.core.jobs import CancelToken
+from pdfeditor.mcp import ServerConfig
+from pdfeditor.mcp import catalogue as catalogue_module
+from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
+from pdfeditor.mcp.errors import ToolError
+from pdfeditor.mcp.read_tools import UNTRUSTED
+from tests.mcp.harness import mcp_client
+
+pytestmark = pytest.mark.desktop_only
+
+READ_TOOLS = ("get_page_info", "get_text", "search", "render_page", "get_metadata", "get_outline")
+
+
+def _open_folder(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], name: str
+) -> tuple[ServerConfig, Path]:
+    folder = tmp_path / name / "allowed"
+    folder.mkdir(parents=True)
+    target = folder / f"{name}.pdf"
+    shutil.copyfile(fixture_pdf(name), target)
+    return ServerConfig(allowed_dirs=(folder,)), target
+
+
+def _run(config: ServerConfig, scenario: Callable[[Any], Any]) -> Any:
+    """Run ``scenario(client)`` against a server on ``config`` and return what it gives back."""
+
+    async def main() -> Any:
+        async with mcp_client(catalogue_module.TOOLS, config=config) as client:
+            return await scenario(client)
+
+    return asyncio.run(main())
+
+
+async def _open(client: Any, path: Path) -> str:
+    result = await client.call_tool("open_document", {"path": str(path)})
+    return str(result.structured_content["doc"])
+
+
+def test_page_info_lists_every_page_and_checks_bounds(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "text_multipage")
+
+    async def scenario(client: Any) -> tuple[dict, dict, dict]:
+        doc = await _open(client, path)
+        everything = await client.call_tool("get_page_info", {"doc": doc})
+        reordered = await client.call_tool("get_page_info", {"doc": doc, "pages": [4, 0]})
+        outside = await client.call_tool("get_page_info", {"doc": doc, "pages": [7]})
+        return (
+            everything.structured_content or {},
+            reordered.structured_content or {},
+            outside.structured_content or {},
+        )
+
+    everything, reordered, outside = _run(config, scenario)
+
+    assert [p["index"] for p in everything["pages"]] == [0, 1, 2, 3, 4]
+    assert everything["pages"][0]["number"] == 1
+    assert round(everything["pages"][0]["width"]) == 595  # A4 in points
+    assert [p["index"] for p in reordered["pages"]] == [4, 0]
+    assert outside == {"code": "INVALID_ARGS", "reason": "page", "retryable": False}
+
+
+def test_get_text_caps_each_call_and_cursor_resumes_exactly(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+
+    async def scenario(client: Any) -> tuple[list[dict], list[dict], Any]:
+        doc = await _open(client, path)
+        calls: list[dict] = []
+        cursor: str | None = None
+        while True:
+            args: dict[str, Any] = {"doc": doc}
+            if cursor is not None:
+                args["cursor"] = cursor
+            result = await client.call_tool("get_text", args)
+            calls.append(result.structured_content or {})
+            cursor = (result.structured_content or {}).get("nextCursor")
+            if cursor is None:
+                break
+        single = []
+        for index in range(25):
+            page = await client.call_tool("get_text", {"doc": doc, "pages": [index]})
+            single.append(page.structured_content["document_text"][0]["text"])
+        return calls, single, result
+
+    calls, single, last = _run(config, scenario)
+
+    assert len(calls) > 1
+    for call in calls:
+        assert len(call["document_text"]) <= 20
+        assert sum(len(b["text"]) for b in call["document_text"]) <= 50_000
+    assert calls[0]["truncated"] is True
+    assert calls[-1].get("truncated") is False and "nextCursor" not in calls[-1]
+    # Joined in order, the chunks are the whole text of every page, nothing lost or repeated.
+    rebuilt: dict[int, str] = {}
+    for call in calls:
+        for block in call["document_text"]:
+            rebuilt[block["index"]] = rebuilt.get(block["index"], "") + block["text"]
+    assert [rebuilt[i] for i in range(25)] == single
+    # A page the 50,000 character cap cut in two shows up in two calls.
+    seen = [b["index"] for call in calls for b in call["document_text"]]
+    assert len(seen) > len(set(seen))
+    assert last.content[0].text.startswith(UNTRUSTED)
+
+
+def test_a_forged_or_foreign_cursor_is_invalid_args(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+
+    async def scenario(client: Any) -> tuple[dict, dict, dict]:
+        doc = await _open(client, path)
+        first = await client.call_tool("get_text", {"doc": doc})
+        token = first.structured_content["nextCursor"]
+        flipped = token[:-3] + ("A" if token[-3] != "A" else "B") + token[-2:]
+        forged = await client.call_tool("get_text", {"doc": doc, "cursor": flipped})
+        foreign = await client.call_tool("search", {"doc": doc, "query": "x", "cursor": token})
+        garbage = await client.call_tool("get_text", {"doc": doc, "cursor": "not a cursor!"})
+        return (
+            forged.structured_content or {},
+            foreign.structured_content or {},
+            garbage.structured_content or {},
+        )
+
+    for structured in _run(config, scenario):
+        assert structured["code"] == "INVALID_ARGS"
+        assert structured["reason"] == "cursor"
+
+
+def test_a_cursor_from_before_an_edit_is_stale(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+    core = McpCore(config, catalogue_module.TOOLS)
+    try:
+        doc = _call(core, "open_document", {"path": str(path)})["doc"]
+        token = _call(core, "get_text", {"doc": doc})["nextCursor"]
+        entry = core.handles.get(doc)
+        entry.session.undo_stack.push(_Nothing(), entry.session.document)  # one edit
+        with pytest.raises(ToolError) as caught:
+            _call(core, "get_text", {"doc": doc, "cursor": token})
+        assert caught.value.code == "STALE_CURSOR"
+    finally:
+        core.close()
+
+
+class _Nothing:
+    """A command that changes nothing: it only moves the undo version, as an edit would."""
+
+    label = "Nothing"
+
+    def do(self, doc: Any) -> None:  # pragma: no cover - the stack never calls it here
+        pass
+
+    def undo(self, doc: Any) -> None:  # pragma: no cover
+        pass
+
+    def redo(self, doc: Any) -> None:  # pragma: no cover
+        pass
+
+    def merge_with(self, other: Any) -> bool:
+        return False
+
+    def discard(self) -> None:
+        pass
+
+    def changes(self) -> list[Any]:
+        return []
+
+
+def _call(core: McpCore, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Run a tool through the pipeline without the SDK. Returns its structured result."""
+    outcome = core.call_tool(name, arguments, ClientInfo(), NO_PROGRESS, CancelToken())
+    return dict(outcome.structured)
+
+
+def test_search_caps_hits_at_200_and_a_pattern_is_matched_literally(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+
+    async def scenario(client: Any) -> tuple[list[dict], dict, dict, dict]:
+        doc = await _open(client, path)
+        hits: list[dict] = []
+        first = await client.call_tool("search", {"doc": doc, "query": "needle"})
+        cursor: str | None = None
+        result = first
+        while True:
+            body = result.structured_content or {}
+            hits.extend(body["hits"])
+            assert len(body["hits"]) <= 200
+            cursor = body.get("nextCursor")
+            if cursor is None:
+                break
+            result = await client.call_tool(
+                "search", {"doc": doc, "query": "needle", "cursor": cursor}
+            )
+        pattern = await client.call_tool("search", {"doc": doc, "query": "needle.*"})
+        empty = await client.call_tool("search", {"doc": doc, "query": "   "})
+        return (
+            hits,
+            first.structured_content or {},
+            pattern.structured_content or {},
+            (empty.structured_content or {}),
+        )
+
+    hits, first, pattern, empty = _run(config, scenario)
+
+    assert len(first["hits"]) == 200 and "nextCursor" in first
+    assert len(hits) == 25 * 60  # one per line, every page, no gap or repeat
+    assert [h["index"] for h in hits] == sorted(h["index"] for h in hits)
+    assert pattern["hits"] == []  # ".*" is not a pattern here
+    assert empty == {"code": "INVALID_ARGS", "reason": None, "retryable": False}
+
+
+def test_render_page_checks_dpi_bounds_and_the_pixel_cap(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "big_page")
+
+    async def scenario(client: Any) -> dict[str, Any]:
+        doc = await _open(client, path)
+        too_fine = await client.call_tool("render_page", {"doc": doc, "page": 0, "dpi": 151})
+        missing = await client.call_tool("render_page", {"doc": doc, "page": 3})
+        capped = await client.call_tool("render_page", {"doc": doc, "page": 0, "dpi": 150})
+        ok = await client.call_tool("render_page", {"doc": doc, "page": 0, "dpi": 96})
+        return {
+            "too_fine": too_fine.structured_content,
+            "missing": missing.structured_content,
+            "capped": capped.structured_content,
+            "ok": ok,
+        }
+
+    result = _run(config, scenario)
+
+    assert result["too_fine"]["code"] == "INVALID_ARGS"
+    assert result["too_fine"]["reason"] == "/dpi"
+    assert result["missing"] == {"code": "INVALID_ARGS", "reason": "page", "retryable": False}
+    assert result["capped"]["code"] == "RENDER_TOO_LARGE"
+    ok: types.CallToolResult = result["ok"]
+    assert ok.is_error is False
+    image = next(block for block in ok.content if isinstance(block, types.ImageContent))
+    assert image.mime_type == "image/png"
+    picture = Image.open(io.BytesIO(base64.b64decode(image.data)))
+    assert picture.format == "PNG"
+    assert picture.size == (ok.structured_content["width_px"], ok.structured_content["height_px"])
+    assert abs(picture.size[0] - 1000 * 96 / 72) <= 1  # 1000 points at 96 dpi
+
+
+def test_metadata_and_outline_are_labelled_as_document_content(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "sensitive")
+    outline_config, outline_path = _open_folder(tmp_path, fixture_pdf, "outline")
+
+    async def scenario(client: Any) -> types.CallToolResult:
+        doc = await _open(client, path)
+        return await client.call_tool("get_metadata", {"doc": doc})
+
+    meta = _run(config, scenario)
+
+    assert meta.structured_content["document_metadata"]["title"] == "Confidential report"
+    assert meta.structured_content["pages"] == 1
+    assert meta.content[0].text.startswith(UNTRUSTED)
+
+    async def outline(client: Any) -> types.CallToolResult:
+        doc = await _open(client, outline_path)
+        return await client.call_tool("get_outline", {"doc": doc})
+
+    result = _run(outline_config, outline)
+    entries = result.structured_content["outline"]
+    assert entries and entries[0]["index"] == 0 and entries[0]["level"] == 1
+    assert result.content[0].text.startswith(UNTRUSTED)
+
+
+@pytest.mark.parametrize("arguments", [{"doc": "doc_x", "page": -1}, {"doc": "nope"}])
+def test_bad_arguments_are_refused_before_the_handler(arguments: dict[str, Any]) -> None:
+    core = McpCore(ServerConfig(), catalogue_module.TOOLS)
+    try:
+        with pytest.raises(ToolError) as caught:
+            _call(core, "render_page", arguments)
+        assert caught.value.code == "INVALID_ARGS"
+    finally:
+        core.close()
+
+
+def test_every_read_tool_is_read_only_in_the_catalogue_and_on_the_wire(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, _ = _open_folder(tmp_path, fixture_pdf, "text_multipage")
+
+    async def scenario(client: Any) -> list[types.Tool]:
+        return list((await client.list_tools()).tools)
+
+    listed = {tool.name: tool for tool in _run(config, scenario)}
+
+    for name in READ_TOOLS:
+        assert listed[name].annotations.read_only_hint is True
+        assert listed[name].annotations.open_world_hint is False
+    by_name = {tool.name: tool for tool in catalogue_module.TOOLS}
+    assert all(by_name[name].annotations.read_only for name in READ_TOOLS)
