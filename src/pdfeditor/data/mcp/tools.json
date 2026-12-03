@@ -1,0 +1,2960 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a comment"
+      },
+      "description": "Add a comment, note, drawing or stamp to a page. Coordinates are points, origin top-left.",
+      "inputSchema": {
+        "$defs": {
+          "CommentTool": {
+            "enum": [
+              "note",
+              "rectangle",
+              "highlight",
+              "textbox",
+              "callout",
+              "pen",
+              "line",
+              "arrow",
+              "oval",
+              "polygon",
+              "polyline",
+              "stamp",
+              "attach"
+            ],
+            "type": "string"
+          },
+          "Point": {
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "image_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/$defs/Point"
+            },
+            "type": "array"
+          },
+          "rect": {
+            "$ref": "#/$defs/Rect"
+          },
+          "stamp": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/$defs/CommentTool"
+          }
+        },
+        "required": [
+          "tool",
+          "page",
+          "rect"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_create",
+      "title": "Add a comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete comments"
+      },
+      "description": "Delete existing comments by reference.",
+      "inputSchema": {
+        "$defs": {
+          "AnnotRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "refs": {
+            "items": {
+              "$ref": "#/$defs/AnnotRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "refs"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_delete",
+      "title": "Delete comments"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Highlight text"
+      },
+      "description": "Highlight the text found in a rectangle or text range on a page.",
+      "inputSchema": {
+        "$defs": {
+          "PageRects": {
+            "additionalProperties": false,
+            "properties": {
+              "page": {
+                "type": "integer"
+              },
+              "rects": {
+                "items": {
+                  "$ref": "#/$defs/Rect"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "page",
+              "rects"
+            ],
+            "type": "object"
+          },
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/$defs/PageRects"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_highlight_text",
+      "title": "Highlight text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Import comments from XFDF"
+      },
+      "description": "Import comments from an XFDF file in an allowed folder.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "xfdf_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "xfdf_path"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_import_xfdf",
+      "title": "Import comments from XFDF"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Mark text"
+      },
+      "description": "Add a strike-out, underline or squiggly mark over text.",
+      "inputSchema": {
+        "$defs": {
+          "MarkupArea": {
+            "additionalProperties": false,
+            "properties": {
+              "page": {
+                "type": "integer"
+              },
+              "quads": {
+                "items": {
+                  "$ref": "#/$defs/Quad"
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "page",
+              "quads"
+            ],
+            "type": "object"
+          },
+          "MarkupKind": {
+            "enum": [
+              "highlight",
+              "underline",
+              "strikeout",
+              "squiggly"
+            ],
+            "type": "string"
+          },
+          "Point": {
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "Quad": {
+            "additionalProperties": false,
+            "properties": {
+              "ll": {
+                "$ref": "#/$defs/Point"
+              },
+              "lr": {
+                "$ref": "#/$defs/Point"
+              },
+              "ul": {
+                "$ref": "#/$defs/Point"
+              },
+              "ur": {
+                "$ref": "#/$defs/Point"
+              }
+            },
+            "required": [
+              "ul",
+              "ur",
+              "ll",
+              "lr"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/$defs/MarkupArea"
+            },
+            "type": "array"
+          },
+          "author": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/$defs/MarkupKind"
+          }
+        },
+        "required": [
+          "kind",
+          "areas"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_mark_text",
+      "title": "Mark text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Reply to a comment"
+      },
+      "description": "Add a reply to an existing comment.",
+      "inputSchema": {
+        "$defs": {
+          "AnnotRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          },
+          "ReviewState": {
+            "enum": [
+              "None",
+              "Accepted",
+              "Rejected",
+              "Cancelled",
+              "Completed"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "parent": {
+            "$ref": "#/$defs/AnnotRef"
+          },
+          "state": {
+            "$ref": "#/$defs/ReviewState"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "text",
+          "author"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_reply",
+      "title": "Reply to a comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Restyle comments"
+      },
+      "description": "Change the colour, opacity or another style of existing comments.",
+      "inputSchema": {
+        "$defs": {
+          "AnnotRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          },
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "StyleField": {
+            "enum": [
+              "color",
+              "fill",
+              "opacity",
+              "border_width",
+              "font_size",
+              "author",
+              "subject",
+              "contents",
+              "locked"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field": {
+            "$ref": "#/$defs/StyleField"
+          },
+          "flag": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "number"
+          },
+          "refs": {
+            "items": {
+              "$ref": "#/$defs/AnnotRef"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refs",
+          "field"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_restyle",
+      "title": "Restyle comments"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Edit comment text"
+      },
+      "description": "Replace the text of an existing comment.",
+      "inputSchema": {
+        "$defs": {
+          "AnnotRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "$ref": "#/$defs/AnnotRef"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "annotations_set_text",
+      "title": "Edit comment text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Attach a file"
+      },
+      "description": "Embed a file in the PDF as an attachment.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "data_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_path",
+          "filename"
+        ],
+        "type": "object"
+      },
+      "name": "attachments_add",
+      "title": "Attach a file"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Remove an attachment"
+      },
+      "description": "Remove an embedded file from the PDF.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "attachments_remove",
+      "title": "Remove an attachment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Close document"
+      },
+      "description": "Close a document. Unsaved changes stop it unless discard is true.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "discard": {
+            "default": false,
+            "type": "boolean"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "close_document",
+      "title": "Close document"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add an image"
+      },
+      "description": "Add an image to a page's content.",
+      "inputSchema": {
+        "$defs": {
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "data_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "keep_proportion": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "rect": {
+            "$ref": "#/$defs/Rect"
+          }
+        },
+        "required": [
+          "page",
+          "rect",
+          "data_path"
+        ],
+        "type": "object"
+      },
+      "name": "content_add_image",
+      "title": "Add an image"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a shape"
+      },
+      "description": "Add a rectangle, line or other shape to a page's content.",
+      "inputSchema": {
+        "$defs": {
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "Point": {
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          },
+          "ShapeKind": {
+            "enum": [
+              "rectangle",
+              "ellipse",
+              "line"
+            ],
+            "type": "string"
+          },
+          "ShapeSpec": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "$ref": "#/$defs/Point",
+                "description": "LINE"
+              },
+              "fill": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Color"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/ShapeKind"
+              },
+              "rect": {
+                "$ref": "#/$defs/Rect",
+                "description": "RECTANGLE / ELLIPSE"
+              },
+              "start": {
+                "$ref": "#/$defs/Point",
+                "description": "LINE"
+              },
+              "stroke": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Color"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "spec": {
+            "$ref": "#/$defs/ShapeSpec"
+          }
+        },
+        "required": [
+          "page",
+          "spec"
+        ],
+        "type": "object"
+      },
+      "name": "content_add_shape",
+      "title": "Add a shape"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add text"
+      },
+      "description": "Add a text box to a page's content.",
+      "inputSchema": {
+        "$defs": {
+          "Align": {
+            "enum": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ],
+            "type": "string"
+          },
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "FontRef": {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "kind": {
+                "$ref": "#/$defs/FontRefKind"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "type": "object"
+          },
+          "FontRefKind": {
+            "enum": [
+              "standard",
+              "document",
+              "file"
+            ],
+            "type": "string"
+          },
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          },
+          "TextStyle": {
+            "additionalProperties": false,
+            "properties": {
+              "align": {
+                "$ref": "#/$defs/Align"
+              },
+              "bold": {
+                "type": "boolean"
+              },
+              "char_spacing": {
+                "type": "number"
+              },
+              "color": {
+                "$ref": "#/$defs/Color"
+              },
+              "font": {
+                "description": "font name as found in the document (or a standard family)",
+                "type": "string"
+              },
+              "font_ref": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FontRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "italic": {
+                "type": "boolean"
+              },
+              "line_height": {
+                "description": "multiple of the font size",
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "word_spacing": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "rect": {
+            "$ref": "#/$defs/Rect"
+          },
+          "style": {
+            "$ref": "#/$defs/TextStyle"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "rect",
+          "text",
+          "style"
+        ],
+        "type": "object"
+      },
+      "name": "content_add_text",
+      "title": "Add text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete page content"
+      },
+      "description": "Delete page objects: text, images or shapes.",
+      "inputSchema": {
+        "$defs": {
+          "ObjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "revision": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "key",
+              "revision"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "objects": {
+            "items": {
+              "$ref": "#/$defs/ObjectRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "objects"
+        ],
+        "type": "object"
+      },
+      "name": "content_delete",
+      "title": "Delete page content"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Replace an image"
+      },
+      "description": "Replace the picture of an image object.",
+      "inputSchema": {
+        "$defs": {
+          "ObjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "revision": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "key",
+              "revision"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "data_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "object": {
+            "$ref": "#/$defs/ObjectRef"
+          }
+        },
+        "required": [
+          "object",
+          "data_path"
+        ],
+        "type": "object"
+      },
+      "name": "content_replace_image",
+      "title": "Replace an image"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Replace text"
+      },
+      "description": "Replace the text of a page object.",
+      "inputSchema": {
+        "$defs": {
+          "Align": {
+            "enum": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ],
+            "type": "string"
+          },
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "FontRef": {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "kind": {
+                "$ref": "#/$defs/FontRefKind"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "type": "object"
+          },
+          "FontRefKind": {
+            "enum": [
+              "standard",
+              "document",
+              "file"
+            ],
+            "type": "string"
+          },
+          "ObjectRef": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "revision": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "key",
+              "revision"
+            ],
+            "type": "object"
+          },
+          "TextStyle": {
+            "additionalProperties": false,
+            "properties": {
+              "align": {
+                "$ref": "#/$defs/Align"
+              },
+              "bold": {
+                "type": "boolean"
+              },
+              "char_spacing": {
+                "type": "number"
+              },
+              "color": {
+                "$ref": "#/$defs/Color"
+              },
+              "font": {
+                "description": "font name as found in the document (or a standard family)",
+                "type": "string"
+              },
+              "font_ref": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FontRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "italic": {
+                "type": "boolean"
+              },
+              "line_height": {
+                "description": "multiple of the font size",
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "word_spacing": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TextStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "object",
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "content_replace_text",
+      "title": "Replace text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Sanitize document"
+      },
+      "description": "Remove hidden data (metadata, scripts, attachments, links) from the document.",
+      "inputSchema": {
+        "$defs": {
+          "SanitizeOptions": {
+            "additionalProperties": false,
+            "properties": {
+              "attachments": {
+                "description": "embedded files and file-attachment annotations",
+                "type": "boolean"
+              },
+              "comments": {
+                "description": "every annotation except form fields",
+                "type": "boolean"
+              },
+              "form_data": {
+                "description": "reset form field values",
+                "type": "boolean"
+              },
+              "hidden_layers": {
+                "description": "content of optional-content layers that are off by default",
+                "type": "boolean"
+              },
+              "hidden_text": {
+                "description": "invisible text (render mode 3), e.g. old OCR layers",
+                "type": "boolean"
+              },
+              "javascript": {
+                "type": "boolean"
+              },
+              "links": {
+                "type": "boolean"
+              },
+              "metadata": {
+                "description": "Info dictionary",
+                "type": "boolean"
+              },
+              "off_page_text": {
+                "description": "text lying entirely outside the page's crop box",
+                "type": "boolean"
+              },
+              "thumbnails": {
+                "type": "boolean"
+              },
+              "xmp": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "$ref": "#/$defs/SanitizeOptions"
+          }
+        },
+        "type": "object"
+      },
+      "name": "document_sanitize",
+      "title": "Sanitize document"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Set document properties"
+      },
+      "description": "Set the title, author, subject, keywords and other document properties.",
+      "inputSchema": {
+        "$defs": {
+          "Metadata": {
+            "additionalProperties": false,
+            "properties": {
+              "author": {
+                "type": "string"
+              },
+              "creation_date": {
+                "type": "string"
+              },
+              "creator": {
+                "type": "string"
+              },
+              "keywords": {
+                "type": "string"
+              },
+              "mod_date": {
+                "type": "string"
+              },
+              "producer": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "metadata": {
+            "$ref": "#/$defs/Metadata"
+          }
+        },
+        "required": [
+          "metadata"
+        ],
+        "type": "object"
+      },
+      "name": "document_set_metadata",
+      "title": "Set document properties"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List documents"
+      },
+      "description": "List the open documents with their doc handles and whether they are unsaved.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_documents",
+      "title": "List documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a background"
+      },
+      "description": "Add a background to pages. Marks are tagged so they can be removed.",
+      "inputSchema": {
+        "$defs": {
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "$ref": "#/$defs/Color"
+          },
+          "opacity": {
+            "type": "number"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "replace_existing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "color",
+          "opacity",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "marks_background",
+      "title": "Add a background"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a header and footer"
+      },
+      "description": "Add a header and footer to pages. Marks are tagged so they can be removed.",
+      "inputSchema": {
+        "$defs": {
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "FontRef": {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "kind": {
+                "$ref": "#/$defs/FontRefKind"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "type": "object"
+          },
+          "FontRefKind": {
+            "enum": [
+              "standard",
+              "document",
+              "file"
+            ],
+            "type": "string"
+          },
+          "HeaderFooter": {
+            "additionalProperties": false,
+            "properties": {
+              "bates_digits": {
+                "type": "integer"
+              },
+              "bates_prefix": {
+                "type": "string"
+              },
+              "bates_start": {
+                "type": "integer"
+              },
+              "bates_suffix": {
+                "type": "string"
+              },
+              "color": {
+                "$ref": "#/$defs/Color"
+              },
+              "date_format": {
+                "type": "string"
+              },
+              "font": {
+                "type": "string"
+              },
+              "font_ref": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FontRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "which font to typeset with, if not the base-14 ``font``"
+              },
+              "font_size": {
+                "type": "number"
+              },
+              "margin_bottom": {
+                "type": "number"
+              },
+              "margin_top": {
+                "description": "from the page edge to the header baseline area",
+                "type": "number"
+              },
+              "margin_x": {
+                "description": "from the left/right page edge to the text",
+                "type": "number"
+              },
+              "texts": {
+                "additionalProperties": false,
+                "properties": {
+                  "footer_center": {
+                    "type": "string"
+                  },
+                  "footer_left": {
+                    "type": "string"
+                  },
+                  "footer_right": {
+                    "type": "string"
+                  },
+                  "header_center": {
+                    "type": "string"
+                  },
+                  "header_left": {
+                    "type": "string"
+                  },
+                  "header_right": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "bates": {
+            "description": "Bates numbers are their own kind of mark",
+            "type": "boolean"
+          },
+          "file_name": {
+            "description": "for <<file>>",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "replace_existing": {
+            "description": "\"Update\": remove the marks of this kind first",
+            "type": "boolean"
+          },
+          "spec": {
+            "$ref": "#/$defs/HeaderFooter"
+          }
+        },
+        "required": [
+          "spec",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "marks_header_footer",
+      "title": "Add a header and footer"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Remove Elanero marks"
+      },
+      "description": "Remove the header, footer, watermark and background marks that Elanero added.",
+      "inputSchema": {
+        "$defs": {
+          "MarkKind": {
+            "enum": [
+              "HeaderFooter",
+              "Bates",
+              "Watermark",
+              "Background"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/MarkKind"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "name": "marks_remove",
+      "title": "Remove Elanero marks"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a watermark"
+      },
+      "description": "Add a watermark to pages. Marks are tagged so they can be removed.",
+      "inputSchema": {
+        "$defs": {
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "FontRef": {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "kind": {
+                "$ref": "#/$defs/FontRefKind"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "type": "object"
+          },
+          "FontRefKind": {
+            "enum": [
+              "standard",
+              "document",
+              "file"
+            ],
+            "type": "string"
+          },
+          "marks_watermark_Watermark": {
+            "additionalProperties": false,
+            "properties": {
+              "angle": {
+                "description": "text only",
+                "type": "number"
+              },
+              "color": {
+                "$ref": "#/$defs/Color"
+              },
+              "font": {
+                "type": "string"
+              },
+              "font_ref": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FontRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "which font to typeset with, if not the base-14 ``font``"
+              },
+              "font_size": {
+                "type": "number"
+              },
+              "image_path": {
+                "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+                "type": "string"
+              },
+              "on_top": {
+                "type": "boolean"
+              },
+              "opacity": {
+                "type": "number"
+              },
+              "scale": {
+                "description": "image width as a fraction of the page width",
+                "type": "number"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "replace_existing": {
+            "type": "boolean"
+          },
+          "spec": {
+            "$ref": "#/$defs/marks_watermark_Watermark"
+          }
+        },
+        "required": [
+          "spec",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "marks_watermark",
+      "title": "Add a watermark"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Open document"
+      },
+      "description": "Open a PDF. Returns the doc handle, page count and form and signature flags.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "open_document",
+      "title": "Open document"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a bookmark"
+      },
+      "description": "Add a bookmark to the outline.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "flat index to insert after; None appends at the top level"
+          },
+          "as_child": {
+            "description": "make it the first child of ``after`` instead of its next sibling",
+            "type": "boolean"
+          },
+          "expect_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "points from the page top; None is the top of the page"
+          }
+        },
+        "required": [
+          "title",
+          "page"
+        ],
+        "type": "object"
+      },
+      "name": "outline_add",
+      "title": "Add a bookmark"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete a bookmark"
+      },
+      "description": "Delete a bookmark from the outline.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expect_title": {
+            "description": "removes the entry and its whole subtree",
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "expect_title"
+        ],
+        "type": "object"
+      },
+      "name": "outline_delete",
+      "title": "Delete a bookmark"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Move a bookmark"
+      },
+      "description": "Move a bookmark within the outline.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expect_title": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "flat index of the new parent, read before the move; None is the top"
+          },
+          "position": {
+            "description": "the child slot under ``parent``, counted after the entry has left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "expect_title",
+          "parent",
+          "position"
+        ],
+        "type": "object"
+      },
+      "name": "outline_move",
+      "title": "Move a bookmark"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Rename a bookmark"
+      },
+      "description": "Rename a bookmark, after checking its current title.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expect_title": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "expect_title",
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "outline_rename",
+      "title": "Rename a bookmark"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Set a bookmark's destination"
+      },
+      "description": "Point a bookmark at a page and position.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expect_title": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "expect_title",
+          "page"
+        ],
+        "type": "object"
+      },
+      "name": "outline_set_destination",
+      "title": "Set a bookmark's destination"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Crop margins"
+      },
+      "description": "Crop the visible page box by margins. The page content is not changed.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bottom": {
+            "type": "number"
+          },
+          "left": {
+            "type": "number"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "right": {
+            "type": "number"
+          },
+          "top": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pages",
+          "left",
+          "top",
+          "right",
+          "bottom"
+        ],
+        "type": "object"
+      },
+      "name": "pages_crop_margins",
+      "title": "Crop margins"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Crop to a rectangle"
+      },
+      "description": "Crop the visible page box to a rectangle. The page content is not changed.",
+      "inputSchema": {
+        "$defs": {
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "rect": {
+            "$ref": "#/$defs/Rect",
+            "description": "visible space, the same rectangle for every page"
+          }
+        },
+        "required": [
+          "pages",
+          "rect"
+        ],
+        "type": "object"
+      },
+      "name": "pages_crop_rect",
+      "title": "Crop to a rectangle"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete pages"
+      },
+      "description": "Delete pages from the document.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "pages_delete",
+      "title": "Delete pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Duplicate pages"
+      },
+      "description": "Insert a copy of pages after them.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "pages_duplicate",
+      "title": "Duplicate pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Insert blank pages"
+      },
+      "description": "Insert blank pages at a position.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "integer"
+          },
+          "like_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "takes its size from this page; the page before ``at`` if None"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
+      "name": "pages_insert_blank",
+      "title": "Insert blank pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Insert pages from a file"
+      },
+      "description": "Insert the pages of a PDF file in an allowed folder. Encrypted files are refused.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "integer"
+          },
+          "data_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data_path",
+          "at"
+        ],
+        "type": "object"
+      },
+      "name": "pages_insert_file",
+      "title": "Insert pages from a file"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Insert a page made from an image"
+      },
+      "description": "Insert a page that shows an image in an allowed folder.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "integer"
+          },
+          "data_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "data_path"
+        ],
+        "type": "object"
+      },
+      "name": "pages_insert_image",
+      "title": "Insert a page made from an image"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Move pages"
+      },
+      "description": "Move pages to a new position in the document.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "in the original numbering",
+            "type": "integer"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages",
+          "before"
+        ],
+        "type": "object"
+      },
+      "name": "pages_move",
+      "title": "Move pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Replace pages"
+      },
+      "description": "Replace pages with the pages of a PDF file in an allowed folder.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "data_path": {
+            "description": "Absolute path to a file inside an allowed folder. Folders are set by the host.",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "source_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages",
+          "data_path",
+          "source_pages"
+        ],
+        "type": "object"
+      },
+      "name": "pages_replace",
+      "title": "Replace pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Rotate pages"
+      },
+      "description": "Rotate pages by a multiple of 90 degrees.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "delta": {
+            "description": "degrees; 90 is \"Right\", 270 or -90 is \"Left\"",
+            "type": "integer"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages",
+          "delta"
+        ],
+        "type": "object"
+      },
+      "name": "pages_rotate",
+      "title": "Rotate pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Set page labels"
+      },
+      "description": "Set the page-number labels shown by viewers.",
+      "inputSchema": {
+        "$defs": {
+          "LabelStyle": {
+            "enum": [
+              "D",
+              "R",
+              "r",
+              "A",
+              "a",
+              ""
+            ],
+            "type": "string"
+          },
+          "PageLabelRule": {
+            "additionalProperties": false,
+            "properties": {
+              "first": {
+                "type": "integer"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "start": {
+                "type": "integer"
+              },
+              "style": {
+                "$ref": "#/$defs/LabelStyle"
+              }
+            },
+            "required": [
+              "start"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/PageLabelRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
+      "name": "pages_set_labels",
+      "title": "Set page labels"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Trim white margins"
+      },
+      "description": "Crop pages to their non-white content.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "padding": {
+            "type": "number"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "name": "pages_trim_white_margins",
+      "title": "Trim white margins"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Apply redactions"
+      },
+      "description": "Permanently remove the marked content. The result carries a leak report; save only after it is clean.",
+      "inputSchema": {
+        "$defs": {
+          "GraphicsRedaction": {
+            "enum": [
+              "none",
+              "covered",
+              "touched"
+            ],
+            "type": "string"
+          },
+          "ImageRedaction": {
+            "enum": [
+              "none",
+              "pixels",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "MarkRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          },
+          "RedactOptions": {
+            "additionalProperties": false,
+            "properties": {
+              "graphics": {
+                "$ref": "#/$defs/GraphicsRedaction"
+              },
+              "images": {
+                "$ref": "#/$defs/ImageRedaction"
+              },
+              "text": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "marks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/MarkRef"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: every mark in the document"
+          },
+          "options": {
+            "$ref": "#/$defs/RedactOptions"
+          }
+        },
+        "type": "object"
+      },
+      "name": "redaction_apply",
+      "title": "Apply redactions"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Mark text for redaction"
+      },
+      "description": "Mark text or areas for redaction. Nothing is removed until redaction is applied.",
+      "inputSchema": {
+        "$defs": {
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "MarkStyle": {
+            "additionalProperties": false,
+            "properties": {
+              "fill": {
+                "$ref": "#/$defs/Color"
+              },
+              "overlay_text": {
+                "type": "string"
+              },
+              "text_color": {
+                "$ref": "#/$defs/Color"
+              }
+            },
+            "type": "object"
+          },
+          "Point": {
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "Quad": {
+            "additionalProperties": false,
+            "properties": {
+              "ll": {
+                "$ref": "#/$defs/Point"
+              },
+              "lr": {
+                "$ref": "#/$defs/Point"
+              },
+              "ul": {
+                "$ref": "#/$defs/Point"
+              },
+              "ur": {
+                "$ref": "#/$defs/Point"
+              }
+            },
+            "required": [
+              "ul",
+              "ur",
+              "ll",
+              "lr"
+            ],
+            "type": "object"
+          },
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "x0": {
+                "type": "number"
+              },
+              "x1": {
+                "type": "number"
+              },
+              "y0": {
+                "type": "number"
+              },
+              "y1": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x0",
+              "y0",
+              "x1",
+              "y1"
+            ],
+            "type": "object"
+          },
+          "RedactionArea": {
+            "additionalProperties": false,
+            "properties": {
+              "page": {
+                "type": "integer"
+              },
+              "quads": {
+                "items": {
+                  "$ref": "#/$defs/Quad"
+                },
+                "type": "array"
+              },
+              "rect": {
+                "$ref": "#/$defs/Rect"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "page",
+              "rect"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/$defs/RedactionArea"
+            },
+            "type": "array"
+          },
+          "author": {
+            "type": "string"
+          },
+          "style": {
+            "$ref": "#/$defs/MarkStyle"
+          }
+        },
+        "required": [
+          "areas"
+        ],
+        "type": "object"
+      },
+      "name": "redaction_mark",
+      "title": "Mark text for redaction"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Remove redaction marks"
+      },
+      "description": "Remove redaction marks that have not been applied.",
+      "inputSchema": {
+        "$defs": {
+          "MarkRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "marks": {
+            "items": {
+              "$ref": "#/$defs/MarkRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "marks"
+        ],
+        "type": "object"
+      },
+      "name": "redaction_remove_marks",
+      "title": "Remove redaction marks"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Restyle redaction marks"
+      },
+      "description": "Change the colour or overlay text of redaction marks.",
+      "inputSchema": {
+        "$defs": {
+          "Color": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              },
+              "g": {
+                "type": "number"
+              },
+              "r": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b"
+            ],
+            "type": "object"
+          },
+          "MarkRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "fill": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/$defs/MarkRef"
+            },
+            "type": "array"
+          },
+          "overlay_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text_color": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Color"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "marks"
+        ],
+        "type": "object"
+      },
+      "name": "redaction_restyle_marks",
+      "title": "Restyle redaction marks"
+    }
+  ]
+}

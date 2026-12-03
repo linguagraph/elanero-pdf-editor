@@ -130,3 +130,16 @@ def test_an_event_kind_must_name_a_dataclass(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setitem(dto.EVENT_TYPES, "odd", str)
     with pytest.raises(TypeError, match="must be a dataclass"):
         make_web_types.render()
+
+
+def test_an_enum_keyed_map_has_no_typescript_form() -> None:
+    # D37: the MCP schema can list an enum-keyed map, but generated.ts cannot change for it.
+    from pdfeditor.model.typeshape import RecordOf, Scalar, TypeWalk
+    from pdfeditor.services.stamping import Slot
+
+    shape = TypeWalk().classify(dict[Slot, str])
+    assert shape == RecordOf(Scalar("str"), key=Slot)
+    with pytest.raises(TypeError, match="no TypeScript form for a map keyed by Slot"):
+        make_web_types._ts(shape)
+    with pytest.raises(TypeError, match="no TypeScript form for a map keyed by Slot"):
+        make_web_types._decoder(shape, "value", "path", [0])

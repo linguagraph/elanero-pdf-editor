@@ -57,9 +57,15 @@ class ListOf:
 
 @dataclass(frozen=True, slots=True)
 class RecordOf:
-    """``dict[str, X]``: a string-keyed map of ``item``."""
+    """``dict[str, X]``: a string-keyed map of ``item``.
+
+    With ``key`` set (D37), ``dict[E, X]`` for a str-valued enum ``E``: a map with one optional
+    entry per member of ``E``. The web codegen still refuses it, and the MCP schema lists each
+    member as a property, so a model sees the valid keys.
+    """
 
     item: Shape
+    key: type[Enum] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +121,10 @@ class TypeWalk:
             return ListOf(self.classify(args[0]))
         if origin is dict and args[0] is str:
             return RecordOf(self.classify(args[1]))
+        if origin is dict and isinstance(args[0], type) and issubclass(args[0], Enum):
+            # _register checks that the enum's values are strings, as it does for any enum.
+            self._register(args[0], is_enum=True)
+            return RecordOf(self.classify(args[1]), key=args[0])
         if isinstance(tp, type) and issubclass(tp, Enum):
             self._register(tp, is_enum=True)
             return EnumRef(tp)
