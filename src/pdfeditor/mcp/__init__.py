@@ -34,8 +34,20 @@ class ServerConfig:
 
 def build_server(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> Server[Any]:
     """A ready-to-run SDK server. The SDK is imported here, not at package import, so the core
-    and its tests run without it. ``tools`` lets a test supply its own tool table."""
+    and its tests run without it. ``tools`` lets a test supply its own tool table; the real
+    table is filtered by the default engine's and the platform's capabilities (D8, D31)."""
+    from pdfeditor.mcp.catalogue import visible
     from pdfeditor.mcp.core import McpCore
     from pdfeditor.mcp.sdk import create_server
+    from pdfeditor.model import platform
 
+    if tools is None:
+        from pdfeditor.engine.registry import get_engine
+
+        engine_caps, platform_caps = get_engine().capabilities, platform.current()
+
+        def offered(tool: ToolDef) -> bool:
+            return visible(tool, engine_caps, platform_caps)
+
+        return create_server(McpCore(config, None, offered))
     return create_server(McpCore(config, tools))

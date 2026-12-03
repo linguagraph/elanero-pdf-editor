@@ -116,8 +116,15 @@ def _describe(tool: ToolDef) -> dict[str, Any]:
 class McpCore:
     """The tool table, the capability gate, argument validation and the engine worker."""
 
-    def __init__(self, config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> None:
+    def __init__(
+        self,
+        config: ServerConfig,
+        tools: Sequence[ToolDef] | None = None,
+        visible: Callable[[ToolDef], bool] | None = None,
+    ) -> None:
         self.config = config
+        # A tool the engine or platform cannot run is hidden as if unknown (D8, D31).
+        self._visible = visible or (lambda _tool: True)
         by_name: dict[str, ToolDef] = {}
         for tool in TOOLS if tools is None else tools:  # None is the real catalogue (D29, D30)
             if tool.name in by_name:
@@ -137,7 +144,7 @@ class McpCore:
 
     def list_tools(self) -> list[dict[str, Any]]:
         """Every tool, sorted by name, so two servers built alike answer with identical bytes."""
-        return [_describe(tool) for tool in self._tools.values()]
+        return [_describe(tool) for tool in self._tools.values() if self._visible(tool)]
 
     def submit(
         self,
@@ -165,7 +172,7 @@ class McpCore:
         """
         self.handles.sweep()  # idle clean documents expire before any call (design 2.7)
         tool = self._tools.get(name)
-        if tool is None:  # step 1: an unknown name is malformed params, not a tool error
+        if tool is None or not self._visible(tool):  # step 1: malformed params, not a tool error
             raise ProtocolFault(INVALID_PARAMS, f"Unknown tool: {name}")
         if ClientNeed.ELICITATION_FORM in tool.client_needs and not client.elicitation_form:
             raise ProtocolFault(  # step 2: refused before any argument is read (D1)
