@@ -36,12 +36,12 @@ def action(
 _PLATFORM_FLAGS = frozenset(f.name for f in dataclasses.fields(platform.PlatformCapabilities))
 
 
-def _requirement_holds(session: DocumentSession, name: str) -> bool:
-    """Whether a capability an action needs is on: an engine flag, or a platform flag (W2.2)
-    when the name is one of those. The web platform turns off some of them (OCR, signing)."""
-    if name in _PLATFORM_FLAGS:
-        return bool(getattr(platform.current(), name))
-    return bool(getattr(session.engine.capabilities, name))
+def requirement_holds(requirement: str, capabilities: object, platform_caps: object) -> bool:
+    """Whether one capability an action needs is on: a platform flag (W2.2, the web turns off some,
+    such as OCR and signing) when the name is one of those, else an engine flag."""
+    if requirement in _PLATFORM_FLAGS:
+        return bool(getattr(platform_caps, requirement))
+    return bool(getattr(capabilities, requirement))
 
 
 def run(session: DocumentSession, name: str, args: object) -> ActionResult[Any]:
@@ -50,19 +50,29 @@ def run(session: DocumentSession, name: str, args: object) -> ActionResult[Any]:
         raise KeyError(f"unknown action {name!r}")
     if not isinstance(args, spec.args):
         raise TypeError(f"{name} takes {spec.args.__name__}, not {type(args).__name__}")
-    missing = [r for r in spec.requires if not _requirement_holds(session, r)]
+    missing = [
+        r
+        for r in spec.requires
+        if not requirement_holds(r, session.engine.capabilities, platform.current())
+    ]
     if missing:
         raise NotSupported(f"{name} needs {', '.join(missing)}")
     return spec.fn(session, args)
 
 
-def available(session: DocumentSession) -> list[str]:
-    """Sorted names of the actions whose requirements hold for this session."""
+def available_for(capabilities: object, platform_caps: object) -> list[str]:
+    """Sorted names of the actions whose requirements hold for these capabilities (D8). The MCP
+    list has no session, so it passes the default engine's flags and the platform's."""
     return sorted(
         name
         for name, spec in REGISTRY.items()
-        if all(_requirement_holds(session, r) for r in spec.requires)
+        if all(requirement_holds(r, capabilities, platform_caps) for r in spec.requires)
     )
+
+
+def available(session: DocumentSession) -> list[str]:
+    """Sorted names of the actions whose requirements hold for this session."""
+    return available_for(session.engine.capabilities, platform.current())
 
 
 # Registration happens on import. The group modules import ``action`` from this package, so

@@ -170,7 +170,7 @@ class RestyleAnnotations:
 
     refs: tuple[AnnotRef, ...]
     field: StyleField
-    label: str
+    label: str = ""  # "" derives the desktop label from field and flag (D40, restyle_label)
     color: Color | None = None
     number: float = 0.0
     text: str = ""
@@ -209,11 +209,32 @@ class ImportXfdf:
     text: str
 
 
+_RESTYLE_LABELS: dict[StyleField, str] = {
+    StyleField.COLOR: "Change Color",
+    StyleField.FILL: "Change Fill",
+    StyleField.OPACITY: "Change Opacity",
+    StyleField.BORDER_WIDTH: "Change Line Width",
+    StyleField.FONT_SIZE: "Change Font Size",
+    StyleField.AUTHOR: "Change Author",
+    StyleField.SUBJECT: "Change Subject",
+    StyleField.CONTENTS: "Edit Comment Text",
+}
+
+
+def restyle_label(field: str, flag: bool) -> str:
+    """The undo label of a restyle that names none (D40): the desktop's own words, so the undo
+    menu reads the same whichever front end made the change. ``flag`` only matters for locking."""
+    kind = StyleField(field)  # ValueError for an unknown field name
+    if kind is StyleField.LOCKED:
+        return "Lock Comment" if flag else "Unlock Comment"
+    return _RESTYLE_LABELS[kind]
+
+
 def restyle_args(
     refs: tuple[AnnotRef, ...],
     field: str,
     value: object,
-    label: str,
+    label: str = "",
     merge_key: str = "",
 ) -> RestyleAnnotations:
     """The args of a restyle, with ``value`` in the slot for ``field``'s kind.
@@ -319,6 +340,7 @@ def restyle(
 ) -> ActionResult[tuple[AnnotRef, ...]]:
     ensure_idle(session)
     value = _restyle_value(args)
+    label = args.label or restyle_label(args.field.value, args.flag)
     commands: list[Command] = []
     changed: list[AnnotRef] = []
     for ref in args.refs:
@@ -326,11 +348,11 @@ def restyle(
         after = restyled(cur, args.field.value, value)
         if after is None:  # locked, or already that value
             continue
-        commands.append(UpdateAnnotationCommand(cur, after, args.label, args.merge_key))
+        commands.append(UpdateAnnotationCommand(cur, after, label, args.merge_key))
         changed.append(AnnotRef(ref.page, cur.name))
-    if not execute_all(session, commands, args.label):
-        return ActionResult(args.label, (), False)
-    return ActionResult(args.label, tuple(changed), True)
+    if not execute_all(session, commands, label):
+        return ActionResult(label, (), False)
+    return ActionResult(label, tuple(changed), True)
 
 
 @action("annotations.set_text", SetAnnotationText, requires=WRITE)

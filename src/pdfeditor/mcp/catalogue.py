@@ -1,7 +1,8 @@
 """The types that describe a tool: name, annotations, client needs and handler (design m1.md 2.5).
 
-Only types live here in M1.1. The allowlist of action tools (M1.4b) and the literal definitions of
-the lifecycle and read tools (M1.2 onward) fill the table; ``tools.json`` is generated from it.
+The types live here, and the allowlist of action tools (``ALLOWED``, M1.4b1). The literal
+definitions of the lifecycle and read tools (M1.2 onward) join the table; ``tools.json`` is
+generated from both by ``scripts/make_mcp_tools.py``.
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
+
+from pdfeditor.actions import REGISTRY, requirement_holds
 
 
 class ClientNeed(Enum):
@@ -44,6 +47,304 @@ class ToolDef:
     long: bool = False
 
 
-# The real tool table. Empty until M1.2 adds the lifecycle tools, so tools/list answers [] in
-# production (D30); tests pass their own table to build_server.
+# The tool table the server runs. Empty until M1.2 adds the lifecycle tools, so tools/list answers
+# [] in production (D30); tests pass their own table to build_server.
 TOOLS: tuple[ToolDef, ...] = ()
+
+
+def _act(
+    action: str,
+    title: str,
+    description: str,
+    *,
+    destructive: bool = False,
+    idempotent: bool = False,
+    long: bool = False,
+    paths: Mapping[str, str] | None = None,
+    fixed: Mapping[str, object] | None = None,
+) -> ToolDef:
+    """An action tool: the name is the action with ``.`` replaced by ``_`` (m0.md 2.2)."""
+    return ToolDef(
+        name=action.replace(".", "_"),
+        title=title,
+        description=description,
+        annotations=Annotations(read_only=False, destructive=destructive, idempotent=idempotent),
+        handler=ACTION_HANDLER,
+        action=action,
+        long=long,
+        path_fields=dict(paths or {}),
+        fixed_fields=dict(fixed or {}),
+    )
+
+
+# Every action tool goes through one handler, which M1.4c adds (decode, policy, dispatch).
+ACTION_HANDLER = "pdfeditor.mcp.tools:run_action"
+
+# The allowlist (m0.md 2.2): the tools the server exposes. ``tools.json`` (M1.4b2) comes from it.
+# A ``fixed`` field is one the server sets, so it is dropped from the schema; ``password`` never
+# reaches a model (D21, and m0.md 2.2 "Fixed or mapped fields").
+ALLOWED: tuple[ToolDef, ...] = (
+    _act(
+        "annotations.create",
+        "Add a comment",
+        "Add a comment, note, drawing or stamp to a page. Coordinates are points, origin top-left.",
+        paths={"image": "image_path", "file": "file_path"},
+    ),
+    _act(
+        "annotations.highlight_text",
+        "Highlight text",
+        "Highlight the text found in a rectangle or text range on a page.",
+    ),
+    _act(
+        "annotations.mark_text",
+        "Mark text",
+        "Add a strike-out, underline or squiggly mark over text.",
+    ),
+    _act("annotations.reply", "Reply to a comment", "Add a reply to an existing comment."),
+    _act(
+        "annotations.set_text",
+        "Edit comment text",
+        "Replace the text of an existing comment.",
+        idempotent=True,
+        fixed={"label": "Edit Comment Text"},
+    ),
+    _act(
+        "annotations.restyle",
+        "Restyle comments",
+        "Change the colour, opacity or another style of existing comments.",
+        idempotent=True,
+        fixed={"label": "", "merge_key": ""},
+    ),
+    _act(
+        "annotations.delete",
+        "Delete comments",
+        "Delete existing comments by reference.",
+        destructive=True,
+    ),
+    _act(
+        "annotations.import_xfdf",
+        "Import comments from XFDF",
+        "Import comments from an XFDF file in an allowed folder.",
+        paths={"text": "xfdf_path"},
+    ),
+    _act(
+        "attachments.add",
+        "Attach a file",
+        "Embed a file in the PDF as an attachment.",
+        paths={"data": "data_path"},
+    ),
+    _act(
+        "attachments.remove",
+        "Remove an attachment",
+        "Remove an embedded file from the PDF.",
+        destructive=True,
+        long=True,
+    ),
+    _act("content.add_text", "Add text", "Add a text box to a page's content."),
+    _act(
+        "content.add_image",
+        "Add an image",
+        "Add an image to a page's content.",
+        paths={"data": "data_path"},
+    ),
+    _act(
+        "content.add_shape",
+        "Add a shape",
+        "Add a rectangle, line or other shape to a page's content.",
+    ),
+    _act(
+        "content.replace_text",
+        "Replace text",
+        "Replace the text of a page object.",
+        destructive=True,
+        idempotent=True,
+    ),
+    _act(
+        "content.replace_image",
+        "Replace an image",
+        "Replace the picture of an image object.",
+        destructive=True,
+        idempotent=True,
+        paths={"data": "data_path"},
+    ),
+    _act(
+        "content.delete",
+        "Delete page content",
+        "Delete page objects: text, images or shapes.",
+        destructive=True,
+    ),
+    _act(
+        "document.set_metadata",
+        "Set document properties",
+        "Set the title, author, subject, keywords and other document properties.",
+        idempotent=True,
+    ),
+    _act(
+        "document.sanitize",
+        "Sanitize document",
+        "Remove hidden data (metadata, scripts, attachments, links) from the document.",
+        destructive=True,
+        idempotent=True,
+        long=True,
+    ),
+    _act("outline.add", "Add a bookmark", "Add a bookmark to the outline."),
+    _act(
+        "outline.rename",
+        "Rename a bookmark",
+        "Rename a bookmark, after checking its current title.",
+        idempotent=True,
+    ),
+    _act(
+        "outline.delete",
+        "Delete a bookmark",
+        "Delete a bookmark from the outline.",
+        destructive=True,
+    ),
+    _act("outline.move", "Move a bookmark", "Move a bookmark within the outline."),
+    _act(
+        "outline.set_destination",
+        "Set a bookmark's destination",
+        "Point a bookmark at a page and position.",
+        idempotent=True,
+    ),
+    _act(
+        "marks.header_footer",
+        "Add a header and footer",
+        "Add a header and footer to pages. Marks are tagged so they can be removed.",
+        long=True,
+    ),
+    _act(
+        "marks.watermark",
+        "Add a watermark",
+        "Add a watermark to pages. Marks are tagged so they can be removed.",
+        long=True,
+    ),
+    _act(
+        "marks.background",
+        "Add a background",
+        "Add a background to pages. Marks are tagged so they can be removed.",
+        long=True,
+    ),
+    _act(
+        "marks.remove",
+        "Remove Elanero marks",
+        "Remove the header, footer, watermark and background marks that Elanero added.",
+        destructive=True,
+        idempotent=True,
+        long=True,
+    ),
+    _act("pages.delete", "Delete pages", "Delete pages from the document.", destructive=True),
+    _act("pages.move", "Move pages", "Move pages to a new position in the document."),
+    _act("pages.duplicate", "Duplicate pages", "Insert a copy of pages after them."),
+    _act("pages.rotate", "Rotate pages", "Rotate pages by a multiple of 90 degrees."),
+    _act("pages.insert_blank", "Insert blank pages", "Insert blank pages at a position."),
+    _act(
+        "pages.insert_file",
+        "Insert pages from a file",
+        "Insert the pages of a PDF file in an allowed folder. Encrypted files are refused.",
+        paths={"data": "data_path"},
+        fixed={"password": None, "name": None},
+    ),
+    _act(
+        "pages.insert_image",
+        "Insert a page made from an image",
+        "Insert a page that shows an image in an allowed folder.",
+        paths={"data": "data_path"},
+    ),
+    _act(
+        "pages.replace",
+        "Replace pages",
+        "Replace pages with the pages of a PDF file in an allowed folder.",
+        destructive=True,
+        paths={"data": "data_path"},
+        fixed={"password": None},
+    ),
+    _act(
+        "pages.crop_margins",
+        "Crop margins",
+        "Crop the visible page box by margins. The page content is not changed.",
+    ),
+    _act(
+        "pages.crop_rect",
+        "Crop to a rectangle",
+        "Crop the visible page box to a rectangle. The page content is not changed.",
+        idempotent=True,
+    ),
+    _act(
+        "pages.trim_white_margins",
+        "Trim white margins",
+        "Crop pages to their non-white content.",
+        long=True,
+    ),
+    _act(
+        "pages.set_labels",
+        "Set page labels",
+        "Set the page-number labels shown by viewers.",
+        idempotent=True,
+    ),
+    _act(
+        "redaction.mark",
+        "Mark text for redaction",
+        "Mark text or areas for redaction. Nothing is removed until redaction is applied.",
+        fixed={"label": "Mark for Redaction"},
+    ),
+    _act(
+        "redaction.remove_marks",
+        "Remove redaction marks",
+        "Remove redaction marks that have not been applied.",
+    ),
+    _act(
+        "redaction.restyle_marks",
+        "Restyle redaction marks",
+        "Change the colour or overlay text of redaction marks.",
+        idempotent=True,
+    ),
+    _act(
+        "redaction.apply",
+        "Apply redactions",
+        "Permanently remove the marked content. The result carries a leak report; "
+        "save only after it is clean.",
+        destructive=True,
+        long=True,
+    ),
+)
+
+# The nine actions left out (m0.md 2.2), each with its reason. A test checks that every REGISTRY
+# action is either in ALLOWED or here.
+EXCLUDED: Mapping[str, str] = {
+    "security.set": "Passwords would pass through the model; out of scope for v1.",
+    "security.remove": "Removing protection is a policy decision the user makes in the app.",
+    "annotations.flatten": (
+        "Burns comments into the page irreversibly; AGENTS.md rule 7 forbids a silent flatten."
+    ),
+    "annotations.add": (
+        "Takes whole AnnotationModel tuples (clipboard and undo internals); "
+        "annotations_create covers it."
+    ),
+    "annotations.paste": (
+        "Takes whole AnnotationModel tuples (clipboard internals); annotations_create covers it."
+    ),
+    "annotations.transform": (
+        "Drag gesture with an affine matrix and an undo merge key; agents get it wrong."
+    ),
+    "content.transform": (
+        "Drag gesture with an affine matrix and an undo merge key; agents get it wrong."
+    ),
+    "annotations.reorder": "Comment z-order is a view nicety with no agent use case in v1.",
+    "document.set_outline": (
+        "Replaces the whole outline; the five outline_* tools make the same edits safely."
+    ),
+}
+
+
+def visible(
+    tool: ToolDef,
+    capabilities: object,
+    platform_caps: object,
+) -> bool:
+    """Whether a tool is offered on this engine and platform (D31). An action tool needs what its
+    action needs; any other tool needs its own ``requires`` flags."""
+    needs = tool.requires
+    if tool.action is not None:
+        needs = REGISTRY[tool.action].requires
+    return all(requirement_holds(r, capabilities, platform_caps) for r in needs)
