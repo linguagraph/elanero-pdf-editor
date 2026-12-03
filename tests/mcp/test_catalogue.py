@@ -56,8 +56,9 @@ def test_tool_names_are_unique_and_the_order_is_deterministic() -> None:
     assert [entry["name"] for entry in first] == sorted(names)
 
 
-def test_the_production_table_stays_empty() -> None:
-    assert TOOLS == ()
+def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
+    # M1.2 (#903) fills TOOLS with the lifecycle tools; the action tools live in ALLOWED.
+    assert [tool.name for tool in TOOLS] == ["open_document", "close_document", "list_documents"]
 
 
 def test_no_password_or_security_action_is_reachable() -> None:

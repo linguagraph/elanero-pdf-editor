@@ -47,9 +47,60 @@ class ToolDef:
     long: bool = False
 
 
-# The tool table the server runs. Empty until M1.2 adds the lifecycle tools, so tools/list answers
-# [] in production (D30); tests pass their own table to build_server.
-TOOLS: tuple[ToolDef, ...] = ()
+_PATH: dict[str, Any] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 1024,
+    "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+}
+_DOC: dict[str, Any] = {
+    "type": "string",
+    "pattern": "^doc_[A-Za-z0-9_-]+$",
+    "description": "The doc handle that open_document returned.",
+}
+_NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+
+# The real tool table. M1.2 adds the lifecycle tools (D30); later slices add the rest. tests/mcp
+# pass their own table to build_server.
+TOOLS: tuple[ToolDef, ...] = (
+    ToolDef(
+        name="open_document",
+        title="Open document",
+        description="Open a PDF. Returns the doc handle, page count and form and signature flags.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.lifecycle:open_document",
+        input_schema={
+            "type": "object",
+            "properties": {"path": _PATH},
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="close_document",
+        title="Close document",
+        description="Close a document. Unsaved changes stop it unless discard is true.",
+        annotations=Annotations(read_only=False, destructive=True, idempotent=True),
+        handler="pdfeditor.mcp.lifecycle:close_document",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "discard": {"type": "boolean", "default": False},
+            },
+            "required": ["doc"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="list_documents",
+        title="List documents",
+        description="List the open documents with their doc handles and whether they are unsaved.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.lifecycle:list_documents",
+        input_schema=_NO_ARGUMENTS,
+    ),
+)
 
 
 def _act(

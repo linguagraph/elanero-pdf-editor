@@ -28,6 +28,8 @@ from pdfeditor.mcp.errors import (
     ToolError,
     map_exception,
 )
+from pdfeditor.mcp.handles import HandleTable
+from pdfeditor.mcp.paths import FilePolicy
 
 if TYPE_CHECKING:
     from pdfeditor.mcp import ServerConfig
@@ -70,6 +72,7 @@ class CallContext:
     client: ClientInfo
     sink: ProgressSink
     token: CancelToken
+    core: McpCore  # the file policy and the handle table live here
 
 
 Handler = Callable[[CallContext], ToolOutcome]
@@ -128,6 +131,8 @@ class McpCore:
                 raise ValueError(f"duplicate tool name: {tool.name}")
             by_name[tool.name] = tool
         self._tools = dict(sorted(by_name.items()))
+        self.policy = FilePolicy(config.allowed_dirs, config.overwrite_dirs)
+        self.handles = HandleTable(config, self.policy)
         self._validators: dict[str, Any] = {
             name: jsonschema.Draft202012Validator(
                 dict(tool.input_schema) if tool.input_schema is not None else _NO_ARGUMENTS
@@ -165,6 +170,7 @@ class McpCore:
         Raises :class:`ProtocolFault` for steps 1 and 2 (JSON-RPC) and :class:`ToolError` for
         the rest (a tool error result). The handler runs only when every earlier step passed.
         """
+        self.handles.sweep()  # idle clean documents expire before any call (design 2.7)
         tool = self._tools.get(name)
         if tool is None or not self._visible(tool):  # step 1: malformed params, not a tool error
             raise ProtocolFault(INVALID_PARAMS, f"Unknown tool: {name}")
@@ -177,7 +183,8 @@ class McpCore:
         args = dict(arguments or {})
         try:
             self._validate(tool, args)  # step 3
-            outcome = _resolve(tool.handler)(CallContext(args, client, sink, token))  # step 7
+            context = CallContext(args, client, sink, token, self)
+            outcome = _resolve(tool.handler)(context)  # step 7
         except Exception as exc:
             error = map_exception(exc)  # a ToolError comes back unchanged
             log.info("tool %s: %s", name, error.code)
@@ -190,6 +197,7 @@ class McpCore:
     def close(self) -> None:
         """Stop the worker after the running call, then collect garbage under the lock."""
         self._worker.shutdown(wait=True, cancel_futures=True)
+        self.handles.close_all()
         engine_lock.collect()
 
     def _run(
