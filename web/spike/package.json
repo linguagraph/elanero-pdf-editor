@@ -10,7 +10,7 @@
     "cors-probe": "node cors/raw_probe.mjs && playwright test -c playwright.cors.config.ts && node cors/report.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "http-server": "14.1.1",
     "pyodide": "314.0.8"
   }
