@@ -1701,6 +1701,79 @@
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": true,
+        "title": "List comments"
+      },
+      "description": "The annotations of the pages (comments, marks, links), with their page, type, rectangle and text. Up to 200 per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "pages": {
+            "description": "0-based page indices, read in this order. Omit for every page.",
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "list_annotations",
+      "title": "List comments"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List attachments"
+      },
+      "description": "The files embedded in the document, with their names and sizes. Up to 200 per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "list_attachments",
+      "title": "List attachments"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
         "title": "List documents"
       },
       "description": "List the open documents with their doc handles and whether they are unsaved.",
@@ -1711,6 +1784,107 @@
       },
       "name": "list_documents",
       "title": "List documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List form fields"
+      },
+      "description": "The form fields with their names, types, values and pages. Read only. Up to 200 per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "list_form_fields",
+      "title": "List form fields"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List page objects"
+      },
+      "description": "The text, image, form and path objects of one page, with the key that content tools take and each bounding box. Up to 200 per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "page": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc",
+          "page"
+        ],
+        "type": "object"
+      },
+      "name": "list_page_objects",
+      "title": "List page objects"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List redaction marks"
+      },
+      "description": "The redaction marks that are not applied yet, with their page, rectangles and overlay text. Up to 200 per call; nextCursor resumes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The nextCursor of the previous call, with the same other arguments.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "list_redaction_marks",
+      "title": "List redaction marks"
     },
     {
       "annotations": {
@@ -3449,6 +3623,32 @@
       },
       "name": "search",
       "title": "Search text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Signature status"
+      },
+      "description": "Whether the document is signed, and whether the next save keeps the signatures. It does not check the signatures.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "signature_status",
+      "title": "Signature status"
     }
   ]
 }

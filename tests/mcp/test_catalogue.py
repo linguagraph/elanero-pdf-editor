@@ -68,6 +68,12 @@ def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
         "render_page",
         "get_metadata",
         "get_outline",
+        "list_annotations",
+        "list_redaction_marks",
+        "list_page_objects",
+        "list_attachments",
+        "list_form_fields",
+        "signature_status",
     ]
 
 
