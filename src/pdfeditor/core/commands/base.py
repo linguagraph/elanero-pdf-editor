@@ -136,6 +136,10 @@ class UndoStack:
         """The command the next undo would revert (an "Undo" offer checks it's still this)."""
         return self._undo[-1] if self._undo else None
 
+    def contains(self, command: Command) -> bool:
+        """True while ``command`` is on the undo side: not undone, redone away or dropped."""
+        return any(item is command for item in self._undo)
+
     @property
     def undo_label(self) -> str:
         return self._undo[-1].label if self._undo else ""

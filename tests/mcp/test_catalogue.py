@@ -13,7 +13,15 @@ from pdfeditor.actions.comments import RestyleAnnotations, StyleField, restyle_l
 from pdfeditor.core.jobs import CancelToken
 from pdfeditor.engine.base import Capabilities
 from pdfeditor.mcp import ServerConfig
-from pdfeditor.mcp.catalogue import ACTION_HANDLER, ALLOWED, EXCLUDED, TOOLS, ToolDef, visible
+from pdfeditor.mcp.catalogue import (
+    ACTION_HANDLER,
+    ALLOWED,
+    EXCLUDED,
+    REDACTION_APPLY_HANDLER,
+    TOOLS,
+    ToolDef,
+    visible,
+)
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
 from pdfeditor.mcp.errors import INVALID_PARAMS, ProtocolFault
 from pdfeditor.model import platform
@@ -26,7 +34,9 @@ def test_every_allowed_tool_is_a_registry_action() -> None:
     for tool in ALLOWED:
         assert tool.action in REGISTRY, tool.name
         assert tool.name == tool.action.replace(".", "_")
-        assert tool.handler == ACTION_HANDLER
+        # redaction_apply adds the leak report to the generic action handler (M1.7).
+        expected = REDACTION_APPLY_HANDLER if tool.name == "redaction_apply" else ACTION_HANDLER
+        assert tool.handler == expected
 
 
 def test_the_allowlist_has_43_tools_and_the_exclusions_have_9() -> None:
