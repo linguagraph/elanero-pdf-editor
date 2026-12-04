@@ -58,6 +58,7 @@ def _history(ctx: CallContext, *, undo: bool) -> ToolOutcome:
 def save_as(ctx: CallContext) -> ToolOutcome:
     """Save a copy (D24): the handle stays on its source. A new file needs no confirmation."""
     entry = ctx.core.handles.get(ctx.arguments["doc"])
+    _guard_leak(entry)
     target = ctx.core.policy.resolve_write(ctx.arguments["path"], suffixes=(".pdf",))
     if target.exists:
         _replace_gate(ctx, entry, target.path)
@@ -79,6 +80,7 @@ def save(ctx: CallContext) -> ToolOutcome:
     entry = ctx.core.handles.get(ctx.arguments["doc"])
     if not ctx.core.policy.may_overwrite(entry.source):
         raise ToolError("OVERWRITE_NOT_ALLOWED")
+    _guard_leak(entry)
     _guard_signed(entry)
     _replace_gate(ctx, entry, entry.source)
     incremental, kept = _save_source(entry)
@@ -142,13 +144,27 @@ def _consume(nonce: object) -> bool:
     return due is not None and time.monotonic() <= due
 
 
-def _guard_signed(entry: Entry) -> None:
+def _guard_signed(entry: Entry, *, rewrite: bool = False) -> None:
     """A signed document is never rewritten without its signatures (D17). When a full rewrite
-    is needed (redaction, security), refuse before the user is asked, so nothing is replaced."""
+    is needed (redaction, security), refuse before the user is asked, so nothing is replaced.
+
+    ``rewrite`` asks before the change is made: a redaction apply passes it, since it always
+    needs a full save (M1.5 review, M1.7). Without it, the check reads the session's own flag."""
     session = entry.session
     with session.lock:
-        if session.require_full_save and session.document.info().has_signatures:
+        if (rewrite or session.require_full_save) and session.document.info().has_signatures:
             raise ToolError("SAVE_FAILED", "signature")
+
+
+def _guard_leak(entry: Entry) -> None:
+    """A save is refused while the last redaction apply left text behind (design 2.11). Undoing
+    that apply takes its command off the undo stack, which lifts the refusal.
+
+    The check lives here rather than in redaction.py, which imports this module."""
+    command = entry.leak_command
+    with entry.session.lock:
+        if command is not None and entry.session.undo_stack.contains(command):
+            raise ToolError("LEAK_UNRESOLVED")
 
 
 def _write_copy(entry: Entry, target: Path) -> tuple[bool, bool]:

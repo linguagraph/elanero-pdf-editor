@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pdfeditor.core.commands import Command
 from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
@@ -39,6 +40,7 @@ class Entry:
     last_used: float
     saved_version: int  # undo_stack.version at open or at the last save (saves come in M1.5)
     text_cache: TextIndexCache  # page text for get_text and search (M1.3a)
+    leak_command: Command | None = None  # the apply whose leak report was not clean (M1.7)
 
     @property
     def unsaved(self) -> bool:

@@ -9,6 +9,7 @@ fixed token. A JSON-RPC error is reserved for protocol faults, which :class:`Pro
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from pdfeditor.actions.base import ActionError
@@ -69,20 +70,24 @@ RESERVED: frozenset[str] = frozenset(
 class ToolError(Exception):
     """A failure the model can read and act on. It is sent as a tool result, never as JSON-RPC."""
 
-    def __init__(self, code: str, reason: str | None = None) -> None:
+    def __init__(
+        self, code: str, reason: str | None = None, data: Mapping[str, Any] | None = None
+    ) -> None:
         if code not in ALL_CODES:
             raise ValueError(f"unknown error code: {code}")  # a programming error, not input
         super().__init__(code)
         self.code = code
         self.reason = reason
         self.retryable = code in _RETRYABLE
+        # Extra structured fields the model needs, such as the leak report (design 2.11).
+        self.data: dict[str, Any] = dict(data or {})
 
     @property
     def message(self) -> str:
         return _MESSAGES[self.code]
 
     def structured(self) -> dict[str, Any]:
-        return {"code": self.code, "reason": self.reason, "retryable": self.retryable}
+        return {**self.data, "code": self.code, "reason": self.reason, "retryable": self.retryable}
 
 
 class ProtocolFault(Exception):

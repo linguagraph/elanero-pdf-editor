@@ -346,14 +346,17 @@ def _act(
     long: bool = False,
     paths: Mapping[str, str] | None = None,
     fixed: Mapping[str, object] | None = None,
+    handler: str | None = None,
 ) -> ToolDef:
-    """An action tool: the name is the action with ``.`` replaced by ``_`` (m0.md 2.2)."""
+    """An action tool: the name is the action with ``.`` replaced by ``_`` (m0.md 2.2).
+
+    ``handler`` replaces the generic action handler for a tool that adds to it (M1.7)."""
     return ToolDef(
         name=action.replace(".", "_"),
         title=title,
         description=description,
         annotations=Annotations(read_only=False, destructive=destructive, idempotent=idempotent),
-        handler=ACTION_HANDLER,
+        handler=handler or ACTION_HANDLER,
         action=action,
         long=long,
         path_fields=dict(paths or {}),
@@ -363,6 +366,8 @@ def _act(
 
 # Every action tool goes through one handler, which M1.4c adds (decode, policy, dispatch).
 ACTION_HANDLER = "pdfeditor.mcp.tools:run_action"
+# redaction.apply adds the leak report and its refusal (M1.7, design 2.11).
+REDACTION_APPLY_HANDLER = "pdfeditor.mcp.redaction:apply"
 
 # The allowlist (m0.md 2.2): the tools the server exposes. ``tools.json`` (M1.4b2) comes from it.
 # A ``fixed`` field is one the server sets, so it is dropped from the schema; ``password`` never
@@ -591,6 +596,7 @@ ALLOWED: tuple[ToolDef, ...] = (
         "save only after it is clean.",
         destructive=True,
         long=True,
+        handler=REDACTION_APPLY_HANDLER,
     ),
 )
 
