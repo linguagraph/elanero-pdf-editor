@@ -141,9 +141,17 @@ class FilePolicy:
         raise _refuse("outside")
 
     def read_bytes(self, raw: object, *, max_bytes: int) -> bytes:
-        """The file's bytes, at most ``max_bytes``. The size is checked again after opening, so
-        a file that grows between the check and the read is still refused."""
-        path = self.resolve_read(raw)
+        """The bytes of a file inside an allowed folder, at most ``max_bytes`` (see read_file)."""
+        return self.read_file(raw, max_bytes=max_bytes)[1]
+
+    def read_file(
+        self, raw: object, *, max_bytes: int, suffixes: tuple[str, ...] | None = None
+    ) -> tuple[Path, bytes]:
+        """The resolved path and the bytes of a file inside an allowed folder, at most
+        ``max_bytes``. The size is checked again after opening, so a file that grows between the
+        check and the read is still refused. Any suffix is accepted unless ``suffixes`` is given:
+        an image or an XFDF file is an action's input too, and the action checks its format."""
+        path = self.resolve_read(raw, suffixes=suffixes)
         if path.stat().st_size > max_bytes:
             raise ToolError("FILE_TOO_LARGE")
         with path.open("rb") as handle:
@@ -152,7 +160,7 @@ class FilePolicy:
             data = handle.read(max_bytes + 1)
         if len(data) > max_bytes:
             raise ToolError("FILE_TOO_LARGE")
-        return data
+        return path, data
 
     def resolve_write(self, raw: object, *, suffixes: tuple[str, ...]) -> WriteTarget:
         """A file to create, or to replace when its folder is an overwrite folder."""

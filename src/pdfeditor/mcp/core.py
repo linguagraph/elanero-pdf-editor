@@ -69,6 +69,7 @@ class ToolOutcome:
 
 @dataclass(frozen=True, slots=True)
 class CallContext:
+    tool: ToolDef  # the definition the call was matched to (an action tool reads its action)
     arguments: Mapping[str, Any]
     client: ClientInfo
     sink: ProgressSink
@@ -127,7 +128,11 @@ class McpCore:
         # A tool the engine or platform cannot run is hidden as if unknown (D8, D31).
         self._visible = visible or (lambda _tool: True)
         by_name: dict[str, ToolDef] = {}
-        for tool in TOOLS if tools is None else tools:  # None is the real catalogue (D29, D30)
+        if tools is None:  # the real catalogue (D29, D30): lifecycle and read tools, then actions
+            from pdfeditor.mcp.tools import action_tools  # tools.py imports this module (a cycle)
+
+            tools = (*TOOLS, *action_tools())
+        for tool in tools:
             if tool.name in by_name:
                 raise ValueError(f"duplicate tool name: {tool.name}")
             by_name[tool.name] = tool
@@ -184,7 +189,7 @@ class McpCore:
         args = dict(arguments or {})
         try:
             self._validate(tool, args)  # step 3
-            context = CallContext(args, client, sink, token, self)
+            context = CallContext(tool, args, client, sink, token, self)
             outcome = _resolve(tool.handler)(context)  # step 7
         except Exception as exc:
             error = map_exception(exc)  # a ToolError comes back unchanged

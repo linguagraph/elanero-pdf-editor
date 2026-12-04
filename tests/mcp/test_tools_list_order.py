@@ -37,17 +37,11 @@ def test_the_sdk_list_matches_the_core_list() -> None:
 
 
 def test_production_table_holds_the_lifecycle_tools_in_name_order() -> None:
-    # M1.2 (D30) and M1.3a: the production table is the lifecycle and read tools, sorted by name.
+    # M1.2 (D30), M1.3a and M1.4c: the production table holds the lifecycle and read tools and the
+    # action tools. The listing is sorted by name, so it is the same bytes on every server.
     names = [entry["name"] for entry in McpCore(ServerConfig()).list_tools()]
 
-    assert names == [
-        "close_document",
-        "get_metadata",
-        "get_outline",
-        "get_page_info",
-        "get_text",
-        "list_documents",
-        "open_document",
-        "render_page",
-        "search",
-    ]
+    assert names == sorted(names)
+    lifecycle = {"close_document", "list_documents", "open_document"}
+    reads = {"get_metadata", "get_outline", "get_page_info", "get_text", "render_page", "search"}
+    assert (lifecycle | reads) <= set(names)

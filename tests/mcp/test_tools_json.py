@@ -66,7 +66,7 @@ def test_a_map_keyed_by_an_enum_lists_each_member(catalogue: dict[str, Any]) -> 
 
 def test_a_dotted_path_field_gives_a_tool_local_watermark_copy(catalogue: dict[str, Any]) -> None:
     schema = _tool(catalogue, "marks_watermark")["inputSchema"]
-    assert schema["required"] == ["spec", "pages"]
+    assert schema["required"] == ["doc", "spec", "pages"]  # every action takes the doc handle
     assert schema["properties"]["spec"] == {"$ref": "#/$defs/marks_watermark_Watermark"}
     copy = schema["$defs"]["marks_watermark_Watermark"]
     assert "image" not in copy["properties"]
