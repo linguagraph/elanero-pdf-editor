@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import jsonschema
 
@@ -40,6 +40,7 @@ log = logging.getLogger(__name__)
 # runs at most once a second, not after every call (D16).
 _GC_INTERVAL = 1.0
 _NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +236,11 @@ class McpCore:
         self.handles.close_all()
         engine_lock.collect()
 
+    def submit_work(self, work: Callable[[], _T]) -> Future[_T]:
+        """Run ``work`` on the engine worker, with the same collection as a tool call. Resource
+        reads (design 2.12) use it, so they never touch the engine from another thread."""
+        return self._worker.submit(self._collected, work)
+
     def _run(
         self,
         name: str,
@@ -244,8 +250,11 @@ class McpCore:
         token: CancelToken,
         answer: Answer | None,
     ) -> ToolOutcome:
+        return self._collected(lambda: self.call_tool(name, arguments, client, sink, token, answer))
+
+    def _collected(self, work: Callable[[], _T]) -> _T:
         try:
-            return self.call_tool(name, arguments, client, sink, token, answer)
+            return work()
         finally:
             now = time.monotonic()
             if now - self._last_collect >= _GC_INTERVAL:

@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Callable
 from typing import Any
 
 from mcp import types
+from mcp.server.caching import CacheHint
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.shared.exceptions import MCPError
@@ -19,6 +21,7 @@ from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
 from pdfeditor import __version__
 from pdfeditor.core.jobs import CancelToken
+from pdfeditor.mcp import resources
 from pdfeditor.mcp.core import (
     NO_PROGRESS,
     Answer,
@@ -105,14 +108,72 @@ def create_server(core: McpCore) -> Server[Any]:
             raise MCPError(fault.code, fault.message, fault.data) from None
         return _tool_result(outcome)
 
+    async def list_resources(
+        ctx: ServerRequestContext[Any, Any], params: types.PaginatedRequestParams | None
+    ) -> types.ListResourcesResult:
+        token = params.cursor if params is not None else None
+        page = await _on_worker(core, lambda: resources.list_resources(core, token))
+        return types.ListResourcesResult(
+            resources=[
+                types.Resource(uri=item.uri, name=item.name, mime_type=resources.MIME_PNG)
+                for item in page.items
+            ],
+            next_cursor=page.next_cursor,
+        )
+
+    async def list_templates(
+        ctx: ServerRequestContext[Any, Any], params: types.PaginatedRequestParams | None
+    ) -> types.ListResourceTemplatesResult:
+        return types.ListResourceTemplatesResult(
+            resource_templates=[
+                types.ResourceTemplate(
+                    uri_template=template.uri_template,
+                    name=template.name,
+                    mime_type=template.mime_type,
+                )
+                for template in resources.TEMPLATES
+            ]
+        )
+
+    async def read_resource(
+        ctx: ServerRequestContext[Any, Any], params: types.ReadResourceRequestParams
+    ) -> types.ReadResourceResult:
+        content = await _on_worker(core, lambda: resources.read_resource(core, params.uri))
+        if isinstance(content.data, bytes):
+            blob = base64.b64encode(content.data).decode("ascii")
+            item: types.TextResourceContents | types.BlobResourceContents = (
+                types.BlobResourceContents(uri=content.uri, mime_type=content.mime_type, blob=blob)
+            )
+        else:
+            item = types.TextResourceContents(
+                uri=content.uri, mime_type=content.mime_type, text=content.data
+            )
+        return types.ReadResourceResult(contents=[item])
+
     return Server(
         "elanero",
         version=__version__,
         title="Elanero PDF editor",
         instructions=INSTRUCTIONS,
+        # Listings change as documents open and close, so no client may reuse them (design 2.12).
+        cache_hints={
+            "resources/list": CacheHint(ttl_ms=0, scope="private"),
+            "resources/templates/list": CacheHint(ttl_ms=0, scope="private"),
+        },
         on_list_tools=list_tools,
         on_call_tool=call_tool,
+        on_list_resources=list_resources,
+        on_list_resource_templates=list_templates,
+        on_read_resource=read_resource,
     )
+
+
+async def _on_worker[T](core: McpCore, work: Callable[[], T]) -> T:
+    """Run a resource read on the engine worker and map its protocol fault to the SDK's error."""
+    try:
+        return await asyncio.wrap_future(core.submit_work(work))
+    except ProtocolFault as fault:
+        raise MCPError(fault.code, fault.message, fault.data) from None
 
 
 async def _run(
