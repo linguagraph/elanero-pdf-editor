@@ -187,6 +187,10 @@ class FilePolicy:
             raise ToolError("INVALID_ARGS", "not_dir")
         return Path(real)
 
+    def may_overwrite(self, path: Path) -> bool:
+        """Whether the folder of ``path`` is an overwrite folder (save over the source, D1)."""
+        return self._overwritable(os.path.realpath(path.parent))
+
     def _overwritable(self, folder: str) -> bool:
         key = os.path.normcase(folder)
         return any(_inside(key, root.real) for root in self._overwrite)

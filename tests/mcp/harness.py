@@ -18,8 +18,15 @@ from pdfeditor.mcp.catalogue import ToolDef
 from tests.mcp import fakes
 
 
-async def _accept(context: Any, params: types.ElicitRequestParams) -> types.ElicitResult:
-    return types.ElicitResult(action="decline")
+def _answering(answer: str) -> Any:
+    """An elicitation callback that accepts ``replace: true``, or declines (the user's answer)."""
+
+    async def callback(context: Any, params: types.ElicitRequestParams) -> types.ElicitResult:
+        if answer == "accept":
+            return types.ElicitResult(action="accept", content={"replace": True})
+        return types.ElicitResult(action="decline")
+
+    return callback
 
 
 @contextlib.asynccontextmanager
@@ -28,14 +35,16 @@ async def mcp_client(
     *,
     mode: str = "auto",
     elicitation: bool = False,
+    answer: str = "decline",
     config: ServerConfig | None = None,
 ) -> AsyncIterator[Client]:
     """A client connected to a server built from ``tools``.
 
     ``mode`` picks the protocol path: ``"auto"`` (discover first), ``"legacy"`` (the handshake) or a
-    modern version string. ``elicitation=True`` makes the client declare form elicitation.
+    modern version string. ``elicitation=True`` makes the client declare form elicitation, and
+    ``answer`` ("accept" or "decline") is what the user gives when asked.
     """
     server = build_server(config or ServerConfig(), tools)
-    callback = _accept if elicitation else None
+    callback = _answering(answer) if elicitation else None
     async with Client(server, mode=mode, elicitation_callback=callback) as client:  # type: ignore[arg-type]
         yield client

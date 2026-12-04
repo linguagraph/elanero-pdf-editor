@@ -3537,6 +3537,32 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Redo"
+      },
+      "description": "Redo the last undone change. Returns whether a change was redone and the labels of the next undo and redo.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "redo",
+      "title": "Redo"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Render page"
       },
@@ -3568,6 +3594,65 @@
       },
       "name": "render_page",
       "title": "Render page"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Save"
+      },
+      "description": "Save the document over its own file. Only in a folder the host allows to be overwritten, and only after the user confirms.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "save",
+      "title": "Save"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Save a copy"
+      },
+      "description": "Save a copy of the document to a new .pdf file. The open document stays as it is. Replacing an existing file asks the user first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "save_as",
+      "title": "Save a copy"
     },
     {
       "annotations": {
@@ -3649,6 +3734,32 @@
       },
       "name": "signature_status",
       "title": "Signature status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Undo"
+      },
+      "description": "Undo the last change. Returns whether a change was undone and the labels of the next undo and redo.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc"
+        ],
+        "type": "object"
+      },
+      "name": "undo",
+      "title": "Undo"
     }
   ]
 }

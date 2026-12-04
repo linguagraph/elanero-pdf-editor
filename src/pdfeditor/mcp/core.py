@@ -61,6 +61,29 @@ NO_PROGRESS = ProgressSink()
 
 
 @dataclass(frozen=True, slots=True)
+class Answer:
+    """The client's answer to a confirmation request, with the state the request carried (D1).
+
+    ``state`` is the signed token the request was sent with, echoed back unchanged; None when the
+    retry carried none. A request is answered at most once: the state binds it to one tool,
+    handle, undo version and target (D23).
+    """
+
+    state: str | None
+    accepted: bool
+
+
+class NeedConfirmation(Exception):
+    """A tool must ask the user before it runs (D1). The SDK adapter asks through the host and
+    retries the call with an :class:`Answer`; nothing has changed when this is raised."""
+
+    def __init__(self, message: str, token: str) -> None:
+        super().__init__(message)
+        self.message = message
+        self.token = token
+
+
+@dataclass(frozen=True, slots=True)
 class ToolOutcome:
     structured: Mapping[str, Any]
     text: str
@@ -75,6 +98,7 @@ class CallContext:
     sink: ProgressSink
     token: CancelToken
     core: McpCore  # the file policy and the handle table live here
+    answer: Answer | None = None  # set on the retry of a confirmation (D1)
 
 
 Handler = Callable[[CallContext], ToolOutcome]
@@ -159,9 +183,10 @@ class McpCore:
         client: ClientInfo,
         sink: ProgressSink,
         token: CancelToken,
+        answer: Answer | None = None,
     ) -> Future[ToolOutcome]:
         """Run :meth:`call_tool` on the engine worker. The SDK adapter awaits the future."""
-        return self._worker.submit(self._run, name, arguments, client, sink, token)
+        return self._worker.submit(self._run, name, arguments, client, sink, token, answer)
 
     def call_tool(
         self,
@@ -170,11 +195,13 @@ class McpCore:
         client: ClientInfo,
         sink: ProgressSink,
         token: CancelToken,
+        answer: Answer | None = None,
     ) -> ToolOutcome:
         """The ``tools/call`` pipeline (design 2.3). Runs on the worker thread.
 
         Raises :class:`ProtocolFault` for steps 1 and 2 (JSON-RPC) and :class:`ToolError` for
         the rest (a tool error result). The handler runs only when every earlier step passed.
+        :class:`NeedConfirmation` is raised by a handler that must ask first (step 6).
         """
         self.handles.sweep()  # idle clean documents expire before any call (design 2.7)
         tool = self._tools.get(name)
@@ -189,8 +216,10 @@ class McpCore:
         args = dict(arguments or {})
         try:
             self._validate(tool, args)  # step 3
-            context = CallContext(tool, args, client, sink, token, self)
+            context = CallContext(tool, args, client, sink, token, self, answer)
             outcome = _resolve(tool.handler)(context)  # step 7
+        except (NeedConfirmation, ProtocolFault):
+            raise  # answers for the SDK adapter, not tool errors (D1)
         except Exception as exc:
             error = map_exception(exc)  # a ToolError comes back unchanged
             log.info("tool %s: %s", name, error.code)
@@ -213,9 +242,10 @@ class McpCore:
         client: ClientInfo,
         sink: ProgressSink,
         token: CancelToken,
+        answer: Answer | None,
     ) -> ToolOutcome:
         try:
-            return self.call_tool(name, arguments, client, sink, token)
+            return self.call_tool(name, arguments, client, sink, token, answer)
         finally:
             now = time.monotonic()
             if now - self._last_collect >= _GC_INTERVAL:
