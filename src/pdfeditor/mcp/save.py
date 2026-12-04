@@ -9,6 +9,9 @@ an existing file is asked of the user through the host first (D1), in :func:`_re
 from __future__ import annotations
 
 import os
+import secrets
+import threading
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,6 +24,11 @@ from pdfeditor.mcp.handles import Entry
 
 _NEEDS_ELICITATION = "The client must declare form elicitation for this tool."
 _REQUIRED_CAPABILITIES: dict[str, Any] = {"requiredCapabilities": {"elicitation": {"form": {}}}}
+# A question's nonce is good for one answer, within this many seconds (D23). The table is bounded.
+_CONFIRM_TTL = 300.0
+_CONFIRM_MAX = 256
+_pending: dict[str, float] = {}  # nonce -> monotonic deadline, for questions not yet answered
+_pending_lock = threading.Lock()
 
 
 def undo(ctx: CallContext) -> ToolOutcome:
@@ -53,6 +61,7 @@ def save_as(ctx: CallContext) -> ToolOutcome:
     target = ctx.core.policy.resolve_write(ctx.arguments["path"], suffixes=(".pdf",))
     if target.exists:
         _replace_gate(ctx, entry, target.path)
+    _guard_signed(entry)
     if os.path.normcase(str(target.path)) == os.path.normcase(str(entry.source)):
         incremental, kept = _save_source(entry)
     else:
@@ -70,6 +79,7 @@ def save(ctx: CallContext) -> ToolOutcome:
     entry = ctx.core.handles.get(ctx.arguments["doc"])
     if not ctx.core.policy.may_overwrite(entry.source):
         raise ToolError("OVERWRITE_NOT_ALLOWED")
+    _guard_signed(entry)
     _replace_gate(ctx, entry, entry.source)
     incremental, kept = _save_source(entry)
     structured = {
@@ -98,14 +108,47 @@ def _replace_gate(ctx: CallContext, entry: Entry, target: Path) -> None:
     answer = ctx.answer
     if answer is None:
         message = f'Replace "{target.name}" with the edited document?'
-        raise NeedConfirmation(message, cursor.sign(state))
+        raise NeedConfirmation(message, cursor.sign({**state, "n": _issue()}))
     claimed = cursor.verify(answer.state) if answer.state is not None else None
     if claimed is None or any(claimed.get(key) != state[key] for key in ("t", "h", "p")):
         raise ToolError("DECLINED")  # forged, or for another request (D23)
+    if not _consume(claimed.get("n")):
+        raise ToolError("DECLINED")  # already answered, expired, or never issued: no replay
     if claimed.get("v") != state["v"]:
         raise ToolError("STALE_CURSOR")  # the document changed since the user was asked
     if not answer.accepted:
         raise ToolError("DECLINED")
+
+
+def _issue() -> str:
+    """A new nonce for one question. Expired and excess entries are dropped, oldest first."""
+    nonce = secrets.token_hex(16)
+    now = time.monotonic()
+    with _pending_lock:
+        for key in [key for key, due in _pending.items() if due < now]:
+            del _pending[key]
+        while len(_pending) >= _CONFIRM_MAX:
+            del _pending[next(iter(_pending))]
+        _pending[nonce] = now + _CONFIRM_TTL
+    return nonce
+
+
+def _consume(nonce: object) -> bool:
+    """True once for a question still pending; the nonce is spent whatever the answer."""
+    if not isinstance(nonce, str):
+        return False
+    with _pending_lock:
+        due = _pending.pop(nonce, None)
+    return due is not None and time.monotonic() <= due
+
+
+def _guard_signed(entry: Entry) -> None:
+    """A signed document is never rewritten without its signatures (D17). When a full rewrite
+    is needed (redaction, security), refuse before the user is asked, so nothing is replaced."""
+    session = entry.session
+    with session.lock:
+        if session.require_full_save and session.document.info().has_signatures:
+            raise ToolError("SAVE_FAILED", "signature")
 
 
 def _write_copy(entry: Entry, target: Path) -> tuple[bool, bool]:

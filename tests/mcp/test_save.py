@@ -21,6 +21,7 @@ from mcp.shared.exceptions import MCPError
 
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp import catalogue as catalogue_module
+from pdfeditor.mcp.handles import HandleTable
 from pdfeditor.mcp.tools import action_tools
 from tests.mcp.harness import mcp_client
 
@@ -199,6 +200,23 @@ def test_accepted_replace_writes_the_copy_over_the_existing_file(
         assert len(pdf.pages) == pages
 
 
+ACCEPT = {"confirm_replace": types.ElicitResult(action="accept", content={"replace": True})}
+
+
+async def _ask_then_accept(client: Any, args: dict[str, Any]) -> tuple[Any, str]:
+    """Ask, then answer once with the state the question carried (2026-07-28)."""
+    asked = await client.session.call_tool("save_as", args, allow_input_required=True)
+    state = asked.request_state
+    accepted = await client.session.call_tool(
+        "save_as",
+        args,
+        input_responses=ACCEPT,
+        request_state=state,
+        allow_input_required=True,
+    )
+    return accepted, state
+
+
 def test_a_forged_or_replayed_answer_is_declined(
     tmp_path: Path, fixture_pdf: Callable[[str], Path]
 ) -> None:
@@ -206,7 +224,6 @@ def test_a_forged_or_replayed_answer_is_declined(
     existing = folder / "existing.pdf"
     existing.write_bytes(b"old")
     config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
-    accept = {"confirm_replace": types.ElicitResult(action="accept", content={"replace": True})}
 
     async def scenario(client: Any) -> Any:
         doc = await _open(client, source)
@@ -214,16 +231,57 @@ def test_a_forged_or_replayed_answer_is_declined(
         forged = await client.session.call_tool(
             "save_as",
             args,
-            input_responses=accept,
+            input_responses=ACCEPT,
             request_state="forged",
             allow_input_required=True,
         )
-        return forged
+        accepted, state = await _ask_then_accept(client, args)
+        existing.write_bytes(b"other")  # the file changed; a used answer must not replace it again
+        replayed = await client.session.call_tool(
+            "save_as",
+            args,
+            input_responses=ACCEPT,
+            request_state=state,
+            allow_input_required=True,
+        )
+        return forged, accepted, replayed
 
-    forged = _run(config, scenario, mode="2026-07-28")
+    forged, accepted, replayed = _run(config, scenario, mode="2026-07-28")
 
     assert forged.is_error and forged.structured_content["code"] == "DECLINED"
-    assert existing.read_bytes() == b"old"
+    assert accepted.is_error is False
+    assert replayed.is_error and replayed.structured_content["code"] == "DECLINED"
+    assert existing.read_bytes() == b"other"
+
+
+def test_a_used_confirmation_cannot_overwrite_again(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    folder, source = _folder(tmp_path, fixture_pdf, "text_multipage")
+    existing = folder / "existing.pdf"
+    existing.write_bytes(b"old")
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+
+    async def scenario(client: Any) -> Any:
+        doc = await _open(client, source)
+        args = {"doc": doc, "path": str(existing)}
+        _, state = await _ask_then_accept(client, args)
+        first_write = existing.read_bytes()
+        existing.write_bytes(b"edited by someone else")
+        replayed = await client.session.call_tool(
+            "save_as",
+            args,
+            input_responses=ACCEPT,
+            request_state=state,
+            allow_input_required=True,
+        )
+        return first_write, replayed
+
+    first_write, replayed = _run(config, scenario, mode="2026-07-28")
+
+    assert first_write != b"old"  # the first, accepted answer replaced the file
+    assert replayed.is_error and replayed.structured_content["code"] == "DECLINED"
+    assert existing.read_bytes() == b"edited by someone else"
 
 
 def test_an_edit_between_the_question_and_the_answer_is_stale(
@@ -325,3 +383,32 @@ def test_save_as_over_an_existing_file_without_elicitation_is_minus_32021(
 
     assert error.code == -32021
     assert existing.read_bytes() == b"old"
+
+
+def test_save_over_a_signed_source_that_needs_a_full_rewrite_is_refused(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, source = _folder(tmp_path, fixture_pdf, "annotations_signed")
+    before = _digest(source)
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    lookup = HandleTable.get
+
+    def full_save_session(self: HandleTable, handle: str) -> Any:
+        # Redaction and security actions set this (M1.7); a test cannot reach them yet.
+        entry = lookup(self, handle)
+        entry.session.require_full_save = True
+        return entry
+
+    monkeypatch.setattr(HandleTable, "get", full_save_session)
+
+    async def scenario(client: Any) -> Any:
+        doc = await _open(client, source)
+        await client.call_tool("pages_rotate", {"doc": doc, "pages": [0], "delta": 90})
+        return await client.call_tool("save", {"doc": doc})
+
+    result = _run(config, scenario, mode="2026-07-28", answer="accept")
+
+    assert result.is_error and result.structured_content["code"] == "SAVE_FAILED"
+    assert _digest(source) == before  # refused: neither the bytes nor the signature changed
+    with pikepdf.open(source) as pdf:
+        assert int(pdf.Root.AcroForm.SigFlags) == 3
