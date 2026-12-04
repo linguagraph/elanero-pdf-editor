@@ -2323,6 +2323,53 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Recognize text"
+      },
+      "description": "Recognize the text of scanned pages and add it as one undoable change. Only installed languages are used; nothing is downloaded. A signed document is refused.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "languages": {
+            "description": "Tesseract language codes, such as eng or deu, already installed on this computer.",
+            "items": {
+              "maxLength": 8,
+              "pattern": "^[a-z_]{2,8}$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          },
+          "pages": {
+            "description": "0-based page indices, read in this order. Omit for every page.",
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc",
+          "languages"
+        ],
+        "type": "object"
+      },
+      "name": "ocr_document",
+      "title": "Recognize text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Open document"
       },
@@ -2344,6 +2391,50 @@
       },
       "name": "open_document",
       "title": "Open document"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Optimize to file"
+      },
+      "description": "Write a smaller copy of the document to a new file. The open document is not changed. Signatures are not kept in the copy; the result says so.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "out_path": {
+            "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "preset": {
+            "description": "screen and ebook shrink images most; print keeps 300 dpi; lossless keeps images and only removes waste.",
+            "enum": [
+              "screen",
+              "ebook",
+              "print",
+              "lossless"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc",
+          "preset",
+          "out_path"
+        ],
+        "type": "object"
+      },
+      "name": "optimize_to_file",
+      "title": "Optimize to file"
     },
     {
       "annotations": {

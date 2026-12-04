@@ -88,6 +88,9 @@ def _read_schema(*, pages: bool = False, cursor_only: bool = False) -> dict[str,
     }
 
 
+# The most OCR languages one call may name. The schema and the handler both use it.
+MAX_OCR_LANGUAGES = 4
+
 # Fields that hold text from the document, not from the server (design 2.9). A result puts them
 # only here, and its text block starts with ``read_tools.UNTRUSTED``. A dotted name covers the
 # fields below it; ``[]`` marks a list. The test in test_untrusted walks every result against this.
@@ -332,6 +335,60 @@ TOOLS: tuple[ToolDef, ...] = (
         handler="pdfeditor.mcp.save:save",
         client_needs=frozenset({ClientNeed.ELICITATION_FORM}),
         input_schema=_read_schema(),
+    ),
+    # The long service tools (M1.8a, design 2.13). They run as jobs: progress goes to the client
+    # and a cancel stops them. ``requires`` hides them when the engine or platform lacks it.
+    ToolDef(
+        name="ocr_document",
+        title="Recognize text",
+        description="Recognize the text of scanned pages and add it as one undoable change. Only "
+        "installed languages are used; nothing is downloaded. A signed document is refused.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:ocr_document",
+        requires=("ocr",),
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "pages": _PAGES,
+                "languages": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^[a-z_]{2,8}$", "maxLength": 8},
+                    "minItems": 1,
+                    "maxItems": MAX_OCR_LANGUAGES,
+                    "description": "Tesseract language codes, such as eng or deu, already "
+                    "installed on this computer.",
+                },
+            },
+            "required": ["doc", "languages"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="optimize_to_file",
+        title="Optimize to file",
+        description="Write a smaller copy of the document to a new file. The open document is "
+        "not changed. Signatures are not kept in the copy; the result says so.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:optimize_to_file",
+        requires=("optimize",),
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "preset": {
+                    "type": "string",
+                    "enum": ["screen", "ebook", "print", "lossless"],
+                    "description": "screen and ebook shrink images most; print keeps 300 dpi; "
+                    "lossless keeps images and only removes waste.",
+                },
+                "out_path": _PATH,
+            },
+            "required": ["doc", "preset", "out_path"],
+            "additionalProperties": False,
+        },
     ),
 )
 
