@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,9 @@ import pytest
 from pdfeditor.core.jobs import CancelToken, no_progress
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp import catalogue as catalogue_module
+from pdfeditor.mcp.catalogue import Annotations, ToolDef
+from pdfeditor.mcp.core import CallContext, ClientInfo, McpCore, ProgressSink, ToolOutcome
+from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.jobs import ThrottledSink
 from pdfeditor.services import ocr, optimize
 from pdfeditor.services.ocr import installed_languages
@@ -31,6 +35,8 @@ pytestmark = pytest.mark.desktop_only
 
 TOOLS = catalogue_module.TOOLS
 WAITED: dict[str, bool] = {}  # set by the stand-in steps: did the cancel reach the work?
+GATE = threading.Event()  # releases the long call in the queued-cancel test
+RAN: list[str] = []  # the handlers the queued-cancel test ran
 
 
 def _run(config: ServerConfig, scenario: Callable[[Any], Any]) -> Any:
@@ -65,6 +71,78 @@ def _wait_for_token(token: CancelToken, label: str) -> None:
     WAITED[label] = token.cancelled
     token.check()  # raises Cancelled, as the real step does
     raise AssertionError("the cancel did not reach the work")
+
+
+def _hold_until_cancelled(token: CancelToken | None, label: str) -> None:
+    """Holds a real step at its report until the client cancels, so the real code that follows
+    runs with the cancel already set. The step's own token check then stops it."""
+    if token is None:
+        return
+    deadline = time.monotonic() + 10
+    while not token.cancelled and time.monotonic() < deadline:
+        time.sleep(0.01)
+    WAITED[label] = token.cancelled
+
+
+async def _page_text(client: Any, doc: str) -> Any:
+    return (await client.call_tool("get_text", {"doc": doc, "pages": [0]})).structured_content
+
+
+async def _dirty(client: Any) -> bool:
+    listing = await client.call_tool("list_documents", {})
+    return bool(listing.structured_content["documents"][0]["dirty"])
+
+
+def _hold_worker(ctx: CallContext) -> ToolOutcome:
+    """A long call that keeps the single engine worker busy until the test releases it."""
+    GATE.wait(10)
+    return ToolOutcome({}, text="held")
+
+
+def _mutate(ctx: CallContext) -> ToolOutcome:
+    """Stands in for a destructive action: the only thing it does is record that it ran."""
+    RAN.append(ctx.tool.name)
+    return ToolOutcome({}, text="mutated")
+
+
+def test_a_call_cancelled_before_dispatch_never_runs(tmp_path: Path) -> None:
+    """A call queued behind a long one, and cancelled before its turn, does not run its handler
+    (design m1.md 2.13). The worker runs one call at a time, so the queued call waits there."""
+    GATE.clear()
+    RAN.clear()
+    tools = [
+        ToolDef(
+            name="hold_worker",
+            title="Hold",
+            description="Holds the worker.",
+            annotations=Annotations(read_only=True),
+            handler="tests.mcp.test_jobs:_hold_worker",
+        ),
+        ToolDef(
+            name="mutate",
+            title="Mutate",
+            description="Records a call.",
+            annotations=Annotations(read_only=False, destructive=True),
+            handler="tests.mcp.test_jobs:_mutate",
+        ),
+    ]
+    config = ServerConfig(allowed_dirs=(tmp_path,), overwrite_dirs=(tmp_path,))
+    core = McpCore(config, tools=tools)
+    client, sink = ClientInfo(), ProgressSink()
+    try:
+        held = core.submit("hold_worker", None, client, sink, CancelToken(), None)
+        cancelled = CancelToken()
+        queued = core.submit("mutate", None, client, sink, cancelled, None)
+        cancelled.cancel()  # the client cancels while the call still waits for the worker
+        GATE.set()
+        held.result(10)
+        with pytest.raises(ToolError) as raised:
+            queued.result(10)
+        assert raised.value.code == "CANCELLED"
+    finally:
+        GATE.set()
+        core.close()
+    assert RAN == [], "a cancelled call must not reach its handler"
 
 
 async def _open(client: Any, path: Path) -> str:
@@ -233,9 +311,22 @@ def test_cancelled_ocr_leaves_the_document_unchanged(
         return real(doc, pages, options, token, progress, lock, status)
 
     monkeypatch.setattr(ocr, "recognize", slow_recognize)
+    text_before, text_after = _run(config, _cancel_ocr_scenario(source, "ocr"))
+    assert WAITED.get("ocr") is True
+    assert text_after == text_before, "the page text is what it was before the cancelled OCR"
+    assert _digest(source) == _digest(fixture_pdf("scanned"))
 
-    async def scenario(client: Any) -> dict[str, Any]:
+
+def _cancel_ocr_scenario(
+    source: Path, label: str, started: threading.Event | None = None
+) -> Callable[[Any], Any]:
+    """Opens the scanned page, starts OCR, cancels it once the work has begun, then reads the
+    document state the client can see: the page text and the dirty flag (no change was applied).
+    The work has begun when its first progress report arrives, or when ``started`` is set."""
+
+    async def scenario(client: Any) -> tuple[Any, Any]:
         doc = await _open(client, source)
+        text_before = await _page_text(client, doc)
         progressed = asyncio.Event()
 
         async def on_progress(progress: float, total: float | None, message: Any = None) -> None:
@@ -248,16 +339,105 @@ def test_cancelled_ocr_leaves_the_document_unchanged(
                 progress_callback=on_progress,
             )
         )
+        if started is None:
+            await asyncio.wait_for(progressed.wait(), 10)
+        else:
+            await asyncio.wait_for(asyncio.to_thread(started.wait, 10), 11)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        # The next call queues behind the cancelled work, so it answers only once that has ended.
+        text_after = await _page_text(client, doc)
+        assert await _dirty(client) is False, "a cancelled OCR must not add an undoable change"
+        return text_before, text_after
+
+    return scenario
+
+
+@pytest.mark.slow
+@pytest.mark.skipif("eng" not in installed_languages(), reason="English OCR data not installed")
+def test_cancel_during_the_real_ocr_leaves_the_document_unchanged(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real recognize runs (Tesseract on the page). The client cancels at its first status
+    report, so the cancel is set while the real page is about to be recognized."""
+    folder, source = _folder(tmp_path, fixture_pdf, "scanned")
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    real = ocr.recognize
+    started = threading.Event()
+
+    def held_recognize(
+        doc: Any,
+        pages: Any,
+        options: Any,
+        token: Any = None,
+        progress: Any = no_progress,
+        lock: Any = None,
+        status: Any = None,
+    ) -> Any:
+        def report(message: str) -> None:
+            if status is not None:
+                status(message)
+            started.set()  # the real loop is running its page: the client may cancel now
+            _hold_until_cancelled(token, "real_ocr")
+
+        return real(doc, pages, options, token, progress, lock, report)
+
+    monkeypatch.setattr(ocr, "recognize", held_recognize)
+    text_before, text_after = _run(config, _cancel_ocr_scenario(source, "real_ocr", started))
+    assert WAITED.get("real_ocr") is True, "the cancel must be set while the real OCR runs"
+    assert text_after == text_before, "the recognized text must not reach the document"
+    assert _digest(source) == _digest(fixture_pdf("scanned"))
+
+
+def test_cancel_during_the_real_reduce_size_writes_nothing(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real reduce_size runs. The client cancels at its first report, and the step's own
+    token check stops it before the write: no output file, no temp file, document not dirty."""
+    folder, source = _folder(tmp_path, fixture_pdf, "images")
+    out = folder / "small.pdf"
+    before = _digest(source)
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    real = optimize.reduce_size
+
+    def held_reduce(
+        doc: Any, options: Any, size: Any = None, token: Any = None, progress: Any = no_progress
+    ) -> Any:
+        def report(done: int, total: int) -> None:
+            progress(done, total)
+            _hold_until_cancelled(token, "real_reduce")
+
+        return real(doc, options, size, token, report)
+
+    monkeypatch.setattr(optimize, "reduce_size", held_reduce)
+
+    async def scenario(client: Any) -> bool:
+        doc = await _open(client, source)
+        progressed = asyncio.Event()
+
+        async def on_progress(progress: float, total: float | None, message: Any = None) -> None:
+            progressed.set()
+
+        task = asyncio.create_task(
+            client.call_tool(
+                "optimize_to_file",
+                {"doc": doc, "preset": "screen", "out_path": str(out)},
+                progress_callback=on_progress,
+            )
+        )
         await asyncio.wait_for(progressed.wait(), 10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        listing = await client.call_tool("list_documents", {})
-        return dict(listing.structured_content or {})
+        return await _dirty(client)
 
-    _run(config, scenario)
-    assert WAITED.get("ocr") is True
-    assert _digest(source) == _digest(fixture_pdf("scanned"))
+    dirty = _run(config, scenario)
+    assert WAITED.get("real_reduce") is True, "the cancel must be set while the real step runs"
+    assert dirty is False
+    assert not out.exists()
+    assert _temp_files(folder) == []
+    assert _digest(source) == before
 
 
 @pytest.mark.slow
