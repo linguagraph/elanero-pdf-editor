@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import secrets
+from collections.abc import Mapping
 from typing import Any
 
 from pdfeditor.mcp.errors import ToolError
@@ -67,3 +68,26 @@ def _fields(body: bytes) -> tuple[object, object, object, dict[str, int]]:
         return payload["t"], payload["h"], payload["v"], dict(position)
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ToolError("INVALID_ARGS", "cursor") from None
+
+
+def sign(payload: Mapping[str, object]) -> str:
+    """An opaque token that carries ``payload`` and its MAC, for a confirmation state (D23)."""
+    body = json.dumps(dict(payload), sort_keys=True, separators=(",", ":")).encode()
+    mac = hmac.new(_KEY, body, hashlib.sha256).hexdigest().encode()
+    return base64.urlsafe_b64encode(body + _SEP + mac).decode().rstrip("=")
+
+
+def verify(token: str) -> dict[str, Any] | None:
+    """The payload :func:`sign` made, or None when the token is forged, edited or malformed."""
+    try:
+        body, _, mac = _unwrap(token).rpartition(_SEP)
+    except ToolError:
+        return None
+    expected = hmac.new(_KEY, body, hashlib.sha256).hexdigest().encode()
+    if not body or not hmac.compare_digest(mac, expected):
+        return None
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None

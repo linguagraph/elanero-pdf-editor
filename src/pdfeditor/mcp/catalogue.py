@@ -291,6 +291,48 @@ TOOLS: tuple[ToolDef, ...] = (
         handler="pdfeditor.mcp.list_tools:signature_status",
         input_schema=_read_schema(),
     ),
+    ToolDef(
+        name="undo",
+        title="Undo",
+        description="Undo the last change. Returns whether a change was undone and the labels of "
+        "the next undo and redo.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.save:undo",
+        input_schema=_read_schema(),
+    ),
+    ToolDef(
+        name="redo",
+        title="Redo",
+        description="Redo the last undone change. Returns whether a change was redone and the "
+        "labels of the next undo and redo.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.save:redo",
+        input_schema=_read_schema(),
+    ),
+    ToolDef(
+        name="save_as",
+        title="Save a copy",
+        description="Save a copy of the document to a new .pdf file. The open document stays as "
+        "it is. Replacing an existing file asks the user first.",
+        annotations=Annotations(read_only=False, destructive=True),
+        handler="pdfeditor.mcp.save:save_as",
+        input_schema={
+            "type": "object",
+            "properties": {"doc": _DOC, "path": _PATH},
+            "required": ["doc", "path"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="save",
+        title="Save",
+        description="Save the document over its own file. Only in a folder the host allows to be "
+        "overwritten, and only after the user confirms.",
+        annotations=Annotations(read_only=False, destructive=True, idempotent=True),
+        handler="pdfeditor.mcp.save:save",
+        client_needs=frozenset({ClientNeed.ELICITATION_FORM}),
+        input_schema=_read_schema(),
+    ),
 )
 
 

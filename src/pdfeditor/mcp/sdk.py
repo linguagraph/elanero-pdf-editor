@@ -15,10 +15,18 @@ from mcp import types
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.shared.exceptions import MCPError
+from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
 from pdfeditor import __version__
 from pdfeditor.core.jobs import CancelToken
-from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
+from pdfeditor.mcp.core import (
+    NO_PROGRESS,
+    Answer,
+    ClientInfo,
+    McpCore,
+    NeedConfirmation,
+    ToolOutcome,
+)
 from pdfeditor.mcp.errors import ProtocolFault, ToolError
 
 # Fixed English, no skill URI (skills are deferred). Hosts show it to the model at start-up.
@@ -39,6 +47,25 @@ def _client_info(ctx: ServerRequestContext[Any, Any]) -> ClientInfo:
     return ClientInfo(elicitation_form=form, protocol_version=ctx.protocol_version)
 
 
+# The key the replace confirmation uses in ``input_requests`` (2026-07-28), and its form schema.
+CONFIRM_KEY = "confirm_replace"
+CONFIRM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"replace": {"type": "boolean"}},
+    "required": ["replace"],
+}
+
+
+def _accepted(response: object) -> bool:
+    """Whether a client answered the replace question with accept and ``replace: true`` (D1)."""
+    content = getattr(response, "content", None)
+    return (
+        getattr(response, "action", None) == "accept"
+        and isinstance(content, dict)
+        and content.get("replace") is True
+    )
+
+
 def create_server(core: McpCore) -> Server[Any]:
     """The lowlevel SDK server for ``core``. Discover and the handshake come from the SDK."""
 
@@ -51,12 +78,23 @@ def create_server(core: McpCore) -> Server[Any]:
 
     async def call_tool(
         ctx: ServerRequestContext[Any, Any], params: types.CallToolRequestParams
-    ) -> types.CallToolResult:
-        future = core.submit(
-            params.name, params.arguments, _client_info(ctx), NO_PROGRESS, CancelToken()
-        )
+    ) -> types.CallToolResult | types.InputRequiredResult:
+        client = _client_info(ctx)
+        # A retry of a 2026-07-28 confirmation carries the answer and the state it was sent with.
+        answer = None
+        if params.input_responses is not None or params.request_state is not None:
+            response = (params.input_responses or {}).get(CONFIRM_KEY)
+            answer = Answer(params.request_state, _accepted(response))
         try:
-            outcome = await asyncio.wrap_future(future)
+            try:
+                outcome = await _run(core, params, client, answer)
+            except NeedConfirmation as need:
+                if ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
+                    # The client asks and retries with the answer and this state (2026-07-28).
+                    return _input_required(need)
+                # The handshake path asks in the same call and retries with the answer (D1).
+                asked = await ctx.session.elicit_form(need.message, CONFIRM_SCHEMA)
+                outcome = await _run(core, params, client, Answer(need.token, _accepted(asked)))
         except ToolError as error:
             return types.CallToolResult(
                 content=[types.TextContent(text=error.message)],
@@ -65,12 +103,7 @@ def create_server(core: McpCore) -> Server[Any]:
             )
         except ProtocolFault as fault:
             raise MCPError(fault.code, fault.message, fault.data) from None
-        content: list[types.ContentBlock] = [types.TextContent(text=outcome.text or "Done.")]
-        if outcome.image is not None:
-            data, media_type = outcome.image
-            encoded = base64.b64encode(data).decode("ascii")
-            content.append(types.ImageContent(data=encoded, mime_type=media_type))
-        return types.CallToolResult(content=content, structured_content=dict(outcome.structured))
+        return _tool_result(outcome)
 
     return Server(
         "elanero",
@@ -80,3 +113,31 @@ def create_server(core: McpCore) -> Server[Any]:
         on_list_tools=list_tools,
         on_call_tool=call_tool,
     )
+
+
+async def _run(
+    core: McpCore,
+    params: types.CallToolRequestParams,
+    client: ClientInfo,
+    answer: Answer | None,
+) -> ToolOutcome:
+    future = core.submit(params.name, params.arguments, client, NO_PROGRESS, CancelToken(), answer)
+    return await asyncio.wrap_future(future)
+
+
+def _input_required(need: NeedConfirmation) -> types.InputRequiredResult:
+    request = types.ElicitRequest(
+        params=types.ElicitRequestFormParams(message=need.message, requested_schema=CONFIRM_SCHEMA)
+    )
+    return types.InputRequiredResult(
+        input_requests={CONFIRM_KEY: request}, request_state=need.token
+    )
+
+
+def _tool_result(outcome: ToolOutcome) -> types.CallToolResult:
+    content: list[types.ContentBlock] = [types.TextContent(text=outcome.text or "Done.")]
+    if outcome.image is not None:
+        data, media_type = outcome.image
+        encoded = base64.b64encode(data).decode("ascii")
+        content.append(types.ImageContent(data=encoded, mime_type=media_type))
+    return types.CallToolResult(content=content, structured_content=dict(outcome.structured))

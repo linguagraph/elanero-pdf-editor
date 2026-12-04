@@ -57,7 +57,8 @@ def test_tool_names_are_unique_and_the_order_is_deterministic() -> None:
 
 
 def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
-    # M1.2 (#903) fills TOOLS with the lifecycle tools; the action tools live in ALLOWED.
+    # M1.2 (#903) fills TOOLS with the lifecycle tools; M1.5 adds undo, redo and saving. The action
+    # tools live in ALLOWED.
     assert [tool.name for tool in TOOLS] == [
         "open_document",
         "close_document",
@@ -74,6 +75,10 @@ def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
         "list_attachments",
         "list_form_fields",
         "signature_status",
+        "undo",
+        "redo",
+        "save_as",
+        "save",
     ]
 
 
