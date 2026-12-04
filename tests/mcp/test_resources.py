@@ -224,3 +224,41 @@ def test_reading_a_resource_does_not_change_the_document(
     [row] = listing["documents"]
     assert row["doc"] == doc
     assert row["dirty"] is False
+
+
+def test_a_page_index_with_too_many_digits_is_invalid_params(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 5000 digits is past Python's int() limit: it used to reach int() and come back as -32603.
+    # The engine must not be reached at all for such a URI.
+    config, path = _folder(tmp_path, fixture_pdf, "text_multipage")
+    reached: list[str] = []
+
+    def refuse(name: str) -> Callable[..., Any]:
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            reached.append(name)
+            raise AssertionError("the engine was called")
+
+        return spy
+
+    monkeypatch.setattr(read_tools, "render_page", refuse("render_page"))
+    monkeypatch.setattr(read_tools, "get_text", refuse("get_text"))
+    nines = "9" * 5000
+
+    async def scenario(client: Any) -> tuple[MCPError, MCPError]:
+        doc = await _open(client, path)
+        errors_seen: list[MCPError] = []
+        for uri in (
+            f"elanero://doc/{doc}/page/{nines}.png",
+            f"elanero://doc/{doc}/page/{nines}/text",
+        ):
+            with pytest.raises(MCPError) as caught:
+                await client.read_resource(uri)
+            errors_seen.append(caught.value)
+        return errors_seen[0], errors_seen[1]
+
+    png_error, text_error = _run(config, scenario)
+
+    assert png_error.error.code == INVALID_PARAMS
+    assert text_error.error.code == INVALID_PARAMS
+    assert reached == []

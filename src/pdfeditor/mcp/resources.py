@@ -31,8 +31,11 @@ MIME_TEXT = "text/plain"
 _TOOL = "resources/list"  # the name a list cursor is signed for (cursor.py)
 
 _HANDLE = r"doc_[A-Za-z0-9_-]+"
-_IMAGE = re.compile(rf"elanero://doc/({_HANDLE})/page/(0|[1-9][0-9]*)\.png")
-_TEXT = re.compile(rf"elanero://doc/({_HANDLE})/page/(0|[1-9][0-9]*)/text")
+# A page index is capped at 8 digits: far above any real page count, and far below the int()
+# digit limit, so a long number is refused as invalid params instead of failing in int().
+_PAGE = r"(0|[1-9][0-9]{0,7})"
+_IMAGE = re.compile(rf"elanero://doc/({_HANDLE})/page/{_PAGE}\.png")
+_TEXT = re.compile(rf"elanero://doc/({_HANDLE})/page/{_PAGE}/text")
 
 
 @dataclass(frozen=True, slots=True)
