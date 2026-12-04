@@ -32,12 +32,14 @@ def test_discover_lists_the_modern_version_and_the_server_identity() -> None:
     assert server_info["version"] == pdfeditor.__version__
 
 
-def test_discover_declares_tools_and_nothing_else() -> None:
+def test_discover_declares_tools_and_resources_and_nothing_else() -> None:
     capabilities = _discover()["capabilities"]
 
-    # M1.6 adds resources; prompts, logging, completions and sampling are never declared.
-    assert set(capabilities) == {"tools"}
+    # Prompts, logging, completions and sampling are never declared. Resources are, without
+    # subscribe (M1.6).
+    assert set(capabilities) == {"tools", "resources"}
     assert capabilities["tools"].get("listChanged") in (None, False)
+    assert capabilities["resources"].get("subscribe") in (None, False)
 
 
 def test_instructions_are_fixed_text_that_names_no_skill() -> None:
