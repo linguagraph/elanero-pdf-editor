@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import shutil
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,56 @@ def _page_text(path: Path) -> str:
         return str(pdf[0].get_textpage().get_text_range())
 
 
+def _secret_forms() -> tuple[bytes, ...]:
+    """The marked string as it can sit in a stream: plain, and as a PDF hex string. PyMuPDF writes
+    page text as hex ``TJ`` strings, and the case of the hex digits depends on the writer."""
+    raw = SECRET.encode()
+    return (raw, raw.hex().encode(), raw.hex().upper().encode())
+
+
+def _strings_in(operand: Any) -> list[bytes]:
+    """The bytes of a string operand, or of the strings in a TJ-style array operand."""
+    if isinstance(operand, pikepdf.String):
+        return [bytes(operand)]
+    if isinstance(operand, pikepdf.Array):
+        return [part for item in operand for part in _strings_in(item)]
+    return []
+
+
+def _shown_text(pdf: pikepdf.Pdf) -> bytes:
+    """The decoded string operands of every content stream (page contents, form XObjects and
+    appearance streams alike), joined per stream: the text a reader shows, whatever the encoding
+    of the bytes in the file. Image streams are skipped; a binary font program fails to parse as
+    content and is skipped too."""
+    shown: list[bytes] = []
+    for obj in pdf.objects:
+        if not isinstance(obj, pikepdf.Stream) or obj.get("/Subtype") == "/Image":
+            continue
+        try:
+            with warnings.catch_warnings():
+                # Binary streams (a font program, say) parse with a warning: they are not content.
+                warnings.simplefilter("ignore", UserWarning)
+                instructions = pikepdf.parse_content_stream(obj)
+        except pikepdf.PdfError:
+            continue
+        parts: list[bytes] = []
+        for instruction in instructions:
+            for operand in instruction.operands:
+                parts.extend(_strings_in(operand))
+        shown.append(b"".join(parts))
+    return b"\n".join(shown)
+
+
+def _area_colours(path: Path, rect: dict[str, float], scale: float = 2.0) -> set[tuple[int, ...]]:
+    """The distinct pixel colours of page 1 rendered by pypdfium2 inside ``rect`` (visible points,
+    origin top-left), inset by 2 points so the mark's own edge is left out."""
+    with pdfium.PdfDocument(str(path)) as pdf:
+        image = pdf[0].render(scale=scale).to_pil().convert("RGB")
+    left, top = int((rect["x0"] + 2) * scale), int((rect["y0"] + 2) * scale)
+    right, bottom = int((rect["x1"] - 2) * scale), int((rect["y1"] - 2) * scale)
+    return {image.getpixel((x, y)) for x in range(left, right) for y in range(top, bottom)}
+
+
 def test_leak_test_removes_the_marked_string_and_reports_no_leak(
     tmp_path: Path, fixture_pdf: Callable[[str], Path]
 ) -> None:
@@ -107,13 +158,26 @@ def test_leak_test_removes_the_marked_string_and_reports_no_leak(
     assert SECRET not in result["copy"]
     assert result["saved"]["signatures_kept"] is False
     assert SECRET not in _page_text(copy)  # pypdfium2 reads the saved copy
-    with pikepdf.open(copy) as pdf:  # pikepdf reads the saved copy's decompressed streams
-        for obj in pdf.objects:
-            if isinstance(obj, pikepdf.Stream):
-                assert SECRET.encode() not in obj.read_bytes()
+    with pikepdf.open(copy) as pdf:  # pikepdf reads the saved copy's streams, plain and hex
+        copy_bytes = b"".join(
+            obj.read_bytes() for obj in pdf.objects if isinstance(obj, pikepdf.Stream)
+        )
+        assert not any(form in copy_bytes for form in _secret_forms())
+        assert SECRET.encode() not in _shown_text(pdf)  # the decoded TJ text, not the bytes
     # The public line next to it survives the apply.
     assert "Public paragraph" in _page_text(copy)
     assert SECRET in _page_text(source)  # the source is untouched until saved
+    # Non-vacuity: the source really holds the string in a form the checks above can see.
+    with pikepdf.open(source) as pdf:
+        source_bytes = b"".join(
+            obj.read_bytes() for obj in pdf.objects if isinstance(obj, pikepdf.Stream)
+        )
+        assert any(form in source_bytes for form in _secret_forms())
+        assert SECRET.encode() in _shown_text(pdf)
+    # Flat colour: the area under the mark is one colour in the copy (no text pixels left), and
+    # the source's area is not (the email is drawn there), so the render check is not vacuous.
+    assert len(_area_colours(copy, EMAIL_RECT)) == 1
+    assert len(_area_colours(source, EMAIL_RECT)) > 1
 
 
 def test_a_leak_is_reported_keeps_the_change_and_blocks_saves_until_undone(
