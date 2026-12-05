@@ -321,8 +321,9 @@ def test_scrub_objects_matches_pymupdf_scrub_without_gaps(fixture_pdf, tmp_path:
             scrub.scrub_objects(doc, javascript=True, xmp=True)
         else:
             doc.scrub(javascript=True, xml_metadata=True, **flags)
-        # MuPDF draws a random second /ID on each save; it is not part of the comparison
-        outputs.append(re.sub(rb"<[0-9A-Fa-f]+><[0-9A-Fa-f]+>", b"", doc.tobytes(garbage=0)))
+        # MuPDF draws a random second /ID on each save, and its array can come out empty, as a
+        # hex string or as a literal string; the whole array is not part of the comparison
+        outputs.append(re.sub(rb"/ID\s*\[(?:<[^>]*>|\([^)]*\)|\s)*\]", b"", doc.tobytes(garbage=0)))
         doc.close()
     assert b"app.alert" not in outputs[0]  # the pass did change the file
     assert outputs[0] == outputs[1]
