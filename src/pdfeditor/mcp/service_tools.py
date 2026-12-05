@@ -22,7 +22,7 @@ from pdfeditor.core.commands import SnapshotCommand
 from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.safe_output import replaced_atomically
 from pdfeditor.core.session import DocumentSession
-from pdfeditor.engine.base import Engine, PasswordRequired
+from pdfeditor.engine.base import Document
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp.core import CallContext, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
@@ -34,7 +34,7 @@ from pdfeditor.mcp.save import _guard_signed, _replace_gate
 from pdfeditor.model.metadata import EncryptionMethod
 from pdfeditor.services import assembly, ocr, optimize
 from pdfeditor.services import export as exporting
-from pdfeditor.services.assembly import SUPPORTED_SUFFIXES, MergeSource, SplitMode, is_image
+from pdfeditor.services.assembly import SUPPORTED_SUFFIXES, MergeSource, SplitMode
 from pdfeditor.services.export import images as page_images
 
 OCR_LABEL = "Recognize Text"  # the same undo label the desktop uses
@@ -261,14 +261,13 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
     job = run.job
     engine = get_engine(DEFAULT_ENGINE)
     with ENGINE_LOCK:
-        for source in sources:
-            _refuse_encrypted(policy, engine, source.path)
         out = assembly.merge(
             engine,
             sources,
             bookmarks=bool(ctx.arguments.get("bookmarks", True)),
             token=job.token,
             progress=job.progress,
+            check=_source_check(policy),
         )
         try:
             count = out.page_count
@@ -431,22 +430,17 @@ def _refuse_encrypted_document(session: DocumentSession) -> None:
         raise ToolError("ENCRYPTED_NOT_SUPPORTED")
 
 
-def _refuse_encrypted(policy: FilePolicy, engine: Engine, path: Path) -> None:
-    """Refuse a merge source that is encrypted at all, as HandleTable.open does (D21): a file that
-    needs a password, or that has only an owner password. The file is opened once for the check,
-    and the post-open recheck (design 2.8) runs on that open. The caller holds the engine lock."""
-    if is_image(path):
-        return
-    try:
-        document = engine.open(path, None)
-    except PasswordRequired as exc:
-        raise ToolError("ENCRYPTED_NOT_SUPPORTED") from exc
-    try:
-        policy.recheck_opened(path)
-        if document.info().encryption is not EncryptionMethod.NONE:
+def _source_check(policy: FilePolicy) -> assembly.SourceCheck:
+    """The merge's per-source check (design 930 2.3). Each source is rechecked on the open that
+    merge uses (images on their read), and a PDF with any encryption is refused (D21). The caller
+    holds the engine lock."""
+
+    def check(source: MergeSource, document: Document | None) -> None:
+        policy.recheck_opened(source.path)
+        if document is not None and document.info().encryption is not EncryptionMethod.NONE:
             raise ToolError("ENCRYPTED_NOT_SUPPORTED")
-    finally:
-        document.close()
+
+    return check
 
 
 def _write_verified(path: Path, data: bytes, pages: int) -> None:

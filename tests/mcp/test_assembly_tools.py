@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import shutil
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,8 +24,10 @@ from PIL import Image
 
 from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.jobs import CancelToken, no_progress
-from pdfeditor.mcp import ServerConfig
+from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
+from pdfeditor.mcp import ServerConfig, service_tools
 from pdfeditor.mcp import catalogue as catalogue_module
+from pdfeditor.mcp.paths import FilePolicy
 from pdfeditor.mcp.read_tools import UNTRUSTED
 from pdfeditor.services import assembly
 from tests.mcp.harness import mcp_client
@@ -490,10 +494,12 @@ def test_cancelled_merge_writes_nothing(
         bookmarks: bool = True,
         token: Any = None,
         progress: Any = no_progress,
+        *,
+        check: Any = None,
     ) -> Any:
         progress(0, len(sources))
         _wait_for_token(token, "merge")
-        return real(engine, sources, bookmarks, token, progress)
+        return real(engine, sources, bookmarks, token, progress, check=check)
 
     monkeypatch.setattr(assembly, "merge", slow_merge)
 
@@ -554,3 +560,218 @@ def test_paths_outside_the_allowed_folders_are_refused(
     assert merge.is_error and merge.structured_content["code"] == "PATH_NOT_ALLOWED"
     assert not (outside / "a.pdf").exists()
     assert not (folder / "merged.pdf").exists()
+
+
+class _SpyEngine:
+    """Delegates to the real engine and records each open of a merge source, in order."""
+
+    def __init__(self, inner: Any, events: list[str]) -> None:
+        self._inner = inner
+        self._events = events
+
+    def open(self, path: Path, password: object) -> Any:
+        self._events.append(f"open:{Path(path).name}")
+        return self._inner.open(path, password)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _spy_policy(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
+    """Records each post-open recheck of a merge source, in order, with the real check behind it."""
+    real_recheck = FilePolicy.recheck_opened
+
+    def recheck(self: FilePolicy, source: Path) -> None:
+        real_recheck(self, source)
+        events.append(f"recheck:{Path(source).name}")
+
+    monkeypatch.setattr(FilePolicy, "recheck_opened", recheck)
+
+
+def test_merge_checks_each_source_on_the_open_it_merges(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every engine open of a merge source is followed by its recheck, and merge makes no second
+    open of it: the document that is checked is the one whose pages are copied (design 930 2.1)."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage", "outline")
+    out = folder / "merged.pdf"
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    events: list[str] = []
+    real_engine = get_engine(DEFAULT_ENGINE)
+    monkeypatch.setattr(
+        service_tools, "get_engine", lambda _name=None: _SpyEngine(real_engine, events)
+    )
+    _spy_policy(monkeypatch, events)
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool(
+            "merge_files",
+            {
+                "paths": [str(folder / "text_multipage.pdf"), str(folder / "outline.pdf")],
+                "out_path": str(out),
+            },
+        )
+
+    result = _run(config, scenario)
+    assert not result.is_error, result.content
+    opened = [event for event in events if not event.endswith(".tmp")]  # not the output check
+    assert opened == [
+        "open:text_multipage.pdf",
+        "recheck:text_multipage.pdf",
+        "open:outline.pdf",
+        "recheck:outline.pdf",
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the swap uses a Windows junction")
+def test_merged_pages_are_the_pages_that_were_rechecked_after_a_swap_and_restore(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source folder is swapped for a junction to another copy of the file on the next open of
+    that path after its recheck. The merge must still use the file it checked (design 930 2.2)."""
+    folder = tmp_path / "allowed"
+    sub = folder / "sub"
+    sub.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    shutil.copyfile(fixture_pdf("text_multipage"), sub / "a.pdf")
+    shutil.copyfile(fixture_pdf("outline"), outside / "a.pdf")
+    out = folder / "merged.pdf"
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    events: list[str] = []
+    rechecked: set[str] = set()
+    swapped: list[bool] = []
+    real_engine = get_engine(DEFAULT_ENGINE)
+    real_recheck = FilePolicy.recheck_opened
+
+    def recheck(self: FilePolicy, source: Path) -> None:
+        real_recheck(self, source)
+        rechecked.add(str(source))
+
+    class SwapEngine(_SpyEngine):
+        def open(self, path: Path, password: object) -> Any:
+            if str(path) in rechecked and not swapped:
+                os.rename(sub, folder / "sub_moved")
+                _winapi_junction(sub, outside)
+                swapped.append(True)
+            return super().open(path, password)
+
+    monkeypatch.setattr(FilePolicy, "recheck_opened", recheck)
+    monkeypatch.setattr(
+        service_tools, "get_engine", lambda _name=None: SwapEngine(real_engine, events)
+    )
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool(
+            "merge_files",
+            {"paths": [str(sub / "a.pdf")], "out_path": str(out)},
+        )
+
+    try:
+        result = _run(config, scenario)
+    finally:
+        if os.path.isjunction(sub):
+            os.rmdir(sub)  # removes the junction only, not what it points to
+        if (folder / "sub_moved").exists():
+            os.rename(folder / "sub_moved", sub)
+    assert not result.is_error, result.content
+    inside = fixture_pdf("text_multipage")
+    assert _page_text(out, 0) == _page_text(inside, 0)
+    assert _page_text(out, 0) != _page_text(outside / "a.pdf", 0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the swap uses a Windows junction")
+def test_merge_refuses_a_junction_that_appears_before_the_open(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A junction that appears between the path check and the merge's open is refused, and no
+    output is written (the recheck runs on the document that is merged)."""
+    folder = tmp_path / "allowed"
+    sub = folder / "sub"
+    sub.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    shutil.copyfile(fixture_pdf("text_multipage"), sub / "a.pdf")
+    shutil.copyfile(fixture_pdf("text_multipage"), outside / "a.pdf")
+    out = folder / "merged.pdf"
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    real_engine = get_engine(DEFAULT_ENGINE)
+    swapped: list[bool] = []
+
+    class SwapEngine(_SpyEngine):
+        def open(self, path: Path, password: object) -> Any:
+            if not swapped:
+                os.rename(sub, folder / "sub_moved")
+                _winapi_junction(sub, outside)
+                swapped.append(True)
+            return super().open(path, password)
+
+    monkeypatch.setattr(service_tools, "get_engine", lambda _name=None: SwapEngine(real_engine, []))
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool(
+            "merge_files", {"paths": [str(sub / "a.pdf")], "out_path": str(out)}
+        )
+
+    try:
+        result = _run(config, scenario)
+    finally:
+        if os.path.isjunction(sub):
+            os.rmdir(sub)
+        if (folder / "sub_moved").exists():
+            os.rename(folder / "sub_moved", sub)
+    assert result.is_error and result.structured_content["code"] == "PATH_NOT_ALLOWED"
+    assert result.structured_content["reason"] == "link"
+    assert not out.exists()
+    assert _temp_files(folder) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the swap uses a Windows junction")
+def test_image_source_swapped_after_the_path_check_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An image source is rechecked like a PDF: its folder swapped for a junction after the path
+    check must be refused, not read through the link (design 930 2.2)."""
+    folder = tmp_path / "allowed"
+    pics = folder / "pics"
+    pics.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _png(pics / "pic.png")
+    _png(outside / "pic.png")
+    out = folder / "merged.pdf"
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    real_resolve = FilePolicy.resolve_read
+    swapped: list[bool] = []
+
+    def resolve(self: FilePolicy, raw: object, *args: Any, **kwargs: Any) -> Path:
+        path = real_resolve(self, raw, *args, **kwargs)
+        if path.name == "pic.png" and not swapped:
+            os.rename(pics, folder / "pics_moved")
+            _winapi_junction(pics, outside)
+            swapped.append(True)  # swapped after the path check, before the merge reads it
+        return path
+
+    monkeypatch.setattr(FilePolicy, "resolve_read", resolve)
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool(
+            "merge_files", {"paths": [str(pics / "pic.png")], "out_path": str(out)}
+        )
+
+    try:
+        result = _run(config, scenario)
+    finally:
+        if os.path.isjunction(pics):
+            os.rmdir(pics)
+        if (folder / "pics_moved").exists():
+            os.rename(folder / "pics_moved", pics)
+    assert result.is_error and result.structured_content["code"] == "PATH_NOT_ALLOWED"
+    assert result.structured_content["reason"] == "link"
+    assert not out.exists()
+
+
+def _winapi_junction(link: Path, target: Path) -> None:
+    import _winapi
+
+    _winapi.CreateJunction(str(target), str(link))
