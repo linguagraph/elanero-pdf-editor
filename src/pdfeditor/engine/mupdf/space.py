@@ -15,6 +15,8 @@ their output stays byte-identical.
 
 from __future__ import annotations
 
+import re
+
 import pymupdf
 
 
@@ -59,6 +61,16 @@ def helper_space(fz: pymupdf.Page) -> pymupdf.Matrix:
     return visible_to_pdf(fz) * fz.transformation_matrix
 
 
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version)[:2])
+
+
+# PyMuPDF 2.2 flips a bookmark's "to" point about the crop box's top edge (``cropbox.y1``); 2.1
+# flipped it about the box's height. The two agree only when the crop box starts at y=0, so the
+# flip is chosen by version. tests/engine/test_mupdf_rotated_cropped.py covers both box layouts.
+_SET_TOC_FLIPS_AT_TOP_EDGE = _version_tuple(pymupdf.VersionBind) >= (2, 2)
+
+
 def toc_point(fz: pymupdf.Page, p: pymupdf.Point) -> pymupdf.Point:
     """A visible point, encoded so that ``Document.set_toc`` writes the destination for it.
 
@@ -66,4 +78,5 @@ def toc_point(fz: pymupdf.Page, p: pymupdf.Point) -> pymupdf.Point:
     before writing ``/XYZ``. This inverts those two steps for the PDF point of ``p``.
     """
     q = p * visible_to_pdf(fz) * fz.derotation_matrix
-    return pymupdf.Point(q.x, fz.cropbox.height - q.y)
+    flip = fz.cropbox.y1 if _SET_TOC_FLIPS_AT_TOP_EDGE else fz.cropbox.height
+    return pymupdf.Point(q.x, flip - q.y)
