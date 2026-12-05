@@ -90,6 +90,8 @@ def _read_schema(*, pages: bool = False, cursor_only: bool = False) -> dict[str,
 
 # The most OCR languages one call may name. The schema and the handler both use it.
 MAX_OCR_LANGUAGES = 4
+# The most sources one merge_files call takes (design 2.13, D26).
+MAX_MERGE_SOURCES = 100
 
 # Fields that hold text from the document, not from the server (design 2.9). A result puts them
 # only here, and its text block starts with ``read_tools.UNTRUSTED``. A dotted name covers the
@@ -387,6 +389,96 @@ TOOLS: tuple[ToolDef, ...] = (
                 "out_path": _PATH,
             },
             "required": ["doc", "preset", "out_path"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="extract_pages",
+        title="Extract pages",
+        description="Write the chosen pages, in the order given, to a new PDF file. The open "
+        "document is not changed. Replacing an existing file asks the user first.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:extract_pages",
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "pages": {**_PAGES, "minItems": 1},
+                "out_path": _PATH,
+            },
+            "required": ["doc", "pages", "out_path"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="split_document",
+        title="Split document",
+        description="Write the open document as several PDF files in an existing folder, one per "
+        "part. Existing file names are refused; nothing is replaced. The open document is not "
+        "changed.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:split_document",
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "mode": {
+                    "type": "string",
+                    "enum": ["pages", "ranges", "bookmarks", "size"],
+                    "description": "pages: every pages_per_file pages; ranges: the parts given; "
+                    "bookmarks: one part per top-level bookmark; size: parts under max_bytes.",
+                },
+                "out_dir": {**_PATH, "description": "An existing folder inside an allowed folder."},
+                "pages_per_file": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "description": "Pages in each part, for the pages mode.",
+                },
+                "ranges": {
+                    "type": "array",
+                    "items": {**_PAGES, "minItems": 1, "description": "0-based page indices."},
+                    "maxItems": 200,
+                    "description": "The page indices of each part, for the ranges mode.",
+                },
+                "max_bytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 536870912,
+                    "description": "The largest size of a part, in bytes, for the size mode.",
+                },
+            },
+            "required": ["doc", "mode", "out_dir"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="merge_files",
+        title="Merge files",
+        description="Combine PDF and image files, in the order given, into one new PDF file. "
+        "Encrypted sources are refused. Replacing an existing file asks the user first.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:merge_files",
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": _PATH,
+                    "minItems": 1,
+                    "maxItems": MAX_MERGE_SOURCES,
+                    "description": "The files to combine, in order, at most 100.",
+                },
+                "out_path": _PATH,
+                "bookmarks": {
+                    "type": "boolean",
+                    "description": "Add a top-level bookmark for each source. Defaults to true.",
+                },
+            },
+            "required": ["paths", "out_path"],
             "additionalProperties": False,
         },
     ),

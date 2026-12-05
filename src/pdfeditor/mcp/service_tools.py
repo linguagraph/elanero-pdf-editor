@@ -1,10 +1,10 @@
-"""The long service tools: OCR of an open document, and an optimized copy written to a file
-(design m1.md 2.13, M1.8a).
+"""The long service tools: OCR of an open document, an optimized copy, and the assembly tools
+(extract, split, merge) that write new files (design m1.md 2.13, M1.8a and M1.8b).
 
-Both run as a :class:`~pdfeditor.mcp.jobs.JobRun`: progress is forwarded to the client, and a
+Each runs as a :class:`~pdfeditor.mcp.jobs.JobRun`: progress is forwarded to the client, and a
 cancel stops the work at its next step. A cancelled OCR leaves the document as it was (its result
-is applied only at the end), and a cancelled optimize never reaches the write, so no temp file is
-left behind.
+is applied only at the end), and a cancelled optimize or assembly tool never reaches the write, so
+no temp file is left behind and no output file is created.
 """
 
 from __future__ import annotations
@@ -17,11 +17,14 @@ from pdfeditor.core.safe_output import replaced_atomically
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp.core import CallContext, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
+from pdfeditor.mcp.handles import MAX_FILE_BYTES
 from pdfeditor.mcp.jobs import JobRun
 from pdfeditor.mcp.save import _guard_signed, _replace_gate
-from pdfeditor.services import ocr, optimize
+from pdfeditor.services import assembly, ocr, optimize
+from pdfeditor.services.assembly import SUPPORTED_SUFFIXES, MergeSource, SplitMode
 
 OCR_LABEL = "Recognize Text"  # the same undo label the desktop uses
+MAX_PARTS = 200  # split_document writes at most this many files in one call
 
 
 def ocr_document(ctx: CallContext) -> ToolOutcome:
@@ -110,6 +113,145 @@ def optimize_to_file(ctx: CallContext) -> ToolOutcome:
         "notes": result.notes,
     }
     return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
+
+
+def extract_pages(ctx: CallContext) -> ToolOutcome:
+    """Write the chosen pages, in the order given, to a new PDF (the open document is not changed).
+
+    The copy is written to a temp file next to the target, reopened and checked for its page count,
+    then swapped in. Replacing an existing file is asked of the user first (D1).
+    """
+    entry = ctx.core.handles.get(ctx.arguments["doc"])
+    session = entry.session
+    target = ctx.core.policy.resolve_write(ctx.arguments["out_path"], suffixes=(".pdf",))
+    if target.exists:
+        _replace_gate(ctx, entry, target.path)  # asks before any work (D1)
+    pages = list(ctx.arguments["pages"])
+    run = JobRun(ctx.token, ctx.sink, "Extract Pages")
+    job = run.job
+    with session.lock:
+        count = session.document.info().page_count
+        if any(index >= count for index in pages):
+            raise ToolError("INVALID_ARGS", "page_out_of_range")
+        job.token.check()
+        part = assembly.extract(session.engine, session.document, pages)
+        try:
+            data = part.to_bytes()
+        finally:
+            part.close()
+    job.token.check()  # nothing is written once a cancel has arrived
+    _write_verified(target.path, data, len(pages))
+    structured = {"file_name": target.path.name, "pages": len(pages)}
+    return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
+
+
+def split_document(ctx: CallContext) -> ToolOutcome:
+    """Write the document as several PDFs in an existing folder, one per part of the plan.
+
+    Every name is checked before anything is written, and a name that exists is refused: split
+    never replaces a file, even in an overwrite folder (D20). The parts are built first, so a
+    cancel stops before the first file is written; the writes themselves are not interrupted.
+    """
+    entry = ctx.core.handles.get(ctx.arguments["doc"])
+    session = entry.session
+    folder = ctx.core.policy.resolve_dir(ctx.arguments["out_dir"])
+    mode = SplitMode(ctx.arguments["mode"])
+    max_bytes = int(ctx.arguments.get("max_bytes") or 0)
+    ranges = [list(group) for group in ctx.arguments.get("ranges", [])]
+    if (mode is SplitMode.RANGES and not ranges) or (mode is SplitMode.MAX_SIZE and not max_bytes):
+        raise ToolError("INVALID_ARGS", "split_option")
+    run = JobRun(ctx.token, ctx.sink, "Split Document")
+    job = run.job
+    with session.lock:
+        count = session.document.info().page_count
+        if any(index >= count for group in ranges for index in group):
+            raise ToolError("INVALID_ARGS", "page_out_of_range")
+        plan = assembly.plan_split(
+            session.document,
+            mode,
+            pages_per_file=int(ctx.arguments.get("pages_per_file", 1)),
+            ranges=ranges,
+            max_bytes=max_bytes,
+            size_of=lambda pages: assembly.subset_size(session.engine, session.document, pages),
+        )
+        if not plan.groups or len(plan.groups) > MAX_PARTS:
+            raise ToolError("INVALID_ARGS", "part_count")
+        names = assembly.part_names(plan, assembly.safe_name(entry.source.stem))
+        targets: list[Path] = []
+        for name in names:
+            target = ctx.core.policy.resolve_write(str(folder / name), suffixes=(".pdf",))
+            if target.exists:  # split never replaces a file (D20)
+                raise ToolError("TARGET_EXISTS")
+            targets.append(target.path)
+        parts: list[bytes] = []
+        for n, group in enumerate(plan.groups):
+            job.token.check()
+            part = assembly.extract(session.engine, session.document, group)
+            try:
+                parts.append(part.to_bytes())
+            finally:
+                part.close()
+            job.progress(n + 1, len(plan.groups))
+    job.token.check()  # a cancel before the first write leaves the folder as it was
+    written: list[Path] = []
+    try:
+        for dest, group, data in zip(targets, plan.groups, parts, strict=True):
+            _write_verified(dest, data, len(group))
+            written.append(dest)
+    except BaseException:
+        for path in written:  # only files this call created; a failed split leaves none
+            path.unlink(missing_ok=True)
+        raise
+    structured = {"files": [path.name for path in written], "parts": len(written)}
+    return ToolOutcome(structured, text=f"Wrote {len(written)} file(s).")
+
+
+def merge_files(ctx: CallContext) -> ToolOutcome:
+    """Combine PDF and image files, in the order given, into one new PDF.
+
+    Every source goes through the file policy and must not be encrypted. The output is verified
+    and swapped in like extract_pages; replacing an existing file is asked of the user first (D1).
+    """
+    policy = ctx.core.policy
+    target = policy.resolve_write(ctx.arguments["out_path"], suffixes=(".pdf",))
+    sources: list[MergeSource] = []
+    for raw in ctx.arguments["paths"]:
+        path = policy.resolve_read(raw, suffixes=tuple(sorted(SUPPORTED_SUFFIXES)))
+        if path.stat().st_size > MAX_FILE_BYTES:
+            raise ToolError("FILE_TOO_LARGE")
+        sources.append(MergeSource(path))
+    if target.exists:
+        _replace_gate(ctx, None, target.path)  # no open document: the gate binds tool and target
+    run = JobRun(ctx.token, ctx.sink, "Merge Files")
+    job = run.job
+    with ENGINE_LOCK:
+        out = assembly.merge(
+            get_engine(DEFAULT_ENGINE),
+            sources,
+            bookmarks=bool(ctx.arguments.get("bookmarks", True)),
+            token=job.token,
+            progress=job.progress,
+        )
+        try:
+            count = out.page_count
+            data = out.to_bytes()
+        finally:
+            out.close()
+    job.token.check()  # nothing is written once a cancel has arrived
+    _write_verified(target.path, data, count)
+    structured = {"file_name": target.path.name, "pages": count, "sources": len(sources)}
+    return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
+
+
+def _write_verified(path: Path, data: bytes, pages: int) -> None:
+    """Write ``data`` next to ``path``, reopen the temp file for its page count, then swap it in.
+    A write that fails leaves ``path`` as it was (design 2.8, safe output)."""
+    try:
+        with replaced_atomically(path) as temp:
+            temp.write_bytes(data)
+            _verify_pages(temp, pages)
+    except OSError as exc:
+        raise ToolError("SAVE_FAILED") from exc
 
 
 def _verify_pages(path: Path, pages: int) -> None:
