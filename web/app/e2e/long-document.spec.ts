@@ -8,7 +8,8 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
-import { computeColumn } from '../src/view/layout';
+import { computeColumn, PAGE_GAP_PT } from '../src/view/layout';
+import { CSS_PX_PER_POINT } from '../src/view/zoom';
 import { buildPdf, pageSpecs, visibleSize } from './long-document-pdf';
 
 test.use({ baseURL: process.env.E2E_APP_URL ?? 'http://localhost:4174' });
@@ -33,12 +34,38 @@ async function setZoom(page: Page, percent: number): Promise<void> {
   await expect(input).toHaveValue(`${percent}%`);
 }
 
-// Scrolls the pages to a fraction of their extent (1 is the last page).
+// Scrolls the pages to a fraction of their extent (1 is the last page). Resolves once the view has
+// caught up: the scroll event (when scrollTop moved) and two frames, so React's re-render from the
+// scroll measure is in the DOM before the caller asserts. Without the wait the assertion races the
+// render (#910).
 async function scrollTo(page: Page, fraction: number): Promise<void> {
-  await page.locator('.doc-view-scroll').evaluate((el, f) => {
+  await page.locator('.doc-view-scroll').evaluate(async (el, f) => {
     const scroller = el as HTMLElement;
+    const before = scroller.scrollTop;
     scroller.scrollTop = f >= 1 ? scroller.scrollHeight : scroller.scrollHeight * f;
+    if (scroller.scrollTop !== before) {
+      // A scroll event is dispatched at the next frame, so the listener added here catches it.
+      await new Promise<void>((resolve) => {
+        scroller.addEventListener('scroll', () => resolve(), { once: true });
+      });
+    }
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
   }, fraction);
+}
+
+// The bottom gap below the last page, in CSS px: the visible bottom of the scroller minus the
+// page's bottom edge. The scroller's clientHeight excludes a horizontal scrollbar at high zoom.
+function gapBelow(page: Page, label: string): Promise<number> {
+  return page.evaluate((text) => {
+    const scroller = document.querySelector('.doc-view-scroll') as HTMLElement;
+    const box = document.querySelector(`.doc-page[aria-label="${text}"]`);
+    if (box === null) return Number.NaN;
+    const view = scroller.getBoundingClientRect();
+    const visibleBottom = view.top + scroller.clientTop + scroller.clientHeight;
+    return visibleBottom - box.getBoundingClientRect().bottom;
+  }, label);
 }
 
 // True when the page has a canvas with a pixel that is not white.
@@ -139,9 +166,16 @@ test.describe('engine staged', () => {
 
     // The check ends at 6400 % on the last page: the scaled space keeps it mounted and in view.
     await setZoom(page, 6400);
-    await scrollTo(page, 1);
     await expect.poll(() => isInView(page, LAST)).toBe(true);
     expect(await page.locator('.doc-page').count()).toBeLessThanOrEqual(MOUNT_MAX);
+
+    // At the end of the scaled space the last page is still mounted, and exactly one zoomed page
+    // gap shows below it: the layout keeps its bottom gap at every zoom, as the desktop does.
+    await scrollTo(page, 1);
+    await expect(page.locator(`.doc-page[aria-label="${LAST}"]`)).toBeAttached();
+    expect(await page.locator('.doc-page').count()).toBeLessThanOrEqual(MOUNT_MAX);
+    const zoomedGap = PAGE_GAP_PT * (6400 / 100) * CSS_PX_PER_POINT;
+    expect(Math.abs((await gapBelow(page, LAST)) - zoomedGap)).toBeLessThanOrEqual(2);
 
     const longTasks = await page.evaluate(
       () => (window as unknown as { __longTasks: number[] }).__longTasks,
