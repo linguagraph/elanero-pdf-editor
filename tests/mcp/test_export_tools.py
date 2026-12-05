@@ -8,6 +8,7 @@ real one, so the client's cancel arrives while the work is still running.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import shutil
 import time
@@ -487,3 +488,39 @@ def test_export_document_without_elicitation_refuses_an_existing_target(
     assert _temp_files(folder) == []
     assert not fresh.is_error, fresh.content
     assert (folder / "new.txt").exists()
+
+
+def test_page_images_export_without_hard_links_writes_files_and_refuses_a_taken_name(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a filesystem without hard links (FAT, exFAT, many shares) export still writes every page,
+    and a name that exists is still TARGET_EXISTS and never replaced (#932)."""
+
+    def refuse_links(src: str, dst: str) -> None:
+        raise OSError(errno.EPERM, "hard links are not supported here", dst)
+
+    monkeypatch.setattr("pdfeditor.core.safe_output.os.link", refuse_links)
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage")
+    source = folder / "text_multipage.pdf"
+    out_dir = folder / "pictures"
+    out_dir.mkdir()
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder, out_dir))
+
+    async def export(client: Any) -> Any:
+        doc = await _open(client, source)
+        return await client.call_tool(
+            "export_page_images",
+            {"doc": doc, "pages": [0, 1], "format": "png", "dpi": 36, "out_dir": str(out_dir)},
+        )
+
+    result = _run(config, export)
+    assert not result.is_error, result.content
+    names = ["text_multipage-1.png", "text_multipage-2.png"]
+    assert sorted(path.name for path in out_dir.iterdir()) == names
+    assert _temp_files(out_dir) == []
+    digests = {name: _digest(out_dir / name) for name in names}
+
+    again = _run(config, export)
+    assert again.is_error and again.structured_content["code"] == "TARGET_EXISTS"
+    assert {name: _digest(out_dir / name) for name in names} == digests
+    assert _temp_files(out_dir) == []
