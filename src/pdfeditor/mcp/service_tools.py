@@ -288,11 +288,7 @@ def export_page_images(ctx: CallContext) -> ToolOutcome:
     fmt = PAGE_IMAGE_FORMATS[ctx.arguments["format"]]
     dpi = int(ctx.arguments.get("dpi", 150))
     with session.lock:
-        _refuse_encrypted_document(session)
-        count = session.document.info().page_count
-        pages = list(range(count)) if ctx.arguments.get("pages") is None else ctx.arguments["pages"]
-        if any(index >= count for index in pages) or len(set(pages)) != len(pages):
-            raise ToolError("INVALID_ARGS", "page_list")
+        pages = _export_pages(session, ctx.arguments.get("pages"))
         scale = dpi / 72
         for index in pages:
             size = session.document.page(index).rect
@@ -315,6 +311,10 @@ def export_page_images(ctx: CallContext) -> ToolOutcome:
                 picture = page_images.render_page(
                     session.document, index, page_images.PageImageOptions(format=fmt, dpi=dpi)
                 )
+                # A name taken since the check above (while the earlier pages were written) is
+                # refused here too, and _write_image never replaces it (exclusive swap).
+                if path.exists():
+                    raise ToolError("TARGET_EXISTS")
                 _write_image(path, picture, fmt, dpi)
             written.append(path)
             job.progress(n + 1, len(targets))
@@ -337,17 +337,15 @@ def export_document(ctx: CallContext) -> ToolOutcome:
     session = entry.session
     fmt = DOCUMENT_FORMATS[ctx.arguments["format"]]
     target = ctx.core.policy.resolve_write(ctx.arguments["out_path"], suffixes=(f".{fmt.value}",))
+    pages = _export_pages(session, ctx.arguments.get("pages"))  # refused before any question
     if target.exists:
-        _replace_gate(ctx, entry, target.path)  # asks before any work (D1)
-    with session.lock:
-        _refuse_encrypted_document(session)
-        count = session.document.info().page_count
-    pages = list(range(count)) if ctx.arguments.get("pages") is None else ctx.arguments["pages"]
-    if any(index >= count for index in pages) or len(set(pages)) != len(pages):
-        raise ToolError("INVALID_ARGS", "page_list")
+        # Asks before any work (D1). An export writes no edited document, so the question says so.
+        question = f'Replace "{target.path.name}" with the exported file?'
+        _replace_gate(ctx, entry, target.path, question)
     run = JobRun(ctx.token, ctx.sink, "Export Document")
     job = run.job
     with session.lock, tempfile.TemporaryDirectory() as folder:
+        pages = _export_pages(session, pages)  # the page list is checked again under the lock
         written = exporting.export_document(
             session.document,
             pages,
@@ -369,6 +367,19 @@ def export_document(ctx: CallContext) -> ToolOutcome:
     return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
 
 
+def _export_pages(session: DocumentSession, requested: Sequence[int] | None) -> list[int]:
+    """The pages to export: every page when none are asked for. An encrypted document, or a page
+    list with an out-of-range or repeated page, is refused with no side effect. The engine lock is
+    re-entrant, so a caller that holds it may call this again."""
+    with session.lock:
+        _refuse_encrypted_document(session)
+        count = session.document.info().page_count
+        pages = list(range(count)) if requested is None else list(requested)
+        if any(index >= count for index in pages) or len(set(pages)) != len(pages):
+            raise ToolError("INVALID_ARGS", "page_list")
+        return pages
+
+
 def _page_names(stem: str, pages: Sequence[int], suffix: str) -> list[str]:
     """One name per page, "<stem>-<page number><suffix>", padded to the widest page number."""
     width = len(str(max(pages) + 1))
@@ -382,12 +393,14 @@ def _write_image(path: Path, picture: Image.Image, fmt: page_images.ImageFormat,
     if fmt is page_images.ImageFormat.JPEG:
         kwargs.update(quality=_JPEG_QUALITY, optimize=True)
     try:
-        with replaced_atomically(path) as temp:
+        with replaced_atomically(path, exclusive=True) as temp:
             picture.save(temp, format=fmt.value.upper(), **kwargs)
             with Image.open(temp) as reopened:
                 reopened.load()
                 if reopened.size != picture.size:
                     raise ToolError("SAVE_FAILED")
+    except FileExistsError as exc:  # the name appeared after the check: nothing is replaced
+        raise ToolError("TARGET_EXISTS") from exc
     except OSError as exc:
         raise ToolError("SAVE_FAILED") from exc
 

@@ -18,9 +18,10 @@ from typing import Any
 
 import pypdfium2 as pdfium
 import pytest
+from mcp.shared.exceptions import MCPError
 from PIL import Image
 
-from pdfeditor.mcp import ServerConfig
+from pdfeditor.mcp import ServerConfig, service_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.services import export as exporting
 from pdfeditor.services.export import images as page_images
@@ -357,3 +358,132 @@ def test_an_encrypted_source_cannot_be_opened_for_export(
     locked, owner = _run(config, scenario)
     assert locked.is_error and locked.structured_content["code"] == "ENCRYPTED_NOT_SUPPORTED"
     assert owner.is_error and owner.structured_content["code"] == "ENCRYPTED_NOT_SUPPORTED"
+
+
+def test_page_images_over_the_pixel_cap_are_refused_before_any_write(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cap is checked for every page before the first render, so no picture is written."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage")
+    out_dir = folder / "pictures"
+    out_dir.mkdir()
+    monkeypatch.setattr(service_tools, "MAX_EXPORT_PIXELS", 1000)
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+
+    async def scenario(client: Any) -> Any:
+        doc = await _open(client, folder / "text_multipage.pdf")
+        return await client.call_tool(
+            "export_page_images",
+            {"doc": doc, "pages": [0, 1], "format": "png", "dpi": 72, "out_dir": str(out_dir)},
+        )
+
+    result = _run(config, scenario)
+    assert result.is_error and result.structured_content["code"] == "RENDER_TOO_LARGE"
+    assert list(out_dir.iterdir()) == []
+
+
+def test_bad_page_lists_are_invalid_args_for_both_export_tools(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """An out-of-range or repeated page is INVALID_ARGS. For export_document the request is also
+    made over an existing target, and the answer is INVALID_ARGS, not a question: the client
+    would decline, so a question would show as DECLINED."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage")
+    out_dir = folder / "pictures"
+    out_dir.mkdir()
+    existing = folder / "out.txt"
+    existing.write_bytes(b"keep me")
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    bad_lists = ([99], [0, 0])
+
+    async def scenario(client: Any) -> list[Any]:
+        doc = await _open(client, folder / "text_multipage.pdf")
+        results = []
+        for pages in bad_lists:
+            results.append(
+                await client.call_tool(
+                    "export_page_images",
+                    {"doc": doc, "pages": pages, "format": "png", "out_dir": str(out_dir)},
+                )
+            )
+            results.append(
+                await client.call_tool(
+                    "export_document",
+                    {"doc": doc, "pages": pages, "format": "txt", "out_path": str(existing)},
+                )
+            )
+        return results
+
+    results = _run(config, scenario, answer="decline")
+    for result in results:
+        assert result.is_error and result.structured_content["code"] == "INVALID_ARGS"
+        assert result.structured_content["reason"] == "page_list"
+    assert list(out_dir.iterdir()) == []
+    assert existing.read_bytes() == b"keep me"
+
+
+def test_export_page_images_name_that_appears_mid_export_is_refused_and_removed(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another writer takes the name of page 2 while page 1 is being written. Page 2 is refused
+    with TARGET_EXISTS, the other writer's file is kept as it is, and page 1 is removed."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage")
+    out_dir = folder / "pictures"
+    out_dir.mkdir()
+    taken = out_dir / "text_multipage-2.png"
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    real = page_images.render_page
+    renders: list[int] = []
+
+    def racing_render(doc: Any, index: int, options: Any) -> Any:
+        renders.append(index)
+        if len(renders) == 2:  # the second page is about to be written
+            taken.write_bytes(b"someone else")
+        return real(doc, index, options)
+
+    monkeypatch.setattr(page_images, "render_page", racing_render)
+
+    async def scenario(client: Any) -> Any:
+        doc = await _open(client, folder / "text_multipage.pdf")
+        return await client.call_tool(
+            "export_page_images",
+            {"doc": doc, "pages": [0, 1], "format": "png", "dpi": 36, "out_dir": str(out_dir)},
+        )
+
+    result = _run(config, scenario)
+    assert result.is_error and result.structured_content["code"] == "TARGET_EXISTS"
+    assert [path.name for path in out_dir.iterdir()] == ["text_multipage-2.png"]
+    assert taken.read_bytes() == b"someone else"
+
+
+def test_export_document_without_elicitation_refuses_an_existing_target(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """A client that did not declare form elicitation gets -32021 for an existing target, and the
+    file is kept. The same request for a new name is written (no question is needed)."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage")
+    source = folder / "text_multipage.pdf"
+    out = folder / "out.txt"
+    out.write_bytes(b"keep me")
+    before = _digest(out)
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+
+    async def main() -> tuple[MCPError, Any]:
+        async with mcp_client(TOOLS, mode="2026-07-28", config=config) as client:
+            doc = await _open(client, source)
+            with pytest.raises(MCPError) as caught:
+                await client.call_tool(
+                    "export_document", {"doc": doc, "format": "txt", "out_path": str(out)}
+                )
+            fresh = await client.call_tool(
+                "export_document",
+                {"doc": doc, "format": "txt", "out_path": str(folder / "new.txt")},
+            )
+            return caught.value, fresh
+
+    error, fresh = asyncio.run(main())
+    assert error.code == -32021
+    assert _digest(out) == before
+    assert _temp_files(folder) == []
+    assert not fresh.is_error, fresh.content
+    assert (folder / "new.txt").exists()
