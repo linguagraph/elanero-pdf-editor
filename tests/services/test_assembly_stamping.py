@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -41,6 +42,69 @@ def png(tmp_path: Path) -> Path:
     path = tmp_path / "pic.png"
     Image.new("RGB", (96, 96), (0, 128, 255)).save(path)
     return path
+
+
+class _Closing:
+    """Records close, and delegates everything else to the engine object it wraps."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+        self._inner.close()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class _SpyEngine:
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.opened: list[_Closing] = []
+        self.created: list[_Closing] = []
+
+    def open(self, path: Path, password: object) -> _Closing:
+        doc = _Closing(self._inner.open(path, password))
+        self.opened.append(doc)
+        return doc
+
+    def new_document(self) -> _Closing:
+        out = _Closing(self._inner.new_document())
+        self.created.append(out)
+        return out
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def test_merge_check_hook_runs_once_per_source_in_order_and_failure_closes_everything(
+    fixture_pdf, png: Path
+) -> None:
+    """The hook gets each source's document (a PDF) or None (an image), in order, before merge
+    copies its pages. When it raises, merge propagates the error and closes the source document
+    and the output, so nothing is left open or returned."""
+    sources = [MergeSource(fixture_pdf("outline")), MergeSource(png)]
+    seen: list[tuple[str, bool]] = []
+
+    def record(source: MergeSource, document: object) -> None:
+        seen.append((source.path.name, document is None))
+
+    doc = merge(ENGINE, sources, check=record)
+    assert seen == [("outline.pdf", False), ("pic.png", True)]
+    assert doc.page_count > 1  # the outline PDF has several pages, then the picture
+    doc.close()
+
+    spy = _SpyEngine(ENGINE)
+
+    def refuse(source: MergeSource, document: object) -> None:
+        raise RuntimeError("refused by the hook")
+
+    with pytest.raises(RuntimeError, match="refused by the hook"):
+        merge(spy, sources, check=refuse)
+    assert len(spy.opened) == 1 and spy.opened[0].closed
+    assert len(spy.created) == 1 and spy.created[0].closed
 
 
 def test_merge_pdfs_images_and_bookmarks(fixture_pdf, png: Path) -> None:

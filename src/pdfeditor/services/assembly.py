@@ -36,6 +36,9 @@ class MergeSource:
     password: str | PasswordCallback | None = None
 
 
+SourceCheck = Callable[[MergeSource, Document | None], None]
+
+
 class SourceLockedError(PasswordRequired):
     """A merge source is encrypted and no password was given. ``index`` is its place in the merge.
     It is a PasswordRequired, so callers that catch that still catch this."""
@@ -136,11 +139,17 @@ def merge(
     bookmarks: bool = True,
     token: CancelToken | None = None,
     progress: ProgressFn = no_progress,
+    *,
+    check: SourceCheck | None = None,
 ) -> Document:
     """A new document with the chosen pages of every source, in order.
 
     PDFs keep their annotations, links and (remapped) bookmarks; images become one page each.
     With ``bookmarks``, each source gets a top-level bookmark holding its own outline.
+
+    ``check`` runs once per source before any of its pages are copied: with the source's document
+    for a PDF, with ``None`` for an image. A caller with a file policy checks that document, not an
+    earlier open of the same path. The document is valid only during the call; merge closes it.
     """
     out = engine.new_document()
     outline: list[OutlineItem] = []
@@ -150,7 +159,10 @@ def merge(
                 token.check()
             start = out.page_count
             if is_image(source.path):
-                out.insert_image_page(start, source.path.read_bytes())
+                picture = source.path.read_bytes()
+                if check is not None:
+                    check(source, None)
+                out.insert_image_page(start, picture)
                 if bookmarks:
                     outline.append(OutlineItem(source.path.stem, dest=Destination(start)))
             else:
@@ -159,6 +171,8 @@ def merge(
                 except PasswordRequired as exc:
                     raise SourceLockedError(n) from exc
                 try:
+                    if check is not None:
+                        check(source, doc)
                     pages = (
                         list(range(doc.page_count)) if source.pages is None else list(source.pages)
                     )
