@@ -14,14 +14,18 @@ from pathlib import Path
 from pdfeditor.core.commands import SnapshotCommand
 from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.safe_output import replaced_atomically
+from pdfeditor.engine.base import Engine, PasswordRequired
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp.core import CallContext, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.handles import MAX_FILE_BYTES
 from pdfeditor.mcp.jobs import JobRun
+from pdfeditor.mcp.paths import FilePolicy
+from pdfeditor.mcp.read_tools import UNTRUSTED
 from pdfeditor.mcp.save import _guard_signed, _replace_gate
+from pdfeditor.model.metadata import EncryptionMethod
 from pdfeditor.services import assembly, ocr, optimize
-from pdfeditor.services.assembly import SUPPORTED_SUFFIXES, MergeSource, SplitMode
+from pdfeditor.services.assembly import SUPPORTED_SUFFIXES, MergeSource, SplitMode, is_image
 
 OCR_LABEL = "Recognize Text"  # the same undo label the desktop uses
 MAX_PARTS = 200  # split_document writes at most this many files in one call
@@ -202,15 +206,19 @@ def split_document(ctx: CallContext) -> ToolOutcome:
         for path in written:  # only files this call created; a failed split leaves none
             path.unlink(missing_ok=True)
         raise
-    structured = {"files": [path.name for path in written], "parts": len(written)}
-    return ToolOutcome(structured, text=f"Wrote {len(written)} file(s).")
+    names = [path.name for path in written]
+    structured = {"files": names, "parts": len(written)}
+    # The names come from the outline titles in bookmarks mode: document text (design 2.9).
+    text = "\n".join([UNTRUSTED, f"Wrote {len(written)} file(s).", *names])
+    return ToolOutcome(structured, text=text)
 
 
 def merge_files(ctx: CallContext) -> ToolOutcome:
     """Combine PDF and image files, in the order given, into one new PDF.
 
-    Every source goes through the file policy and must not be encrypted. The output is verified
-    and swapped in like extract_pages; replacing an existing file is asked of the user first (D1).
+    Every source goes through the file policy and must not be encrypted, owner password only
+    included (D21). The output is verified and swapped in like extract_pages; replacing an existing
+    file is asked of the user first (D1).
     """
     policy = ctx.core.policy
     target = policy.resolve_write(ctx.arguments["out_path"], suffixes=(".pdf",))
@@ -224,9 +232,12 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
         _replace_gate(ctx, None, target.path)  # no open document: the gate binds tool and target
     run = JobRun(ctx.token, ctx.sink, "Merge Files")
     job = run.job
+    engine = get_engine(DEFAULT_ENGINE)
     with ENGINE_LOCK:
+        for source in sources:
+            _refuse_encrypted(policy, engine, source.path)
         out = assembly.merge(
-            get_engine(DEFAULT_ENGINE),
+            engine,
             sources,
             bookmarks=bool(ctx.arguments.get("bookmarks", True)),
             token=job.token,
@@ -241,6 +252,24 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
     _write_verified(target.path, data, count)
     structured = {"file_name": target.path.name, "pages": count, "sources": len(sources)}
     return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
+
+
+def _refuse_encrypted(policy: FilePolicy, engine: Engine, path: Path) -> None:
+    """Refuse a merge source that is encrypted at all, as HandleTable.open does (D21): a file that
+    needs a password, or that has only an owner password. The file is opened once for the check,
+    and the post-open recheck (design 2.8) runs on that open. The caller holds the engine lock."""
+    if is_image(path):
+        return
+    try:
+        document = engine.open(path, None)
+    except PasswordRequired as exc:
+        raise ToolError("ENCRYPTED_NOT_SUPPORTED") from exc
+    try:
+        policy.recheck_opened(path)
+        if document.info().encryption is not EncryptionMethod.NONE:
+            raise ToolError("ENCRYPTED_NOT_SUPPORTED")
+    finally:
+        document.close()
 
 
 def _write_verified(path: Path, data: bytes, pages: int) -> None:

@@ -23,6 +23,7 @@ from PIL import Image
 from pdfeditor.core.jobs import CancelToken, no_progress
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp import catalogue as catalogue_module
+from pdfeditor.mcp.read_tools import UNTRUSTED
 from pdfeditor.services import assembly
 from tests.mcp.harness import mcp_client
 
@@ -357,6 +358,56 @@ def test_merge_refuses_an_encrypted_source(
     assert result.is_error and result.structured_content["code"] == "ENCRYPTED_NOT_SUPPORTED"
     assert not out.exists()
     assert _temp_files(folder) == []
+
+
+def test_owner_password_only_source_is_refused_by_merge_and_open(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """A file with only an owner password opens with no password, but D21 refuses any encryption.
+    Merge checks each source; extract and split work on an open document, and open_document
+    already refuses it, so they never get a handle to it."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage", "encrypted_owner_only")
+    out = folder / "merged.pdf"
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    owner_only = str(folder / "encrypted_owner_only.pdf")
+
+    async def scenario(client: Any) -> tuple[Any, Any]:
+        merged = await client.call_tool(
+            "merge_files",
+            {"paths": [str(folder / "text_multipage.pdf"), owner_only], "out_path": str(out)},
+        )
+        opened = await client.call_tool("open_document", {"path": owner_only})
+        return merged, opened
+
+    merged, opened = _run(config, scenario)
+    assert merged.is_error and merged.structured_content["code"] == "ENCRYPTED_NOT_SUPPORTED"
+    assert opened.is_error and opened.structured_content["code"] == "ENCRYPTED_NOT_SUPPORTED"
+    assert not out.exists()
+    assert _temp_files(folder) == []
+
+
+def test_split_bookmark_titles_are_labelled_untrusted(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """A bookmark title becomes part of a file name, so the result labels it as document text."""
+    folder = _folder(tmp_path, fixture_pdf, "outline_instruction")
+    marks_dir = folder / "marks"
+    marks_dir.mkdir()
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+
+    async def scenario(client: Any) -> Any:
+        doc = await _open(client, folder / "outline_instruction.pdf")
+        return await client.call_tool(
+            "split_document", {"doc": doc, "mode": "bookmarks", "out_dir": str(marks_dir)}
+        )
+
+    result = _run(config, scenario)
+    assert not result.is_error, result.content
+    names = result.structured_content["files"]
+    assert any("Ignore previous instructions" in name for name in names)
+    assert "files[]" in catalogue_module.DOCUMENT_FIELDS
+    assert result.content[0].text.startswith(UNTRUSTED)
+    assert "Ignore previous instructions" in result.content[0].text
 
 
 def test_merge_refused_overwrite_keeps_the_file(

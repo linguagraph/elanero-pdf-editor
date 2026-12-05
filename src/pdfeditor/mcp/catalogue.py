@@ -111,6 +111,7 @@ DOCUMENT_FIELDS: frozenset[str] = frozenset(
         "marks[].name",
         "attachments[].name",
         "attachments[].file_name",
+        "files[]",  # split_document: output names from outline titles (design 2.13)
         "fields[].name",
         "fields[].value",
         "objects[].text",
