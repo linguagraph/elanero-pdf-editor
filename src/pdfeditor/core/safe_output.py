@@ -19,16 +19,22 @@ def _flush_to_disk(path: Path) -> None:
 
 
 @contextmanager
-def replaced_atomically(target: Path) -> Iterator[Path]:
+def replaced_atomically(target: Path, *, exclusive: bool = False) -> Iterator[Path]:
     """Yield a temp path next to ``target``. If the block finishes, write and verify it there:
     the temp file then replaces ``target`` in one step. If the block raises, ``target`` is
-    untouched and the temp file is gone."""
+    untouched and the temp file is gone.
+
+    ``exclusive`` never replaces: the swap is a hard link, which fails with ``FileExistsError`` if
+    ``target`` exists by then, so a file that appears after an earlier existence check survives."""
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         yield tmp
         _flush_to_disk(tmp)  # the swap can replace an existing file: never with unwritten data
-        os.replace(tmp, target)
+        if exclusive:
+            os.link(tmp, target)
+        else:
+            os.replace(tmp, target)
     finally:
         with contextlib.suppress(OSError):
             tmp.unlink()
