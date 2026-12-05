@@ -176,6 +176,7 @@ def split_document(ctx: CallContext) -> ToolOutcome:
     Every name is checked before anything is written, and a name that exists is refused: split
     never replaces a file, even in an overwrite folder (D20). The parts are built first, so a
     cancel stops before the first file is written; the writes themselves are not interrupted.
+    A size split also checks for a cancel before each measurement, so the plan stops early too.
     """
     entry = ctx.core.handles.get(ctx.arguments["doc"])
     session = entry.session
@@ -191,13 +192,18 @@ def split_document(ctx: CallContext) -> ToolOutcome:
         count = session.document.info().page_count
         if any(index >= count for group in ranges for index in group):
             raise ToolError("INVALID_ARGS", "page_out_of_range")
+
+        def measured(pages: list[int]) -> int:
+            job.token.check()  # a cancel stops the size plan at its next measurement (#931)
+            return assembly.subset_size(session.engine, session.document, pages)
+
         plan = assembly.plan_split(
             session.document,
             mode,
             pages_per_file=int(ctx.arguments.get("pages_per_file", 1)),
             ranges=ranges,
             max_bytes=max_bytes,
-            size_of=lambda pages: assembly.subset_size(session.engine, session.document, pages),
+            size_of=measured,
         )
         if not plan.groups or len(plan.groups) > MAX_PARTS:
             raise ToolError("INVALID_ARGS", "part_count")
