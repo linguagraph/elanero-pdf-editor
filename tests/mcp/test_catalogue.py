@@ -68,7 +68,8 @@ def test_tool_names_are_unique_and_the_order_is_deterministic() -> None:
 
 def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
     # M1.2 (#903) fills TOOLS with the lifecycle tools; M1.5 adds undo, redo and saving; M1.8a adds
-    # the long service tools and M1.8b the assembly tools. The action tools live in ALLOWED.
+    # the long service tools, M1.8b the assembly tools and M1.8c the export tools. The action tools
+    # live in ALLOWED.
     assert [tool.name for tool in TOOLS] == [
         "open_document",
         "close_document",
@@ -94,6 +95,8 @@ def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
         "extract_pages",
         "split_document",
         "merge_files",
+        "export_page_images",
+        "export_document",
     ]
 
 

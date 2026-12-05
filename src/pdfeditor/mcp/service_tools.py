@@ -1,5 +1,6 @@
-"""The long service tools: OCR of an open document, an optimized copy, and the assembly tools
-(extract, split, merge) that write new files (design m1.md 2.13, M1.8a and M1.8b).
+"""The long service tools: OCR of an open document, an optimized copy, the assembly tools
+(extract, split, merge) and the export tools (page images, text, HTML, Word) that write new files
+(design m1.md 2.13, M1.8a to M1.8c).
 
 Each runs as a :class:`~pdfeditor.mcp.jobs.JobRun`: progress is forwarded to the client, and a
 cancel stops the work at its next step. A cancelled OCR leaves the document as it was (its result
@@ -9,11 +10,18 @@ no temp file is left behind and no output file is created.
 
 from __future__ import annotations
 
+import shutil
+import tempfile
+import zipfile
+from collections.abc import Sequence
 from pathlib import Path
+
+from PIL import Image
 
 from pdfeditor.core.commands import SnapshotCommand
 from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.safe_output import replaced_atomically
+from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.base import Engine, PasswordRequired
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp.core import CallContext, ToolOutcome
@@ -25,10 +33,23 @@ from pdfeditor.mcp.read_tools import UNTRUSTED
 from pdfeditor.mcp.save import _guard_signed, _replace_gate
 from pdfeditor.model.metadata import EncryptionMethod
 from pdfeditor.services import assembly, ocr, optimize
+from pdfeditor.services import export as exporting
 from pdfeditor.services.assembly import SUPPORTED_SUFFIXES, MergeSource, SplitMode, is_image
+from pdfeditor.services.export import images as page_images
 
 OCR_LABEL = "Recognize Text"  # the same undo label the desktop uses
 MAX_PARTS = 200  # split_document writes at most this many files in one call
+# export_page_images refuses a page with more pixels before it renders (about 6300 x 6300 px). The
+# read tools' render cap is lower and would refuse a letter page at 300 dpi.
+MAX_EXPORT_PIXELS = 40_000_000
+_JPEG_QUALITY = 90  # the desktop's page image export uses the same quality
+PAGE_IMAGE_FORMATS = {"png": page_images.ImageFormat.PNG, "jpeg": page_images.ImageFormat.JPEG}
+# Markdown is left out: its side folder of images would need its own file policy (design D19).
+DOCUMENT_FORMATS = {
+    "txt": exporting.TextFormat.TEXT,
+    "html": exporting.TextFormat.HTML,
+    "docx": exporting.TextFormat.WORD,
+}
 
 
 def ocr_document(ctx: CallContext) -> ToolOutcome:
@@ -252,6 +273,143 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
     _write_verified(target.path, data, count)
     structured = {"file_name": target.path.name, "pages": count, "sources": len(sources)}
     return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
+
+
+def export_page_images(ctx: CallContext) -> ToolOutcome:
+    """Write the chosen pages as PNG or JPEG files, one per page, into an existing folder.
+
+    Every name is checked, and every page size is checked, before anything is rendered. A name that
+    exists is refused and nothing is replaced (as split, D20). Each page is rendered, encoded,
+    reopened and swapped in on its own, so a cancel or a failure removes the files this call wrote.
+    """
+    entry = ctx.core.handles.get(ctx.arguments["doc"])
+    session = entry.session
+    folder = ctx.core.policy.resolve_dir(ctx.arguments["out_dir"])
+    fmt = PAGE_IMAGE_FORMATS[ctx.arguments["format"]]
+    dpi = int(ctx.arguments.get("dpi", 150))
+    with session.lock:
+        _refuse_encrypted_document(session)
+        count = session.document.info().page_count
+        pages = list(range(count)) if ctx.arguments.get("pages") is None else ctx.arguments["pages"]
+        if any(index >= count for index in pages) or len(set(pages)) != len(pages):
+            raise ToolError("INVALID_ARGS", "page_list")
+        scale = dpi / 72
+        for index in pages:
+            size = session.document.page(index).rect
+            if round(size.width * scale) * round(size.height * scale) > MAX_EXPORT_PIXELS:
+                raise ToolError("RENDER_TOO_LARGE")
+    stem = assembly.safe_name(entry.source.stem)
+    targets: list[tuple[int, Path]] = []
+    for index, name in zip(pages, _page_names(stem, pages, fmt.suffix), strict=True):
+        target = ctx.core.policy.resolve_write(str(folder / name), suffixes=(fmt.suffix,))
+        if target.exists:  # nothing is replaced (D20)
+            raise ToolError("TARGET_EXISTS")
+        targets.append((index, target.path))
+    run = JobRun(ctx.token, ctx.sink, "Export Page Images")
+    job = run.job
+    written: list[Path] = []
+    try:
+        for n, (index, path) in enumerate(targets):
+            with session.lock:
+                job.token.check()
+                picture = page_images.render_page(
+                    session.document, index, page_images.PageImageOptions(format=fmt, dpi=dpi)
+                )
+                _write_image(path, picture, fmt, dpi)
+            written.append(path)
+            job.progress(n + 1, len(targets))
+    except BaseException:
+        for path in written:  # a cancel or a failure leaves none of this call's files behind
+            path.unlink(missing_ok=True)
+        raise
+    names = [path.name for _, path in targets]
+    structured = {"files": names, "pages": len(names), "format": fmt.suffix.lstrip("."), "dpi": dpi}
+    return ToolOutcome(structured, text=f"Wrote {len(names)} image file(s).")
+
+
+def export_document(ctx: CallContext) -> ToolOutcome:
+    """Write pages as plain text, HTML or Word (the open document is not changed).
+
+    The file is written in a private temp folder by the export service, reopened to check it reads
+    back, then swapped in. Replacing an existing file is asked of the user first (D1).
+    """
+    entry = ctx.core.handles.get(ctx.arguments["doc"])
+    session = entry.session
+    fmt = DOCUMENT_FORMATS[ctx.arguments["format"]]
+    target = ctx.core.policy.resolve_write(ctx.arguments["out_path"], suffixes=(f".{fmt.value}",))
+    if target.exists:
+        _replace_gate(ctx, entry, target.path)  # asks before any work (D1)
+    with session.lock:
+        _refuse_encrypted_document(session)
+        count = session.document.info().page_count
+    pages = list(range(count)) if ctx.arguments.get("pages") is None else ctx.arguments["pages"]
+    if any(index >= count for index in pages) or len(set(pages)) != len(pages):
+        raise ToolError("INVALID_ARGS", "page_list")
+    run = JobRun(ctx.token, ctx.sink, "Export Document")
+    job = run.job
+    with session.lock, tempfile.TemporaryDirectory() as folder:
+        written = exporting.export_document(
+            session.document,
+            pages,
+            Path(folder, "export"),
+            fmt,
+            None,
+            job.token,
+            job.progress,
+            session.engine.text_width,
+        )
+        job.token.check()  # nothing is written once a cancel has arrived
+        try:
+            with replaced_atomically(target.path) as temp:
+                shutil.copyfile(written, temp)
+                _verify_document(temp, fmt)
+        except OSError as exc:
+            raise ToolError("SAVE_FAILED") from exc
+    structured = {"file_name": target.path.name, "format": fmt.value, "pages": len(pages)}
+    return ToolOutcome(structured, text=f"Wrote {target.path.name}.")
+
+
+def _page_names(stem: str, pages: Sequence[int], suffix: str) -> list[str]:
+    """One name per page, "<stem>-<page number><suffix>", padded to the widest page number."""
+    width = len(str(max(pages) + 1))
+    return [f"{stem}-{index + 1:0{width}d}{suffix}" for index in pages]
+
+
+def _write_image(path: Path, picture: Image.Image, fmt: page_images.ImageFormat, dpi: int) -> None:
+    """Encode one page into a temp file next to ``path``, reopen it, and swap it in. The reopened
+    size must match the rendered one, or the file is refused (design 2.8)."""
+    kwargs: dict[str, object] = {"dpi": (dpi, dpi)}
+    if fmt is page_images.ImageFormat.JPEG:
+        kwargs.update(quality=_JPEG_QUALITY, optimize=True)
+    try:
+        with replaced_atomically(path) as temp:
+            picture.save(temp, format=fmt.value.upper(), **kwargs)
+            with Image.open(temp) as reopened:
+                reopened.load()
+                if reopened.size != picture.size:
+                    raise ToolError("SAVE_FAILED")
+    except OSError as exc:
+        raise ToolError("SAVE_FAILED") from exc
+
+
+def _verify_document(path: Path, fmt: exporting.TextFormat) -> None:
+    """A text export must decode as UTF-8; a Word file must be a zip with a document part."""
+    try:
+        if fmt is exporting.TextFormat.WORD:
+            with zipfile.ZipFile(path) as archive:
+                if "word/document.xml" not in archive.namelist():
+                    raise ToolError("SAVE_FAILED")
+        else:
+            path.read_bytes().decode("utf-8")
+    except (zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        raise ToolError("SAVE_FAILED") from exc
+
+
+def _refuse_encrypted_document(session: DocumentSession) -> None:
+    """The handle already refuses encrypted files (D21); this checks the open document as well.
+    The caller holds the session lock."""
+    if session.document.info().encryption is not EncryptionMethod.NONE:
+        raise ToolError("ENCRYPTED_NOT_SUPPORTED")
 
 
 def _refuse_encrypted(policy: FilePolicy, engine: Engine, path: Path) -> None:

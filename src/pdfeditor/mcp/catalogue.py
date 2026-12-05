@@ -483,6 +483,64 @@ TOOLS: tuple[ToolDef, ...] = (
             "additionalProperties": False,
         },
     ),
+    # The export tools (M1.8c, design 2.13). They write new files and never replace one: a name
+    # in use is refused. Markdown is not offered (D19).
+    ToolDef(
+        name="export_page_images",
+        title="Export page images",
+        description="Write the chosen pages as PNG or JPEG files, one per page, into an existing "
+        "folder. Existing file names are refused; nothing is replaced. The open document is not "
+        "changed.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:export_page_images",
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "pages": {**_PAGES, "minItems": 1},
+                "format": {
+                    "type": "string",
+                    "enum": ["png", "jpeg"],
+                    "description": "png is lossless; jpeg is smaller and lossy.",
+                },
+                "dpi": {
+                    "type": "integer",
+                    "minimum": 36,
+                    "maximum": 300,
+                    "description": "Resolution of the images. Defaults to 150; at most 300.",
+                },
+                "out_dir": {**_PATH, "description": "An existing folder inside an allowed folder."},
+            },
+            "required": ["doc", "format", "out_dir"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolDef(
+        name="export_document",
+        title="Export document",
+        description="Write the chosen pages as a plain text, HTML or Word (docx) file. The open "
+        "document is not changed. Replacing an existing file asks the user first.",
+        annotations=Annotations(read_only=False),
+        handler="pdfeditor.mcp.service_tools:export_document",
+        requires=("export",),
+        long=True,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "doc": _DOC,
+                "pages": {**_PAGES, "minItems": 1},
+                "format": {
+                    "type": "string",
+                    "enum": ["txt", "html", "docx"],
+                    "description": "txt: plain text; html: a web page; docx: a Word file.",
+                },
+                "out_path": _PATH,
+            },
+            "required": ["doc", "format", "out_path"],
+            "additionalProperties": False,
+        },
+    ),
 )
 
 
