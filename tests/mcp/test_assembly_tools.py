@@ -20,6 +20,7 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
+from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.jobs import CancelToken, no_progress
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp import catalogue as catalogue_module
@@ -305,6 +306,50 @@ def test_cancelled_split_writes_no_part(
     _run(config, scenario)
     assert _pdfs(out_dir) == []
     assert _temp_files(out_dir) == []
+
+
+def test_cancelled_size_split_stops_planning(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#931: a cancel stops the size plan at its next measurement, not after all of it."""
+    folder = _folder(tmp_path, fixture_pdf, "many_pages")
+    source = folder / "many_pages.pdf"
+    out_dir = folder / "parts"
+    out_dir.mkdir()
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    real = assembly.extract
+    copies: list[int] = []
+
+    def paused_extract(engine: Any, doc: Any, pages: Any) -> Any:
+        copies.append(len(copies))
+        time.sleep(0.2)
+        return real(engine, doc, pages)
+
+    monkeypatch.setattr(assembly, "extract", paused_extract)
+    at_cancel: list[int] = []
+
+    async def scenario(client: Any) -> None:
+        doc = await _open(client, source)
+        task = asyncio.create_task(
+            client.call_tool(
+                "split_document",
+                {"doc": doc, "mode": "size", "max_bytes": 1, "out_dir": str(out_dir)},
+            )
+        )
+        await asyncio.sleep(0.3)
+        at_cancel.append(len(copies))
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await client.call_tool("list_documents", {})
+
+    _run(config, scenario)
+    # On main the plan measures all 24 steps (25 one-page parts) before the cancel is seen.
+    assert len(copies) - at_cancel[0] <= 3
+    assert _pdfs(out_dir) == []
+    assert _temp_files(out_dir) == []
+    assert ENGINE_LOCK.acquire(blocking=False)
+    ENGINE_LOCK.release()
 
 
 def test_merge_round_trip_pdfs_and_an_image_with_bookmarks(
