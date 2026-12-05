@@ -177,7 +177,7 @@ note = "To confirm: the 4.62.1 licence text and copyright line against the Pyodi
 
 [[component]]
 name = "Vite (preload helper injected into the build)"
-version = "8.3.8"
+version = "8.4.0"
 lock = "vite"
 license = "MIT"
 url = "https://vite.dev"
