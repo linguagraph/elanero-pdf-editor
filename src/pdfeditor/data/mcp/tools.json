@@ -1560,6 +1560,50 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Extract pages"
+      },
+      "description": "Write the chosen pages, in the order given, to a new PDF file. The open document is not changed. Replacing an existing file asks the user first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "out_path": {
+            "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pages": {
+            "description": "0-based page indices, read in this order. Omit for every page.",
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc",
+          "pages",
+          "out_path"
+        ],
+        "type": "object"
+      },
+      "name": "extract_pages",
+      "title": "Extract pages"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Document metadata"
       },
@@ -2317,6 +2361,50 @@
       },
       "name": "marks_watermark",
       "title": "Add a watermark"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Merge files"
+      },
+      "description": "Combine PDF and image files, in the order given, into one new PDF file. Encrypted sources are refused. Replacing an existing file asks the user first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bookmarks": {
+            "description": "Add a top-level bookmark for each source. Defaults to true.",
+            "type": "boolean"
+          },
+          "out_path": {
+            "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "paths": {
+            "description": "The files to combine, in order, at most 100.",
+            "items": {
+              "description": "Absolute path to a PDF inside an allowed folder. Folders are set by the host.",
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths",
+          "out_path"
+        ],
+        "type": "object"
+      },
+      "name": "merge_files",
+      "title": "Merge files"
     },
     {
       "annotations": {
@@ -3825,6 +3913,77 @@
       },
       "name": "signature_status",
       "title": "Signature status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Split document"
+      },
+      "description": "Write the open document as several PDF files in an existing folder, one per part. Existing file names are refused; nothing is replaced. The open document is not changed.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "description": "The doc handle that open_document returned.",
+            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "max_bytes": {
+            "description": "The largest size of a part, in bytes, for the size mode.",
+            "maximum": 536870912,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mode": {
+            "description": "pages: every pages_per_file pages; ranges: the parts given; bookmarks: one part per top-level bookmark; size: parts under max_bytes.",
+            "enum": [
+              "pages",
+              "ranges",
+              "bookmarks",
+              "size"
+            ],
+            "type": "string"
+          },
+          "out_dir": {
+            "description": "An existing folder inside an allowed folder.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pages_per_file": {
+            "description": "Pages in each part, for the pages mode.",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ranges": {
+            "description": "The page indices of each part, for the ranges mode.",
+            "items": {
+              "description": "0-based page indices.",
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "type": "array"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "doc",
+          "mode",
+          "out_dir"
+        ],
+        "type": "object"
+      },
+      "name": "split_document",
+      "title": "Split document"
     },
     {
       "annotations": {

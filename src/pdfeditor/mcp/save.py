@@ -92,19 +92,21 @@ def save(ctx: CallContext) -> ToolOutcome:
     return ToolOutcome(structured, text=f"Saved {entry.source.name}.")
 
 
-def _replace_gate(ctx: CallContext, entry: Entry, target: Path) -> None:
+def _replace_gate(ctx: CallContext, entry: Entry | None, target: Path) -> None:
     """Replacing an existing file needs the user's answer through the host (D1, design 2.4).
 
     The first call raises :class:`NeedConfirmation` with a signed state: the SDK adapter asks and
     retries with an answer. The retry must echo that state for this same tool, handle, undo
     version and target, or it is declined; a version that moved on since the question is stale.
+    A tool with no open document (merge_files writes a new file) passes None: its handle and
+    version are empty, and the state still binds the tool and the target.
     """
     if not ctx.client.elicitation_form:
         raise ProtocolFault(MISSING_CLIENT_CAPABILITY, _NEEDS_ELICITATION, _REQUIRED_CAPABILITIES)
     state = {
         "t": ctx.tool.name,
-        "h": entry.handle,
-        "v": entry.session.undo_stack.version,
+        "h": entry.handle if entry is not None else "",
+        "v": entry.session.undo_stack.version if entry is not None else 0,
         "p": os.path.normcase(str(target)),
     }
     answer = ctx.answer
