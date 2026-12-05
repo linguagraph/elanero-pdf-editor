@@ -49,6 +49,7 @@ def _no_hard_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("pdfeditor.core.safe_output.os.link", refuse)
 
 
+@pytest.mark.desktop_only  # the exclusive swap is a hard link; Pyodide's filesystem has no os.link
 def test_fallback_writes_a_new_file_without_hard_links(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -60,6 +61,7 @@ def test_fallback_writes_a_new_file_without_hard_links(
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
+@pytest.mark.desktop_only  # the exclusive swap is a hard link; Pyodide's filesystem has no os.link
 def test_fallback_refuses_a_file_that_appeared_before_the_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -74,6 +76,7 @@ def test_fallback_refuses_a_file_that_appeared_before_the_swap(
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
+@pytest.mark.desktop_only  # the exclusive swap is a hard link; Pyodide's filesystem has no os.link
 def test_fallback_removes_its_own_reservation_when_the_replace_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -95,6 +98,7 @@ def test_fallback_removes_its_own_reservation_when_the_replace_fails(
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
+@pytest.mark.desktop_only  # the exclusive swap is a hard link; Pyodide's filesystem has no os.link
 def test_fallback_keeps_a_foreign_file_that_replaced_the_reservation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -117,6 +121,7 @@ def test_fallback_keeps_a_foreign_file_that_replaced_the_reservation(
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
+@pytest.mark.desktop_only  # the exclusive swap is a hard link; Pyodide's filesystem has no os.link
 def test_link_refused_because_the_name_exists_does_not_fall_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -143,6 +148,7 @@ def test_link_refused_because_the_name_exists_does_not_fall_back(
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
+@pytest.mark.desktop_only  # the exclusive swap is a hard link; Pyodide's filesystem has no os.link
 def test_fallback_block_that_raises_creates_nothing_at_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
