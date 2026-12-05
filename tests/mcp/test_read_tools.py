@@ -8,6 +8,7 @@ import io
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from mcp import types
 from PIL import Image
 
 from pdfeditor.core.jobs import CancelToken
-from pdfeditor.mcp import ServerConfig
+from pdfeditor.mcp import ServerConfig, read_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
 from pdfeditor.mcp.errors import ToolError
@@ -317,3 +318,33 @@ def test_every_read_tool_is_read_only_in_the_catalogue_and_on_the_wire(
         assert listed[name].annotations.open_world_hint is False
     by_name = {tool.name: tool for tool in catalogue_module.TOOLS}
     assert all(by_name[name].annotations.read_only for name in READ_TOOLS)
+
+
+class _NoEngine:
+    """A session that fails the test if the handler reads anything from it."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"the handler touched session.{name} before the dpi check")
+
+
+@pytest.mark.parametrize("dpi", [35, 151, 0, -1, 96.0, True, False, "96", None])
+def test_render_page_refuses_a_bad_dpi_in_the_handler_before_any_engine_call(dpi: Any) -> None:
+    # The handler is called directly, with arguments the schema never checked (design 908 2.2).
+    entry = SimpleNamespace(session=_NoEngine(), handle="doc_x")
+    core = SimpleNamespace(handles=SimpleNamespace(get=lambda _doc: entry))
+    ctx: Any = SimpleNamespace(arguments={"doc": "doc_x", "page": 0, "dpi": dpi}, core=core)
+
+    with pytest.raises(ToolError) as caught:
+        read_tools.render_page(ctx)
+    assert caught.value.code == "INVALID_ARGS"
+    assert caught.value.reason == "/dpi"
+
+
+def test_render_page_dpi_schema_bounds_are_the_handler_constants() -> None:
+    tool = next(t for t in catalogue_module.TOOLS if t.name == "render_page")
+    dpi = tool.input_schema["properties"]["dpi"]
+    assert (dpi["minimum"], dpi["maximum"], dpi["default"]) == (
+        read_tools.RENDER_DPI_MIN,
+        read_tools.RENDER_DPI_MAX,
+        read_tools.RENDER_DPI_DEFAULT,
+    )

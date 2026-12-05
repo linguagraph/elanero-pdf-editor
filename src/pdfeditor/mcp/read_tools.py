@@ -31,6 +31,9 @@ HIT_LIMIT = 200  # search hits per call
 OUTLINE_LIMIT = 200  # outline entries per call
 MAX_RENDER_PIXELS = 4_000_000  # render_page refuses bigger pages before it renders (design 2.9)
 _POINTS_PER_INCH = 72
+RENDER_DPI_MIN = 36  # the render_page schema's bounds (catalogue.py), checked again here (908-5)
+RENDER_DPI_MAX = 150
+RENDER_DPI_DEFAULT = 96
 
 
 def _entry(ctx: CallContext) -> Entry:
@@ -49,24 +52,29 @@ def _pages(ctx: CallContext, entry: Entry) -> list[int]:
     return raw
 
 
-def _position(ctx: CallContext, entry: Entry, tool: str, length: int) -> tuple[int, int]:
+def _position(
+    ctx: CallContext, entry: Entry, tool: str, length: int, version: int | None = None
+) -> tuple[int, int]:
     """Where this call starts: ``(item, offset)``, from its cursor or ``(0, 0)`` for the first call.
 
     ``item`` counts into the list the call walks (pages, hits or outline entries), and ``offset``
-    counts characters or hits into that item. The undo version stamps the cursor (D23).
+    counts characters or hits into that item. The undo version stamps the cursor (D23); a caller
+    that read its version earlier passes it in (``search``, design 908 2.1).
     """
     token = ctx.arguments.get("cursor")
     if token is None:
         return 0, 0
-    held = cursor.decode(token, tool, entry.handle, entry.session.undo_stack.version)
+    stamp = entry.session.undo_stack.version if version is None else version
+    held = cursor.decode(token, tool, entry.handle, stamp)
     start = held.get("i", 0)
     if start > length:
         raise ToolError("INVALID_ARGS", "cursor")
     return start, held.get("o", 0)
 
 
-def _next(tool: str, entry: Entry, item: int, offset: int = 0) -> str:
-    return cursor.encode(tool, entry.handle, entry.session.undo_stack.version, i=item, o=offset)
+def _next(tool: str, entry: Entry, item: int, offset: int = 0, version: int | None = None) -> str:
+    stamp = entry.session.undo_stack.version if version is None else version
+    return cursor.encode(tool, entry.handle, stamp, i=item, o=offset)
 
 
 def _labelled(lines: Iterable[str]) -> str:
@@ -137,41 +145,54 @@ def search(ctx: CallContext) -> ToolOutcome:
         case_sensitive=args.get("case_sensitive", False), whole_word=args.get("whole_word", False)
     )
     pattern = compile_query(SearchQuery(args["query"], options))  # literal: regex is off (D9)
+    # One version for the whole walk, read before the page list: a change after this point fails
+    # the next lock window, and the cursor carries this version (design 908 2.1).
+    version = entry.session.undo_stack.version
     base = _pages(ctx, entry)
-    item, offset = _position(ctx, entry, "search", len(base))
+    item, offset = _position(ctx, entry, "search", len(base), version)
     hits: list[dict[str, Any]] = []
-    with entry.session.lock:
-        while item < len(base):
-            if len(hits) == HIT_LIMIT:
-                break
+    while item < len(base) and len(hits) < HIT_LIMIT:
+        # One lock window per page, so another thread can take the engine between pages (908-1).
+        with entry.session.lock:
+            if entry.session.undo_stack.version != version:
+                raise ToolError("STALE_CURSOR")  # no partial hits from an older version (908-2)
             found = search_index(entry.text_cache.get(base[item]), pattern)[offset:]
-            taken = found[: HIT_LIMIT - len(hits)]
-            hits.extend(
-                {
-                    "index": hit.page_index,
-                    "text": hit.text,
-                    "context": hit.context,
-                    "rects": [_rect(quad.rect) for quad in hit.quads],
-                }
-                for hit in taken
-            )
-            if len(found) > len(taken):  # the page has more hits than this call can carry
-                offset += len(taken)
-                break
-            item, offset = item + 1, 0
+        taken = found[: HIT_LIMIT - len(hits)]
+        hits.extend(
+            {
+                "index": hit.page_index,
+                "text": hit.text,
+                "context": hit.context,
+                "rects": [_rect(quad.rect) for quad in hit.quads],
+            }
+            for hit in taken
+        )
+        if len(found) > len(taken):  # the page has more hits than this call can carry
+            offset += len(taken)
+            break
+        item, offset = item + 1, 0
     structured: dict[str, Any] = {"hits": hits}
     if item < len(base):
-        structured["nextCursor"] = _next("search", entry, item, offset)
+        structured["nextCursor"] = _next("search", entry, item, offset, version)
     text = _labelled(f"[page {h['index'] + 1}] {h['context']}" for h in hits)
     return ToolOutcome(structured, text=text)
 
 
 def render_page(ctx: CallContext) -> ToolOutcome:
+    # The schema bounds dpi too, but the handler does not trust that (design 908 2.2). A bool is an
+    # int in Python, so it is refused explicitly; the reason is the schema's own JSON pointer.
+    dpi = ctx.arguments.get("dpi", RENDER_DPI_DEFAULT)
+    if (
+        isinstance(dpi, bool)
+        or not isinstance(dpi, int)
+        or not RENDER_DPI_MIN <= dpi <= RENDER_DPI_MAX
+    ):
+        raise ToolError("INVALID_ARGS", "/dpi")
     entry = _entry(ctx)
     index: int = ctx.arguments["page"]
     if index >= entry.session.page_count:
         raise ToolError("INVALID_ARGS", "page")
-    scale = ctx.arguments.get("dpi", 96) / _POINTS_PER_INCH
+    scale = dpi / _POINTS_PER_INCH
     with entry.session.lock:
         page = entry.session.document.page(index)
         size = page.rect

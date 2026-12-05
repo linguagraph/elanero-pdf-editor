@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp import ServerConfig, handles
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
+from pdfeditor.mcp.errors import ToolError
 
 pytestmark = pytest.mark.desktop_only
 
@@ -56,5 +58,142 @@ def test_open_runs_the_engine_under_the_lock_and_list_makes_no_engine_call(
 
         core.call_tool("list_documents", {}, ClientInfo(), NO_PROGRESS, CancelToken())
         assert seen == [True]  # listing reads the table only
+    finally:
+        core.close()
+
+
+class _Walk:
+    """Stands in for the session lock during a search: counts the windows and runs a hook each time
+    the walk gives the engine lock back (depth back to 0), so a test can act between pages."""
+
+    def __init__(self, on_release: Any) -> None:
+        self.depth = 0
+        self.releases = 0
+        self.on_release = on_release
+
+    def __enter__(self) -> _Walk:
+        engine_lock.ENGINE_LOCK.acquire()
+        self.depth += 1
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.depth -= 1
+        engine_lock.ENGINE_LOCK.release()
+        if self.depth == 0:
+            self.releases += 1
+            self.on_release(self.releases)
+
+
+class _Bump:
+    """A command that changes nothing but moves the undo version, as an edit would."""
+
+    label = "Bump"
+
+    def do(self, doc: Any) -> None:  # pragma: no cover - only the version matters here
+        pass
+
+    def undo(self, doc: Any) -> None:  # pragma: no cover
+        pass
+
+    def redo(self, doc: Any) -> None:  # pragma: no cover
+        pass
+
+    def merge_with(self, other: Any) -> bool:
+        return False
+
+    def discard(self) -> None:
+        pass
+
+    def changes(self) -> list[Any]:
+        return []
+
+
+def _open_walk_core(tmp_path: Path, fixture_pdf: Any, on_release: Any) -> tuple[McpCore, str, Any]:
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    shutil.copyfile(fixture_pdf("many_pages"), folder / "many.pdf")
+    core = McpCore(ServerConfig(allowed_dirs=(folder,)), catalogue_module.TOOLS)
+    outcome = core.call_tool(
+        "open_document",
+        {"path": str(folder / "many.pdf")},
+        ClientInfo(),
+        NO_PROGRESS,
+        CancelToken(),
+    )
+    doc = str(outcome.structured["doc"])
+    entry = core.handles.get(doc)
+    walk = _Walk(on_release)
+    entry.session.lock = walk  # the search takes ``session.lock``; the text cache does too
+    return core, doc, (entry, walk)
+
+
+def _search(core: McpCore, arguments: dict[str, Any]) -> dict[str, Any]:
+    outcome = core.call_tool("search", arguments, ClientInfo(), NO_PROGRESS, CancelToken())
+    return dict(outcome.structured)
+
+
+def test_a_long_search_gives_the_engine_lock_back_between_pages(
+    tmp_path: Path, fixture_pdf: Any
+) -> None:
+    taken: list[bool] = []
+
+    def other_thread_takes_the_lock(_release: int) -> None:
+        got: list[bool] = []
+
+        def take() -> None:
+            got.append(engine_lock.ENGINE_LOCK.acquire(timeout=2))
+            if got[-1]:
+                engine_lock.ENGINE_LOCK.release()
+
+        thread = threading.Thread(target=take)
+        thread.start()
+        thread.join()
+        taken.append(got[0])
+
+    core, doc, _ = _open_walk_core(tmp_path, fixture_pdf, other_thread_takes_the_lock)
+    try:
+        # A query with no hits walks all 25 pages in one call (200 hits would stop it early).
+        result = _search(core, {"doc": doc, "query": "absent-from-the-document"})
+        assert result["hits"] == [] and "nextCursor" not in result
+        assert all(taken)
+        assert len(taken) >= 24  # one window per page: the other thread got in between them
+    finally:
+        core.close()
+
+
+def test_a_change_in_the_middle_of_a_search_is_stale_and_returns_no_hits(
+    tmp_path: Path, fixture_pdf: Any
+) -> None:
+    def change_after_the_second_page(release: int) -> None:
+        if release == 2:
+            with engine_lock.ENGINE_LOCK:
+                entry.session.undo_stack.push(_Bump(), entry.session.document)
+
+    core, doc, (entry, _) = _open_walk_core(tmp_path, fixture_pdf, change_after_the_second_page)
+    try:
+        with pytest.raises(ToolError) as caught:
+            _search(core, {"doc": doc, "query": "needle"})
+        assert caught.value.code == "STALE_CURSOR"
+    finally:
+        core.close()
+
+
+def test_a_search_cursor_carries_the_version_the_walk_started_with(
+    tmp_path: Path, fixture_pdf: Any
+) -> None:
+    def change_after_the_walk_stops(release: int) -> None:
+        # The first call stops at the hit limit on the fourth page: this change comes after its
+        # last window, so the walk itself is not stale, but the cursor it returns is.
+        if release == 4:
+            with engine_lock.ENGINE_LOCK:
+                entry.session.undo_stack.push(_Bump(), entry.session.document)
+
+    core, doc, (entry, _) = _open_walk_core(tmp_path, fixture_pdf, change_after_the_walk_stops)
+    try:
+        first = _search(core, {"doc": doc, "query": "needle"})
+        assert len(first["hits"]) == 200 and "nextCursor" in first
+        with pytest.raises(ToolError) as caught:
+            _search(core, {"doc": doc, "query": "needle", "cursor": first["nextCursor"]})
+        assert caught.value.code == "STALE_CURSOR"
     finally:
         core.close()
