@@ -10,11 +10,12 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "AGPL-3.0-or-later" }
 dependencies = [
-    # PyMuPDF is capped to 2.1.x because the in-place save calls its internals (see
+    # PyMuPDF is capped to 2.2.x because the in-place save calls its internals (see
     # engine/mupdf/document.py incremental_bytes). The test suite runs the in-place save path
-    # against PyMuPDF 2.1 (tests/engine/test_mupdf_incremental.py), but the internals listed in
-    # incremental_bytes were not re-read against the 2.1 source. Re-check before raising the cap.
-    "pymupdf>=2.1,<2.2",
+    # against PyMuPDF 2.2 (tests/engine/test_mupdf_incremental.py), but the internals listed in
+    # incremental_bytes were not re-read against the 2.2 source. Re-check before raising the cap.
+    # 2.2 moved set_toc's bookmark flip to the crop box's top edge (engine/mupdf/space.py).
+    "pymupdf>=2.2,<2.3",
     # Capped until the PySide6 6.12 changes are adopted: they break tests (table export, a
     # native crash in the 1000-page scroll benchmark).
     "PySide6>=6.12.0,<6.13",
