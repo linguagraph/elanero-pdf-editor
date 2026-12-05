@@ -121,8 +121,8 @@ _Design: [design/m1.md](design/m1.md) (merged in PR 890; 13 slices, decisions D1
 - [x] M1.3 Read tools (shared type walk first; then text, search, render, metadata, outline; then annotations, forms, signatures, page objects, attachments). _(PR #907, #911; engine form-fields listing in #898)_
 - [x] M1.4 Action tools from the allowlist (`tools.json` generator; then decoding, dispatch and error mapping). _(PR #891, #904, #906, #909)_
 - [x] M1.5 Undo, redo, save and save-as, with the round-trip test.
-- [ ] M1.6 Resources (`elanero://doc/<handle>/page/<n>.png` and `.../text`).
-- [ ] M1.7 Redaction safety (leak report surfaced; save refused while a leak is unresolved).
+- [x] M1.6 Resources (`elanero://doc/<handle>/page/<n>.png` and `.../text`).
+- [x] M1.7 Redaction safety (leak report surfaced; save refused while a leak is unresolved).
 - [ ] M1.8 Long jobs with progress and cancellation (progress plumbing with OCR and optimize; then merge, split and extract-pages tools).
 
 ### M2: DEFERRED (owner decision 2026-11-30: no skills in v1; revisit when a released mcp SDK includes the skills module) · Agent Skills over MCP (SEP-2640) · [#880](https://github.com/linguagraph/elanero-pdf-editor/issues/880) · depends on M1.1
