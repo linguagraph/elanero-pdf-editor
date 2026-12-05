@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -23,14 +25,17 @@ from pdfeditor import __version__
 from pdfeditor.core.jobs import CancelToken
 from pdfeditor.mcp import resources
 from pdfeditor.mcp.core import (
-    NO_PROGRESS,
     Answer,
     ClientInfo,
     McpCore,
     NeedConfirmation,
+    ProgressSink,
     ToolOutcome,
 )
 from pdfeditor.mcp.errors import ProtocolFault, ToolError
+from pdfeditor.mcp.jobs import ThrottledSink
+
+log = logging.getLogger(__name__)
 
 # Fixed English, no skill URI (skills are deferred). Hosts show it to the model at start-up.
 INSTRUCTIONS = (
@@ -88,16 +93,19 @@ def create_server(core: McpCore) -> Server[Any]:
         if params.input_responses is not None or params.request_state is not None:
             response = (params.input_responses or {}).get(CONFIRM_KEY)
             answer = Answer(params.request_state, _accepted(response))
+        sink = _progress_sink(ctx)
         try:
             try:
-                outcome = await _run(core, params, client, answer)
+                outcome = await _run(core, params, client, answer, sink)
             except NeedConfirmation as need:
                 if ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
                     # The client asks and retries with the answer and this state (2026-07-28).
                     return _input_required(need)
                 # The handshake path asks in the same call and retries with the answer (D1).
                 asked = await ctx.session.elicit_form(need.message, CONFIRM_SCHEMA)
-                outcome = await _run(core, params, client, Answer(need.token, _accepted(asked)))
+                outcome = await _run(
+                    core, params, client, Answer(need.token, _accepted(asked)), sink
+                )
         except ToolError as error:
             return types.CallToolResult(
                 content=[types.TextContent(text=error.message)],
@@ -176,14 +184,46 @@ async def _on_worker[T](core: McpCore, work: Callable[[], T]) -> T:
         raise MCPError(fault.code, fault.message, fault.data) from None
 
 
+def _progress_sink(ctx: ServerRequestContext[Any, Any]) -> ProgressSink:
+    """Where a long tool's progress goes (design 2.13). ``session.report_progress`` is the SDK's
+    request-scoped call: on JSON-RPC it sends notifications/progress against the caller's token,
+    and it does nothing when the caller sent no token. Reports are throttled (250 ms)."""
+    loop = asyncio.get_running_loop()
+    session = ctx.session
+
+    def forward(done: float, total: float | None) -> None:
+        async def send() -> None:
+            await session.report_progress(done, total)
+
+        # The engine worker is another thread, so the report is scheduled on the server's loop.
+        future = asyncio.run_coroutine_threadsafe(send(), loop)
+        future.add_done_callback(_log_send_failure)
+
+    return ThrottledSink(forward)
+
+
+def _log_send_failure(future: concurrent.futures.Future[None]) -> None:
+    # A progress notification is advisory: a failed send must not fail the tool call.
+    if not future.cancelled() and future.exception() is not None:
+        log.debug("progress notification not sent", exc_info=future.exception())
+
+
 async def _run(
     core: McpCore,
     params: types.CallToolRequestParams,
     client: ClientInfo,
     answer: Answer | None,
+    sink: ProgressSink,
 ) -> ToolOutcome:
-    future = core.submit(params.name, params.arguments, client, NO_PROGRESS, CancelToken(), answer)
-    return await asyncio.wrap_future(future)
+    token = CancelToken()
+    future = core.submit(params.name, params.arguments, client, sink, token, answer)
+    try:
+        return await asyncio.wrap_future(future)
+    except asyncio.CancelledError:
+        # notifications/cancelled interrupts this handler. The work stops at its next step on the
+        # worker; a later call queues behind it there, so nothing races it (design 2.13).
+        token.cancel()
+        raise
 
 
 def _input_required(need: NeedConfirmation) -> types.InputRequiredResult:

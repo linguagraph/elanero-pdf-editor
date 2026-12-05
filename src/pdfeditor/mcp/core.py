@@ -217,6 +217,9 @@ class McpCore:
         args = dict(arguments or {})
         try:
             self._validate(tool, args)  # step 3
+            # A call cancelled while it waited for the worker, or before its handler began, never
+            # starts: an action would otherwise change the document with no response (design 2.13).
+            token.check()
             context = CallContext(tool, args, client, sink, token, self, answer)
             outcome = _resolve(tool.handler)(context)  # step 7
         except (NeedConfirmation, ProtocolFault):
