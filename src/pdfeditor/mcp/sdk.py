@@ -18,6 +18,7 @@ from mcp import types
 from mcp.server.caching import CacheHint
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
+from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import MCPError
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
@@ -242,3 +243,16 @@ def _tool_result(outcome: ToolOutcome) -> types.CallToolResult:
         encoded = base64.b64encode(data).decode("ascii")
         content.append(types.ImageContent(data=encoded, mime_type=media_type))
     return types.CallToolResult(content=content, structured_content=dict(outcome.structured))
+
+
+async def run_stdio(make_core: Callable[[], McpCore], close: Callable[[McpCore], None]) -> None:
+    """Serve one stdio connection until its stdin reaches EOF (m3.md 2.3 step 7). The SDK claims
+    fd 0 and fd 1 first (D38), so ``make_core`` runs, and imports the engine, only after the claim.
+    ``close`` replaces ``core.close()`` so the caller can bound it with a deadline (D43)."""
+    async with stdio_server() as (read, write):
+        core = make_core()
+        server = create_server(core)
+        try:
+            await server.run(read, write, server.create_initialization_options())
+        finally:
+            close(core)

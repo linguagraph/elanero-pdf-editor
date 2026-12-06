@@ -35,7 +35,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-build = ["pyinstaller>=6.10"]
+# The MCP SDK and jsonschema ship in the executable (M3.1, D37), so the build installs them too.
+build = ["pyinstaller>=6.10", "mcp>=2.3,<2.4", "jsonschema>=4.20"]
 # The user guide site (docs/guide, mkdocs.yml). Docs tooling only: never a runtime dependency.
 # Pinned: the docs workflow installs exactly these. Both are MIT.
 docs = ["mkdocs==1.6.1", "mkdocs-material==9.8.2"]
@@ -209,3 +210,5 @@ source_modules = [
     "pdfeditor.__main__",
 ]
 forbidden_modules = ["pdfeditor.mcp"]
+# The dispatch in app.run is the one sanctioned entry; __main__ reaches the server only through it.
+ignore_imports = ["pdfeditor.app -> pdfeditor.mcp.stdio"]

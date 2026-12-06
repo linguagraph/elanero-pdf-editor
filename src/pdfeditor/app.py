@@ -5,12 +5,11 @@ from __future__ import annotations
 import logging
 import logging.handlers
 import sys
-import traceback
-from datetime import datetime
 from pathlib import Path
 from types import TracebackType
 
 from pdfeditor import __version__
+from pdfeditor.core.crash_report import write_crash_report
 from pdfeditor.core.paths import APP_NAME, data_dir, visible_path
 
 log = logging.getLogger(APP_NAME)
@@ -35,17 +34,6 @@ def setup_logging(level: int = logging.INFO, log_dir: Path | None = None) -> Pat
     root.addHandler(file_handler)
     root.addHandler(stream_handler)
     return log_file
-
-
-def write_crash_report(
-    exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None
-) -> Path:
-    crash_dir = data_dir() / "crashes"
-    crash_dir.mkdir(parents=True, exist_ok=True)
-    path = crash_dir / f"crash-{datetime.now():%Y%m%d-%H%M%S}.txt"
-    text = "".join(traceback.format_exception(exc_type, exc, tb))
-    path.write_text(f"{APP_NAME} {__version__}\nPython {sys.version}\n\n{text}", encoding="utf-8")
-    return path
 
 
 def _excepthook(
@@ -85,6 +73,11 @@ def _option_value(argv: list[str], name: str) -> str | None:
 
 
 def run(argv: list[str]) -> int:
+    # Before logging, the excepthook and any Qt import: stdout must carry only protocol frames.
+    if "--mcp" in argv:  # the stdio MCP server (design m3.md 2.2)
+        from pdfeditor.mcp.stdio import main as mcp_main
+
+        return mcp_main(argv[1:])
     if "--self-test" in argv:
         from pdfeditor.selftest import run_self_test
 

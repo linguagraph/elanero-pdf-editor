@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 GENERATED = ROOT / "build" / "generated"
@@ -74,7 +74,7 @@ a = Analysis(
     datas=collect_data_files(
         "pdfeditor",
         includes=[
-            "data/*", "data/icons/*", "data/tessdata/*",
+            "data/*", "data/icons/*", "data/tessdata/*", "data/mcp/*",
             "data/branding/elanero/icons/png/*", "data/branding/elanero/icons/platform/elanero.ico",
             "data/branding/elanero/splash/png/*", "data/branding/elanero/branding/*",
             "data/branding/elanero/README.txt",
@@ -82,7 +82,9 @@ a = Analysis(
     )
     # license texts written by scripts/build_exe.py (AGPL notice + third-party notices)
     + [(str(GENERATED / "THIRD_PARTY_NOTICES.txt"), "pdfeditor/data"),
-       (str(ROOT / "LICENSE"), "pdfeditor/data")],
+       (str(ROOT / "LICENSE"), "pdfeditor/data")]
+    # The MCP SDK finds its own version at run time (importlib.metadata), so its metadata ships.
+    + copy_metadata("mcp"),
     # Loaded lazily through the engine registry, so static analysis can't see it.
     # pyHanko and pkcs11 load at sign time only, inside functions; list what they import by name.
     hiddenimports=[
@@ -104,6 +106,8 @@ a = Analysis(
         "winrt.windows.services.store",
         "winrt.windows.foundation",
         "winrt.windows.foundation.collections",
+        # The MCP server's anyio picks its backend by name at run time (the stdio transport).
+        "anyio._backends._asyncio",
     ],
     excludes=QT_EXCLUDES + DEV_EXCLUDES,
     noarchive=False,

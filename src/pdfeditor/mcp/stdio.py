@@ -1,0 +1,186 @@
+"""The stdio transport: ``Elanero.exe --mcp`` and ``python -m pdfeditor --mcp`` (design m3.md 2.1 to
+2.5, D38 to D43). Exit codes: 0 after EOF or a parent's exit, 1 fatal, 2 usage (D42).
+
+Nothing here imports the SDK, the engine or Qt at module level: the SDK is checked for first, and
+the engine is imported only after the SDK has claimed stdin and stdout (D38).
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+import threading
+from collections.abc import Sequence
+from pathlib import Path
+from types import TracebackType
+from typing import TYPE_CHECKING
+
+from pdfeditor.core.crash_report import write_crash_report
+from pdfeditor.core.engine_lock import install_manual_gc
+from pdfeditor.mcp import ServerConfig, build_core
+from pdfeditor.mcp.logs import install_logging
+from pdfeditor.mcp.paths import FilePolicy
+
+if TYPE_CHECKING:
+    from pdfeditor.mcp.core import McpCore
+
+log = logging.getLogger(__name__)
+
+SHUTDOWN_SECONDS = 10.0  # D43: a close that outlives this is abandoned with exit 1
+_NAMESPACE_PREFIXES = ("\\\\", "//", "\\??\\")  # UNC, \\?\ and \\.\ paths, \??\ namespace (D40)
+_EXIT_FATAL = 1
+_EXIT_USAGE = 2
+_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="Elanero.exe --mcp",
+        description="Serve the Elanero PDF tools to an MCP host over stdin and stdout.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--mcp", action="store_true", help=argparse.SUPPRESS)
+    for option, help_text in (
+        ("--allow-dir", "A folder the server may read and write (repeatable)."),
+        ("--allow-overwrite", "A folder where save_as may replace files (repeatable)."),
+    ):
+        parser.add_argument(
+            option, nargs="*", action="extend", default=[], metavar="DIR", help=help_text
+        )
+    parser.add_argument(
+        "--mcp-max-docs", type=int, metavar="N", help="Most documents open at once (default 8)."
+    )
+    parser.add_argument(
+        "--mcp-idle-minutes",
+        type=float,
+        metavar="M",
+        help="Idle minutes before a clean document is closed (default 30).",
+    )
+    parser.add_argument("--mcp-watch-parent", action="store_true", help=argparse.SUPPRESS)
+    return parser
+
+
+def _folders(option: str, values: Sequence[str]) -> list[Path] | None:
+    """The usable folders among ``values`` (design 2.1), or None on a usage error. Problems are
+    named by option, never by value, except a missing folder's last segment."""
+    folders: list[Path] = []
+    for value in values:
+        if value.startswith("${"):  # an unexpanded host placeholder (D40)
+            log.warning("%s: an unexpanded placeholder was ignored", option)
+        elif "\0" in value or value.startswith(_NAMESPACE_PREFIXES) or not os.path.isabs(value):
+            log.error("%s: a folder must be an absolute local path", option)
+            return None
+        elif not os.path.isdir(value):
+            log.warning("%s: folder %r does not exist; skipped", option, Path(value).name)
+        else:
+            folders.append(Path(value))
+    return folders
+
+
+def _config(options: argparse.Namespace) -> ServerConfig | None:
+    """The server's configuration from the options, or None on a usage error."""
+    allowed = _folders("--allow-dir", options.allow_dir)
+    overwrite = _folders("--allow-overwrite", options.allow_overwrite)
+    if allowed is None or overwrite is None:
+        return None
+    # An overwrite folder is also allowed, so the host need not name it twice (D40).
+    allowed = list(dict.fromkeys([*allowed, *overwrite]))
+    if not allowed:
+        log.warning("No allowed folder: every path tool will refuse its path.")
+    defaults = ServerConfig()
+    max_docs = options.mcp_max_docs if options.mcp_max_docs is not None else defaults.max_docs
+    idle = options.mcp_idle_minutes
+    idle_seconds = defaults.idle_seconds if idle is None else idle * 60
+    return ServerConfig(
+        allowed_dirs=tuple(allowed),
+        overwrite_dirs=tuple(overwrite),
+        max_docs=max_docs,
+        idle_seconds=idle_seconds,
+    )
+
+
+def _overdue() -> None:
+    log.error("The server did not finish shutting down within %d s; exiting.", SHUTDOWN_SECONDS)
+    os._exit(_EXIT_FATAL)
+
+
+def _close(core: McpCore) -> None:
+    """Close the core, but no longer than the deadline (D43). A running action cannot be
+    interrupted, so the deadline is the only way out of a stuck close."""
+    timer = threading.Timer(SHUTDOWN_SECONDS, _overdue)
+    timer.daemon = True
+    timer.start()
+    try:
+        core.close()
+    finally:
+        timer.cancel()
+
+
+def _excepthook(
+    exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None
+) -> None:
+    """Log and write the crash report, with no Qt dialog: the wire is the only user (D41)."""
+    if issubclass(exc_type, KeyboardInterrupt):
+        sys.__excepthook__(exc_type, exc, tb)
+        return
+    log.critical("Unhandled exception", exc_info=(exc_type, exc, tb))
+    try:
+        log.critical("A crash report was saved to %s", write_crash_report(exc_type, exc, tb))
+    except OSError:
+        log.exception("The crash report could not be written")
+
+
+def main(args: Sequence[str]) -> int:
+    """Run the stdio server with ``args`` (the command line after the executable's name)."""
+    options = _parser().parse_args(list(args))  # a usage error exits 2 on stderr (argparse)
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+    handler = logging.StreamHandler(sys.stderr)  # stderr only: stdout is the wire (D41)
+    handler.setFormatter(logging.Formatter(_FORMAT))
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+
+    config = _config(options)
+    if config is None:
+        return _EXIT_USAGE
+    try:
+        policy = FilePolicy(config.allowed_dirs, config.overwrite_dirs)
+    except (OSError, ValueError):
+        log.error("An allowed folder could not be opened; check the --allow options.")
+        return _EXIT_USAGE
+    install_logging(policy)
+    sys.excepthook = _excepthook
+    install_manual_gc()
+
+    try:
+        import mcp  # noqa: F401 - the SDK is the one thing the stdio server cannot run without
+    except ImportError:
+        sys.stderr.write('The MCP server needs the mcp extra: pip install "pdfeditor[mcp]"\n')
+        return _EXIT_FATAL
+
+    from pdfeditor.mcp import parent_watch
+
+    cores: list[McpCore] = []
+
+    def parent_gone() -> None:  # on the watcher thread, or at once when the parent is gone
+        log.info("The parent process ended; shutting down.")
+        for core in cores:
+            _close(core)
+        os._exit(0)  # the host's pipes may stay open, so the process is ended here (D39)
+
+    parent_watch.arm(parent_gone, forced=options.mcp_watch_parent)
+
+    def make_core() -> McpCore:  # after the SDK's claim, so the engine cannot write to the wire
+        core = build_core(config)
+        cores.append(core)
+        return core
+
+    import anyio
+
+    from pdfeditor.mcp import sdk
+
+    anyio.run(sdk.run_stdio, make_core, _close)
+    return 0

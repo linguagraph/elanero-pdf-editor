@@ -137,7 +137,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M3: Transports, packaging and install · [#881](https://github.com/linguagraph/elanero-pdf-editor/issues/881) · depends on M1 and the M0.3/M0.4 results
 
-- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30).
+- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30). _(partial: desktop tests pass; the frozen-build runs of the carried checks (1,000 trips, 1 MiB line, Node, orphan kill, cold start) are by hand on both builds, pending)_
 - [ ] M3.2 Self-test of the server in the frozen exe; size budget held.
 - [ ] M3.3 MCPB bundle for Claude Desktop, from the same build.
 - [ ] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`).
