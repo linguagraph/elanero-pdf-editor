@@ -30,11 +30,23 @@ export interface OpenDocument {
   readonly session: EngineSession;
 }
 
-// The tab that holds the handle, with its session. UNKNOWN_HANDLE when no tab holds it;
-// ENGINE_NOT_READY when the tab has no session yet (its engine is still loading or restarting).
+// The prefix every doc handle carries on the wire (the generated schemas require ^doc_). The tab holds
+// the bare engine handle; the tools return and accept the prefixed form.
+export const DOC_PREFIX = 'doc_';
+
+export function docHandleOf(handle: string): string {
+  return `${DOC_PREFIX}${handle}`;
+}
+
+// The tab that holds the handle, with its session. INVALID_ARGS when the handle lacks the prefix;
+// UNKNOWN_HANDLE when no tab holds it; ENGINE_NOT_READY when the tab has no session yet (its engine
+// is still loading or restarting).
 export function documentFor(tabs: TabState, handle: unknown): OpenDocument {
-  const tab =
-    typeof handle === 'string' ? tabs.tabs.find((held) => held.handle === handle) : undefined;
+  if (typeof handle !== 'string' || !handle.startsWith(DOC_PREFIX)) {
+    throw new ToolRefusal('INVALID_ARGS', 'doc');
+  }
+  const bare = handle.slice(DOC_PREFIX.length);
+  const tab = tabs.tabs.find((held) => held.handle === bare);
   if (tab === undefined) {
     throw new ToolRefusal('UNKNOWN_HANDLE', 'no open document has this doc handle');
   }
@@ -49,7 +61,7 @@ export function documentFor(tabs: TabState, handle: unknown): OpenDocument {
 export async function listDocuments({ tabs }: ToolCall): Promise<Record<string, unknown>> {
   return {
     documents: tabs.tabs.map((tab) => ({
-      doc: tab.handle,
+      doc: docHandleOf(tab.handle),
       file_name: tab.name,
       pages: tab.pages,
       dirty: tab.dirty,

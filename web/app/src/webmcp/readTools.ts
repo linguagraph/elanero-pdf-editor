@@ -137,15 +137,25 @@ const search: ToolHandler = async (call) => {
     whole_word: call.args.whole_word === true,
     regex: false,
   };
+  const stamp = stampOf('search', doc);
+  // The walk stops once it holds the cursor's window plus one hit: that extra hit says whether a next
+  // cursor is due, and the hits past it are never read. Each call walks from page 0 again (the
+  // engine keeps no walk state), but never past the window it answers.
+  const { i } = decodeCursor(call.args.cursor, stamp);
+  const enough = i + LIST_LIMIT + 1;
   const hits: { page: number; text: string; context: string; quads: unknown }[] = [];
-  for await (const slice of doc.session.rpc.chunked(
+  walk: for await (const slice of doc.session.rpc.chunked(
     'text.search',
     { handle: doc.tab.handle, query, options, start_page: 0, budget_ms: SEARCH_BUDGET_MS },
     { signal: call.signal },
   )) {
-    for (const hit of slice.hits) if (allowed.has(hit.page)) hits.push(hit);
+    for (const hit of slice.hits) {
+      if (!allowed.has(hit.page)) continue;
+      hits.push(hit);
+      if (hits.length >= enough) break walk;
+    }
   }
-  const { rows, nextCursor } = windowOf(hits, call, stampOf('search', doc), LIST_LIMIT);
+  const { rows, nextCursor } = windowOf(hits, call, stamp, LIST_LIMIT);
   return readResult(
     {
       hits: rows.map((hit) => ({
@@ -175,6 +185,7 @@ const getMetadata: ToolHandler = async (call) => {
     },
     pdf_version: info.pdf_version,
     pages: info.page_count,
+    has_forms: info.has_forms,
     has_signatures: info.has_signatures,
     is_tagged: info.is_tagged,
     encrypted: info.encrypted,
