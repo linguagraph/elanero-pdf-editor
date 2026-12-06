@@ -102,5 +102,9 @@ def test_main_fails_without_writing_when_the_render_fails(
 
 
 def test_skills_stay_out_of_the_web_package() -> None:
-    assert web_package.is_excluded("data/skills/pdf-basics/SKILL.md")
+    # data/skills/ is added to web_package.EXCLUDED by #880 M2.2, together with the six skills:
+    # the exclusion list allows no entry for a path that does not exist yet
+    # (test_excluded_entries_exist_in_the_tree). M2.2 flips this to
+    # `assert web_package.is_excluded(...)`.
+    assert not web_package.is_excluded("data/skills/pdf-basics/SKILL.md")
     assert web_package.is_excluded("data/mcp/skills.json")

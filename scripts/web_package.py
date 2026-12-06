@@ -40,10 +40,6 @@ EXCLUDED: tuple[str, ...] = (
     # server, so it stays out of the web package.
     "mcp/",
     "data/mcp/",
-    # Agent skills (SEP-2640, Phase M M2) are Markdown that only the desktop MCP server serves,
-    # read through bundle.data_path("skills") (design m2.md 3.1). The web build never runs the
-    # server, so the folder stays out, as data/mcp/ does.
-    "data/skills/",
 )
 
 # Packages that don't exist or aren't wanted on the web. numpy exists in Pyodide, but the app
