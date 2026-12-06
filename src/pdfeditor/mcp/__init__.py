@@ -69,7 +69,12 @@ def bundled_skills() -> SkillCatalogue:
         log.warning("the bundled skills folder is missing; no skill will be served")
         return SkillCatalogue.empty()
     # The manifest sits beside tools.json (D58). A missing one is logged by load and serves none.
-    return SkillCatalogue.load(root, root.parent / "mcp" / "skills.json")
+    try:
+        return SkillCatalogue.load(root, root.parent / "mcp" / "skills.json")
+    except OSError:
+        # Fixed message: the OS error can carry a path. A raise here would stop run_stdio.
+        log.warning("the bundled skills could not be read; no skill will be served")
+        return SkillCatalogue.empty()
 
 
 def build_server(
