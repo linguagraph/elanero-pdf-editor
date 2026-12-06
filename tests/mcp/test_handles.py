@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sys
@@ -11,12 +12,14 @@ from typing import Any
 
 import pytest
 
+from pdfeditor.core import engine_lock
 from pdfeditor.core.jobs import CancelToken
 from pdfeditor.mcp import ServerConfig, handles
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.paths import FilePolicy
+from pdfeditor.mcp.tools import action_tools
 
 pytestmark = pytest.mark.desktop_only
 
@@ -302,3 +305,110 @@ def test_a_junction_that_appears_after_the_check_is_refused_and_closed(
     finally:
         if os.path.isjunction(sub):
             os.rmdir(sub)  # removes the junction only, not what it points to
+
+
+def test_a_failed_open_evicts_nothing(
+    make_core: Callable[..., McpCore],
+    folder: Path,
+    copies: Callable[[int], list[Path]],
+    fixture_pdf: Callable[[str], Path],
+) -> None:
+    """The victims are dropped only after the open passes (design 908-pr903, 2.3)."""
+    core = make_core(max_docs=1)
+    (clean,) = copies(1)
+    handle = _open(core, clean)
+    shutil.copyfile(fixture_pdf("encrypted"), folder / "encrypted.pdf")
+
+    _refused(core, "open_document", "ENCRYPTED_NOT_SUPPORTED", path=str(folder / "encrypted.pdf"))
+
+    assert core.handles.get(handle)  # still open: nothing was evicted
+    assert [d["doc"] for d in _call(core, "list_documents")["documents"]] == [handle]
+
+
+def test_a_page_cap_refusal_after_eviction_keeps_the_open_document(
+    make_core: Callable[..., McpCore],
+    copies: Callable[[int], list[Path]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, second = copies(2)
+    core = make_core(max_docs=1)
+    handle = _open(core, first)
+    monkeypatch.setattr(handles, "MAX_PAGES", 1)
+
+    _refused(core, "open_document", "TOO_MANY_PAGES", path=str(second))
+
+    assert _call(core, "list_documents")["documents"][0]["doc"] == handle
+
+
+def test_close_all_closes_every_document_past_a_failing_close(
+    make_core: Callable[..., McpCore],
+    copies: Callable[[int], list[Path]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    core = make_core()
+    for path in copies(3):
+        _open(core, path)
+    first, second, third = core.handles.entries()
+    leaked = RuntimeError("C:/secret/a.pdf")  # its text must not reach the log
+
+    def failing_close() -> None:
+        raise leaked
+
+    monkeypatch.setattr(first.session, "close", failing_close)
+    closed = []
+    for entry in (second, third):
+        real_close = entry.session.close
+        monkeypatch.setattr(entry.session, "close", lambda real=real_close: closed.append(real()))
+    caplog.set_level(logging.WARNING, logger="pdfeditor.mcp.handles")
+
+    core.handles.close_all()
+
+    assert core.handles.entries() == []
+    assert len(closed) == 2  # the two after the failing one were still closed
+    (record,) = (r for r in caplog.records if r.levelno == logging.WARNING)
+    assert first.handle in record.getMessage()
+    assert "RuntimeError" in record.getMessage()
+    assert "C:/secret" not in caplog.text
+
+
+def test_mcp_core_close_still_collects_after_a_failing_close(
+    make_core: Callable[..., McpCore],
+    copies: Callable[[int], list[Path]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    core = make_core()
+    _open(core, copies(1)[0])
+    (entry,) = core.handles.entries()
+
+    def failing_close() -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(entry.session, "close", failing_close)
+    collected: list[bool] = []
+    monkeypatch.setattr(engine_lock, "collect", lambda: collected.append(True))
+
+    core.close()
+
+    assert collected == [True]
+
+
+def test_a_page_edit_shows_in_the_list_and_in_a_reopen(
+    folder: Path, copies: Callable[[int], list[Path]]
+) -> None:
+    folder.mkdir(exist_ok=True)
+    core = McpCore(
+        ServerConfig(allowed_dirs=(folder,)),
+        (*catalogue_module.TOOLS, *action_tools()),
+    )
+    try:
+        (path,) = copies(1)
+        handle = _open(core, path)
+        pages_before = _call(core, "list_documents")["documents"][0]["pages"]
+
+        _call(core, "pages_duplicate", doc=handle, pages=[0])
+
+        assert _call(core, "list_documents")["documents"][0]["pages"] == pages_before + 1
+        assert _call(core, "open_document", path=str(path))["pages"] == pages_before + 1
+    finally:
+        core.close()

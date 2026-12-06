@@ -8,15 +8,20 @@ from __future__ import annotations
 
 from pdfeditor.mcp.core import CallContext, ToolOutcome
 
+TITLE_LIMIT = 1024  # characters; a longer title is cut and title_truncated is set
+
 
 def open_document(ctx: CallContext) -> ToolOutcome:
     entry = ctx.core.handles.open(ctx.arguments["path"])
-    info = entry.info
+    with entry.session.lock:  # live, so a reopen after edits reports the current state
+        info = entry.session.document.info()
+        title = entry.session.document.metadata().title
     structured = {
         "doc": entry.handle,
         "file_name": entry.source.name,
         "pages": info.page_count,
-        "title": entry.title,  # document content: labelled untrusted in M1.3a
+        "title": title[:TITLE_LIMIT],  # document content: labelled untrusted in M1.3a
+        "title_truncated": len(title) > TITLE_LIMIT,
         "encrypted": False,
         "has_forms": info.has_forms,
         "has_signatures": info.has_signatures,
@@ -30,13 +35,16 @@ def close_document(ctx: CallContext) -> ToolOutcome:
 
 
 def list_documents(ctx: CallContext) -> ToolOutcome:
-    documents = [
-        {
-            "doc": entry.handle,
-            "file_name": entry.source.name,
-            "pages": entry.info.page_count,
-            "dirty": entry.unsaved,
-        }
-        for entry in ctx.core.handles.entries()
-    ]
+    documents = []
+    for entry in ctx.core.handles.entries():
+        with entry.session.lock:  # the page count after any edit, not the count at open
+            pages = entry.session.document.page_count
+        documents.append(
+            {
+                "doc": entry.handle,
+                "file_name": entry.source.name,
+                "pages": pages,
+                "dirty": entry.unsaved,
+            }
+        )
     return ToolOutcome({"documents": documents}, text=f"{len(documents)} open.")
