@@ -34,8 +34,8 @@ thing.
   incremental update. The signatures stay in the file.
 - A save that needs a full rewrite of a signed document is refused with `SAVE_FAILED` (a signature
   reason), before anything is written. The file is never saved without its signatures.
-- Redaction apply is refused on a signed document before it changes anything. `document_sanitize` needs
-  is refused up front on a signed document (`REFUSED`, reason signed), before anything changes.
+- Redaction apply is refused on a signed document before it changes anything. `document_sanitize` is
+  refused up front on a signed document, before anything changes (`REFUSED`, reason signed_document).
 - `optimize_to_file` writes a copy without the signatures, and its result says so. Ask the user before
   you make such a copy of a signed file.
 - Page changes, comment changes and other incremental edits on a signed file stay in the file, and
