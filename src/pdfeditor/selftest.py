@@ -673,7 +673,9 @@ def _checks(workdir: Path) -> list[tuple[str, Check]]:
         if not sdk_version.startswith("2.3."):
             raise AssertionError(f"mcp {sdk_version}, expected 2.3.x (metadata not bundled?)")
         expected = len(json.loads(data_path("mcp", "tools.json").read_text("utf-8"))["tools"])
-        folder = workdir / "mcp"
+        # The server refuses 8.3 short names (PROGRA~1). %TEMP% on CI runners is one
+        # (C:\Users\RUNNER~1\...), so the folder is spelled out in full first.
+        folder = _long_path(workdir) / "mcp"
         folder.mkdir(parents=True, exist_ok=True)
         sample = folder / "mcp-selftest.pdf"
         sample.write_bytes(data_path("selftest.pdf").read_bytes())
@@ -731,6 +733,20 @@ def _checks(workdir: Path) -> list[tuple[str, Check]]:
         ("translation", translation),
         ("MCP server", mcp_server),
     ]
+
+
+def _long_path(path: Path) -> Path:
+    """``path`` with every 8.3 short name expanded (Windows only; elsewhere it is returned as is).
+    Temp folders on Windows CI runners are short-named, and the MCP file policy refuses them."""
+    if sys.platform != "win32":  # a platform check, so mypy skips the Windows-only calls
+        return path
+    import ctypes
+
+    size = 32768  # the longest path Windows can hold
+    buffer = ctypes.create_unicode_buffer(size)
+    kernel32 = ctypes.WinDLL("kernel32")
+    written = kernel32.GetLongPathNameW(str(path), buffer, size)
+    return Path(buffer.value) if 0 < written < size else path
 
 
 def _sample_ttf() -> bytes:
