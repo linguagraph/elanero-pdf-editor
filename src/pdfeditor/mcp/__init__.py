@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from mcp.server.lowlevel import Server
 
     from pdfeditor.mcp.catalogue import ToolDef
+    from pdfeditor.mcp.core import McpCore
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,13 +33,12 @@ class ServerConfig:
     clock: Callable[[], float] = time.monotonic  # injected in tests
 
 
-def build_server(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> Server[Any]:
-    """A ready-to-run SDK server. The SDK is imported here, not at package import, so the core
-    and its tests run without it. ``tools`` lets a test supply its own tool table; the real
-    table is filtered by the default engine's and the platform's capabilities (D8, D31)."""
+def build_core(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> McpCore:
+    """The request pipeline for ``config``. The real table is filtered by the default engine's and
+    the platform's capabilities (D8, D31). Building it imports the engine, so the stdio transport
+    calls it only after it has claimed the standard streams (m3.md D38)."""
     from pdfeditor.mcp.catalogue import visible
     from pdfeditor.mcp.core import McpCore
-    from pdfeditor.mcp.sdk import create_server
     from pdfeditor.model import platform
 
     if tools is None:
@@ -49,5 +49,13 @@ def build_server(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -
         def offered(tool: ToolDef) -> bool:
             return visible(tool, engine_caps, platform_caps)
 
-        return create_server(McpCore(config, None, offered))
-    return create_server(McpCore(config, tools))
+        return McpCore(config, None, offered)
+    return McpCore(config, tools)
+
+
+def build_server(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> Server[Any]:
+    """A ready-to-run SDK server. The SDK is imported here, not at package import, so the core
+    and its tests run without it. ``tools`` lets a test supply its own tool table."""
+    from pdfeditor.mcp.sdk import create_server
+
+    return create_server(build_core(config, tools))

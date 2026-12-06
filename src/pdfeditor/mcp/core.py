@@ -172,6 +172,11 @@ class McpCore:
         }
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-engine")
         self._last_collect = float("-inf")
+        self._running: str | None = None
+
+    def running_tool(self) -> str | None:
+        """The tool whose handler is running, or None. The shutdown deadline reads it (m3 2.3)."""
+        return self._running
 
     def list_tools(self) -> list[dict[str, Any]]:
         """Every tool, sorted by name, so two servers built alike answer with identical bytes."""
@@ -221,7 +226,11 @@ class McpCore:
             # starts: an action would otherwise change the document with no response (design 2.13).
             token.check()
             context = CallContext(tool, args, client, sink, token, self, answer)
-            outcome = _resolve(tool.handler)(context)  # step 7
+            self._running = tool.name
+            try:
+                outcome = _resolve(tool.handler)(context)  # step 7
+            finally:
+                self._running = None
         except (NeedConfirmation, ProtocolFault):
             raise  # answers for the SDK adapter, not tool errors (D1)
         except Exception as exc:

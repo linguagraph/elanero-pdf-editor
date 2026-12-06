@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from pdfeditor import app
+from pdfeditor.core import crash_report
 
 pytestmark = pytest.mark.desktop_only
 
@@ -20,13 +21,13 @@ def test_setup_logging_writes_file(tmp_path: Path) -> None:
 
 
 def test_crash_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(app, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(crash_report, "data_dir", lambda: tmp_path)
     try:
         raise ValueError("boom")
     except ValueError:
         exc_type, exc, tb = sys.exc_info()
         assert exc_type is not None and exc is not None
-        report = app.write_crash_report(exc_type, exc, tb)
+        report = crash_report.write_crash_report(exc_type, exc, tb)
     text = report.read_text(encoding="utf-8")
     assert "ValueError: boom" in text
     assert report.parent == tmp_path / "crashes"
