@@ -81,6 +81,7 @@ def test_a_missing_skill_file_is_an_error(tmp_path: Path) -> None:
         "---\nname: x\n# never closed\n",
         "---\n- a list\n- not a mapping\n---\n",
         "---\nname: x\nissued: 2026-01-01\n---\n",  # YAML dates are not JSON
+        "---\nname: x\ndescription: a: b\n---\n",  # invalid YAML: a YAMLError, not a ValueError
     ],
 )
 def test_a_header_that_cannot_be_served_is_an_error(tmp_path: Path, text: str) -> None:
@@ -102,9 +103,5 @@ def test_main_fails_without_writing_when_the_render_fails(
 
 
 def test_skills_stay_out_of_the_web_package() -> None:
-    # data/skills/ is added to web_package.EXCLUDED by #880 M2.2, together with the six skills:
-    # the exclusion list allows no entry for a path that does not exist yet
-    # (test_excluded_entries_exist_in_the_tree). M2.2 flips this to
-    # `assert web_package.is_excluded(...)`.
-    assert not web_package.is_excluded("data/skills/pdf-basics/SKILL.md")
+    assert web_package.is_excluded("data/skills/pdf-basics/SKILL.md")
     assert web_package.is_excluded("data/mcp/skills.json")

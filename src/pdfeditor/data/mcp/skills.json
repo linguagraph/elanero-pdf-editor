@@ -1,1 +1,32 @@
-{}
+{
+  "elanero/forms-and-signatures-safety": {
+    "description": "What Elanero does and does not do with PDF forms and digital signatures. Covers reading form fields, the rule against flattening, how saves keep or refuse signatures, which tools invalidate signatures, and that no tool signs a document.",
+    "license": "AGPL-3.0-or-later",
+    "name": "forms-and-signatures-safety"
+  },
+  "elanero/page-assembly": {
+    "description": "Change the page structure of a PDF with Elanero. Covers inserting, deleting, moving, rotating, duplicating, replacing and cropping pages, page labels, and creating new PDFs by merging, splitting or extracting pages.",
+    "license": "AGPL-3.0-or-later",
+    "name": "page-assembly"
+  },
+  "elanero/pdf-basics": {
+    "description": "Start here for any task that opens, reads, edits or saves a PDF with the Elanero tools. Covers the open, read, change and save workflow, doc handles, allowed folders, page numbering, and an index of the other Elanero skills.",
+    "license": "AGPL-3.0-or-later",
+    "name": "pdf-basics"
+  },
+  "elanero/redaction": {
+    "description": "Permanently remove text or areas from a PDF with Elanero. Covers marking, reviewing marks, applying them, reading the leak report, what to do when text is left behind, and verifying the result before saving.",
+    "license": "AGPL-3.0-or-later",
+    "name": "redaction"
+  },
+  "elanero/review-and-comments": {
+    "description": "Read, summarise, add, reply to, change and remove the comments, highlights and marks on a PDF with Elanero, including importing comments from an XFDF file.",
+    "license": "AGPL-3.0-or-later",
+    "name": "review-and-comments"
+  },
+  "elanero/search-ocr-export": {
+    "description": "Find text in a PDF, recognise the text of scanned pages with OCR, and write new files as text, Word or HTML exports, page images or smaller optimized copies. Covers the limits, progress and cancellation of long jobs.",
+    "license": "AGPL-3.0-or-later",
+    "name": "search-ocr-export"
+  }
+}
