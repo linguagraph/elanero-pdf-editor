@@ -14,7 +14,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
+import stat
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -128,6 +131,9 @@ class SkillCatalogue:
                 loaded.append(_load_skill(folder, frontmatter))
             except _Refused as refusal:
                 log.warning("agent skill %s is left out: %s", folder.name, refusal)
+            except OSError:
+                # The message is fixed: the OS error can carry a file name, so it is not logged.
+                log.warning("agent skill %s is left out: a file could not be read", folder.name)
         files = {file.uri: file for item in loaded for file in item.files}
         dir_uris = {uri for item in loaded for uri in item.dirs}
         nodes = {file.uri: Child(file.uri, _leaf(file.uri), MARKDOWN) for file in files.values()}
@@ -228,9 +234,15 @@ def _read_manifest(path: Path) -> dict[str, Any] | None:
 
 
 def _is_link(path: Path) -> bool:
-    """A symbolic link or a Windows directory junction. ``is_symlink`` is False for a junction,
-    and ``rglob`` follows one, so a junction must be refused too."""
-    return path.is_symlink() or path.is_junction()
+    """A symbolic link or, on Windows, a reparse point such as a directory junction.
+    ``is_symlink`` is False for a junction, and ``rglob`` follows one, so it must be refused too.
+    The reparse attribute is read directly, so this works on every supported Python."""
+    if path.is_symlink():
+        return True
+    if sys.platform != "win32":
+        return False
+    attributes = getattr(os.lstat(path), "st_file_attributes", 0)
+    return bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def _load_skill(folder: Path, manifest: Mapping[str, Any]) -> _Loaded:
@@ -251,8 +263,8 @@ def _load_skill(folder: Path, manifest: Mapping[str, Any]) -> _Loaded:
     files = [path for path in paths if path.is_file()]
     if any(path.suffix != ".md" for path in files):
         raise _Refused("contains a file that is not Markdown")
-    if len(files) > MAX_FILES:
-        raise _Refused("has too many files")
+    if len(paths) > MAX_FILES:  # directories count too, so many empty folders are bounded
+        raise _Refused("has too many files or folders")
     if sum(path.stat().st_size for path in files) > MAX_BYTES:
         raise _Refused("is too large")
     base = f"{SKILL_ROOT}/{name}"

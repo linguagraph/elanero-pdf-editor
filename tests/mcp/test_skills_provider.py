@@ -223,7 +223,6 @@ def test_a_symbolic_link_leaves_the_skill_out(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="mklink /J makes a Windows junction")
-@pytest.mark.skipif(not hasattr(Path, "is_junction"), reason="Path.is_junction needs Python 3.12")
 def test_a_junction_leaves_the_skill_out(tmp_path: Path) -> None:
     root, manifest = _tree(tmp_path, [])
     outside = tmp_path / "outside"
@@ -239,6 +238,46 @@ def test_a_junction_leaves_the_skill_out(tmp_path: Path) -> None:
     catalogue = _load(root, manifest)
     assert catalogue.skills == ()
     assert _code(lambda: catalogue.read(f"{BASE}/linked/j/secret.md")) == INVALID_PARAMS
+
+
+def test_a_file_that_cannot_be_read_leaves_only_its_skill_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, manifest = _tree(tmp_path, ["pdf-basics"])
+    _skill(root, "bad", {"broken.md": b"x"})
+    _write_manifest(manifest, "bad")
+    original = Path.read_bytes
+
+    def read_bytes(self: Path) -> bytes:
+        if self.name == "broken.md":
+            raise OSError(f"cannot read {self}")
+        return original(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    with caplog.at_level(logging.WARNING):
+        catalogue = _load(root, manifest)
+
+    assert _uris(catalogue) == [f"{BASE}/pdf-basics/SKILL.md"]
+    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].getMessage() == ("agent skill bad is left out: a file could not be read")
+    assert "broken.md" not in caplog.text
+
+
+def test_empty_directories_count_against_the_file_limit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    root, manifest = _tree(tmp_path, ["pdf-basics"])
+    folder = _skill(root, "bad")
+    for index in range(MAX_FILES):  # SKILL.md plus 512 folders is 513 entries
+        (folder / f"d{index:03d}").mkdir()
+    _write_manifest(manifest, "bad")
+
+    with caplog.at_level(logging.WARNING):
+        catalogue = _load(root, manifest)
+
+    assert _uris(catalogue) == [f"{BASE}/pdf-basics/SKILL.md"]
+    assert any("bad is left out" in record.getMessage() for record in caplog.records)
 
 
 def test_traversal_uris_only_miss(tmp_path: Path) -> None:
