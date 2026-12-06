@@ -37,7 +37,10 @@ def header(text: str, source: str) -> dict[str, Any]:
         end = lines.index(DELIMITER, 1)
     except ValueError:
         raise ValueError(f"{source}: frontmatter is not closed") from None
-    data = yaml.safe_load("\n".join(lines[1:end]))
+    try:
+        data = yaml.safe_load("\n".join(lines[1:end]))
+    except yaml.YAMLError:
+        raise ValueError(f"{source}: frontmatter is not valid YAML") from None
     if not isinstance(data, dict):
         raise ValueError(f"{source}: frontmatter is not a mapping")
     try:

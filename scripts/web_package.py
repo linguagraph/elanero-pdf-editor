@@ -40,6 +40,10 @@ EXCLUDED: tuple[str, ...] = (
     # server, so it stays out of the web package.
     "mcp/",
     "data/mcp/",
+    # The agent skills (M2) are read only by the MCP server, so they stay out of the web package
+    # too (m2.md 3.6, D62). The folder exists from M2.2 on: test_excluded_entries_exist_in_the_tree
+    # needs an entry to match files.
+    "data/skills/",
 )
 
 # Packages that don't exist or aren't wanted on the web. numpy exists in Pyodide, but the app
