@@ -225,4 +225,5 @@ source_modules = [
 ]
 forbidden_modules = ["pdfeditor.mcp"]
 # The dispatch in app.run is the one sanctioned entry; __main__ reaches the server only through it.
-ignore_imports = ["pdfeditor.app -> pdfeditor.mcp.stdio"]
+# selftest runs the server in-process through the SDK client (m3.md 3.2, D47): a sanctioned import.
+ignore_imports = ["pdfeditor.app -> pdfeditor.mcp.stdio", "pdfeditor.selftest -> pdfeditor.mcp"]

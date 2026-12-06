@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 GENERATED = ROOT / "build" / "generated"
@@ -108,6 +108,10 @@ a = Analysis(
         "winrt.windows.foundation.collections",
         # The MCP server's anyio picks its backend by name at run time (the stdio transport).
         "anyio._backends._asyncio",
+        # The MCP tools are imported by name at run time (mcp/core.py _resolve, from the
+        # catalogue's "module:function" strings), so static analysis misses them: lifecycle,
+        # read, service and action tools alike. Every module of the package ships.
+        *collect_submodules("pdfeditor.mcp"),
     ],
     excludes=QT_EXCLUDES + DEV_EXCLUDES,
     noarchive=False,

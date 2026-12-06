@@ -18,8 +18,7 @@ from pathlib import Path
 import pikepdf
 import pypdfium2 as pdfium
 import pytest
-
-from tests.mcp.stdio_driver import ENVELOPE, StdioServer
+from mcp_stdio_check import ENVELOPE, StdioServer
 
 pytestmark = pytest.mark.desktop_only
 
