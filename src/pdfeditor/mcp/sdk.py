@@ -14,12 +14,14 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+import anyio
 from mcp import types
 from mcp.server.caching import CacheHint
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import MCPError
+from mcp.shared.message import SessionMessage
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
 from pdfeditor import __version__
@@ -245,14 +247,46 @@ def _tool_result(outcome: ToolOutcome) -> types.CallToolResult:
     return types.CallToolResult(content=content, structured_content=dict(outcome.structured))
 
 
-async def run_stdio(make_core: Callable[[], McpCore], close: Callable[[McpCore], None]) -> None:
+async def run_stdio(
+    make_core: Callable[[], McpCore], close: Callable[[McpCore], None], drain_seconds: float
+) -> None:
     """Serve one stdio connection until its stdin reaches EOF (m3.md 2.3 step 7). The SDK claims
     fd 0 and fd 1 first (D38), so ``make_core`` runs, and imports the engine, only after the claim.
     ``close`` replaces ``core.close()`` so the caller can bound it with a deadline (D43)."""
     async with stdio_server() as (read, write):
         core = make_core()
         server = create_server(core)
+        owed = 0  # requests read from the wire and not yet answered on it
+        to_server, server_in = anyio.create_memory_object_stream[SessionMessage | Exception](0)
+        server_out, from_server = anyio.create_memory_object_stream[SessionMessage](0)
+
+        async def pump_in() -> None:
+            # The SDK cancels in-flight requests at EOF, so EOF waits up to drain_seconds for the
+            # answers still owed (owner decision A, m3.md 2.3 step 8).
+            nonlocal owed
+            async with to_server:
+                async for item in read:
+                    if isinstance(item, SessionMessage) and isinstance(
+                        item.message, types.JSONRPCRequest
+                    ):
+                        owed += 1
+                    await to_server.send(item)
+                with anyio.move_on_after(drain_seconds):
+                    while owed:
+                        await anyio.sleep(0.01)
+
+        async def pump_out() -> None:
+            nonlocal owed
+            async with write:
+                async for item in from_server:
+                    await write.send(item)
+                    if isinstance(item.message, types.JSONRPCResponse | types.JSONRPCError):
+                        owed -= 1
+
         try:
-            await server.run(read, write, server.create_initialization_options())
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(pump_in)
+                tg.start_soon(pump_out)
+                await server.run(server_in, server_out, server.create_initialization_options())
         finally:
             close(core)

@@ -101,15 +101,19 @@ def _config(options: argparse.Namespace) -> ServerConfig | None:
     )
 
 
-def _overdue() -> None:
-    log.error("The server did not finish shutting down within %d s; exiting.", SHUTDOWN_SECONDS)
+def _overdue(core: McpCore) -> None:
+    log.error(
+        "The server did not finish shutting down within %d s; exiting. Running tool: %s",
+        SHUTDOWN_SECONDS,
+        core.running_tool() or "none",
+    )
     os._exit(_EXIT_FATAL)
 
 
 def _close(core: McpCore) -> None:
     """Close the core, but no longer than the deadline (D43). A running action cannot be
     interrupted, so the deadline is the only way out of a stuck close."""
-    timer = threading.Timer(SHUTDOWN_SECONDS, _overdue)
+    timer = threading.Timer(SHUTDOWN_SECONDS, _overdue, args=(core,))
     timer.daemon = True
     timer.start()
     try:
@@ -182,5 +186,5 @@ def main(args: Sequence[str]) -> int:
 
     from pdfeditor.mcp import sdk
 
-    anyio.run(sdk.run_stdio, make_core, _close)
+    anyio.run(sdk.run_stdio, make_core, _close, SHUTDOWN_SECONDS)
     return 0

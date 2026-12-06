@@ -40,6 +40,40 @@ def test_thousand_requests_in_order(tmp_path: Path) -> None:
     assert time.perf_counter() - started < 60
 
 
+TIMING_CHILD = HERE / "stdio_timing_child.py"
+
+
+def _list_documents_request(request_id: int) -> dict[str, object]:
+    params = {"_meta": ENVELOPE, "name": "list_documents", "arguments": {}}
+    return {"jsonrpc": "2.0", "id": request_id, "method": "tools/call", "params": params}
+
+
+def test_request_sent_before_eof_is_answered(tmp_path: Path) -> None:
+    # The call takes half a second, so it is still running when stdin closes (owner decision A).
+    server = StdioServer(
+        ["--allow-dir", str(tmp_path)], command=[sys.executable, str(TIMING_CHILD), "slow"]
+    )
+    with server:
+        server.send(_list_documents_request(1))
+        server.close_stdin()
+        answer = server.read()  # the answer comes before the process ends its stdout
+        assert answer["id"] == 1
+        assert answer["result"]["isError"] is False
+        assert server.wait(timeout=30) == 0
+
+
+def test_deadline_names_the_running_tool(tmp_path: Path) -> None:
+    server = StdioServer(
+        ["--allow-dir", str(tmp_path)], command=[sys.executable, str(TIMING_CHILD), "stuck"]
+    )
+    with server:
+        server.send(_list_documents_request(1))  # never answered: the call never returns
+        server.close_stdin()
+        assert server.wait(timeout=30) == 1  # D43: the deadline ends the process with 1
+    assert "did not finish shutting down" in server.stderr
+    assert "Running tool: list_documents" in server.stderr
+
+
 def test_one_mebibyte_line(tmp_path: Path) -> None:
     with StdioServer(["--allow-dir", str(tmp_path)]) as server:
         answer = server.call("list_documents", {"pad": "x" * MIB})
