@@ -22,6 +22,8 @@ export interface DocumentTab {
   // The engine's undo and redo state, from its state events (W4.8 S1).
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  // The engine's history counter (its state events). A WebMCP cursor is bound to it (M5.2b).
+  readonly history: number;
   // True while a background task makes the document read-only (the engine's busy field).
   readonly busy: boolean;
   // True when the document was reopened from its autosave copy after an engine restart (W3.9). Its
@@ -40,7 +42,7 @@ export interface OpenedTab {
 }
 
 // The fields of the engine's document state that the tab shows (its state events, W4.8 S1).
-export type TabDocState = Pick<DocStateDto, 'dirty' | 'can_undo' | 'can_redo' | 'busy'>;
+export type TabDocState = Pick<DocStateDto, 'dirty' | 'can_undo' | 'can_redo' | 'busy' | 'history'>;
 
 export interface TabState {
   readonly tabs: readonly DocumentTab[];
@@ -63,6 +65,7 @@ export function addTab(state: TabState, opened: OpenedTab): TabState {
     contentEdit: opened.contentEdit === true,
     canUndo: false,
     canRedo: false,
+    history: 0,
     busy: false,
     restored: false,
   };
@@ -113,6 +116,7 @@ export function applyDocState(state: TabState, handle: string, doc: TabDocState)
     found.dirty === doc.dirty &&
     found.canUndo === doc.can_undo &&
     found.canRedo === doc.can_redo &&
+    found.history === doc.history &&
     found.busy === busy
   ) {
     return state;
@@ -121,7 +125,14 @@ export function applyDocState(state: TabState, handle: string, doc: TabDocState)
     ...state,
     tabs: state.tabs.map((tab) =>
       tab.handle === handle
-        ? { ...tab, dirty: doc.dirty, canUndo: doc.can_undo, canRedo: doc.can_redo, busy }
+        ? {
+            ...tab,
+            dirty: doc.dirty,
+            canUndo: doc.can_undo,
+            canRedo: doc.can_redo,
+            history: doc.history,
+            busy,
+          }
         : tab,
     ),
   };

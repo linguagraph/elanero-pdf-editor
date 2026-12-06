@@ -143,6 +143,7 @@ describe('applyDocState (W4.8 S1)', () => {
     dirty: false,
     can_undo: false,
     can_redo: false,
+    history: 0,
     busy: '',
     ...overrides,
   });

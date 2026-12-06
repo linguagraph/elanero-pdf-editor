@@ -259,7 +259,13 @@ describe('visibility and running', () => {
       );
     expect(enabled()).toBe(false);
     // A change: the engine's state event says it can undo now.
-    tabs = applyDocState(tabs, 'h1', { dirty: true, can_undo: true, can_redo: false, busy: '' });
+    tabs = applyDocState(tabs, 'h1', {
+      dirty: true,
+      can_undo: true,
+      can_redo: false,
+      busy: '',
+      history: 1,
+    });
     expect(enabled()).toBe(true);
     // The undo: the engine's state event says there is nothing left to undo.
     tabs = applyDocState(tabs, 'h1', {
@@ -267,6 +273,7 @@ describe('visibility and running', () => {
       can_undo: false,
       can_redo: true,
       busy: '',
+      history: 2,
     });
     expect(enabled()).toBe(false);
     expect(tabs.tabs[0]?.canRedo).toBe(true);
