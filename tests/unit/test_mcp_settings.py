@@ -75,6 +75,33 @@ def test_unreadable_file_gives_defaults(tmp_path: Path) -> None:
     assert mcp_settings.load(target) == McpSettings()
 
 
+def test_deeply_nested_file_gives_defaults_and_one_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # json.loads raises RecursionError here, which is a RuntimeError, not a ValueError.
+    target = tmp_path / "settings.json"
+    target.write_text("[" * 100000, encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="pdfeditor.mcp_settings"):
+        assert mcp_settings.load(target) == McpSettings()
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert str(target) not in warnings[0].getMessage()
+
+
+def test_data_folder_failure_gives_defaults_and_one_warning(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing_data_dir() -> Path:
+        raise OSError("data folder is read-only")
+
+    monkeypatch.setattr(mcp_settings, "data_dir", failing_data_dir)
+    with caplog.at_level(logging.WARNING, logger="pdfeditor.mcp_settings"):
+        assert mcp_settings.load() == McpSettings()
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "read-only" not in warnings[0].getMessage()
+
+
 def test_folder_rules(tmp_path: Path) -> None:
     assert mcp_settings.folder_problem(str(tmp_path)) is None
     assert mcp_settings.folder_problem("Contracts") == "not an absolute local path"
