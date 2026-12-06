@@ -12,6 +12,8 @@ export default tseslint.config(
       'src/rpc/generated.ts',
       // Generated from the bundled SVGs by scripts/generate-icons.ts.
       'src/theme/icons.generated.ts',
+      // Generated from the catalogue by scripts/make_web_mcp_tools.py (M5.2a).
+      'src/webmcp/tools.generated.ts',
       // Staged Pyodide files (scripts/stage_engine_assets.mjs): third-party, not our code.
       'public/engine-assets/',
     ],

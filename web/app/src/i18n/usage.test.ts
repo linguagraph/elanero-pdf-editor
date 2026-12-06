@@ -18,6 +18,7 @@ const NOT_SCANNED = [
   'theme/tokens.ts',
   'theme/tokens-css.ts',
   'theme/icons.generated.ts',
+  'webmcp/tools.generated.ts',
 ];
 
 function walk(dir: string): string[] {
