@@ -227,9 +227,15 @@ def _read_manifest(path: Path) -> dict[str, Any] | None:
     return data
 
 
+def _is_link(path: Path) -> bool:
+    """A symbolic link or a Windows directory junction. ``is_symlink`` is False for a junction,
+    and ``rglob`` follows one, so a junction must be refused too."""
+    return path.is_symlink() or path.is_junction()
+
+
 def _load_skill(folder: Path, manifest: Mapping[str, Any]) -> _Loaded:
     name = folder.name
-    if folder.is_symlink() or not folder.is_dir() or not _PLAIN.fullmatch(name):
+    if _is_link(folder) or not folder.is_dir() or not _PLAIN.fullmatch(name):
         raise _Refused("not a plain folder")
     meta = manifest.get(f"elanero/{name}")
     if not isinstance(meta, dict) or meta.get("name") != name:
@@ -238,8 +244,8 @@ def _load_skill(folder: Path, manifest: Mapping[str, Any]) -> _Loaded:
         raise _Refused("no SKILL.md")
     paths = sorted(folder.rglob("*"))
     relative = [path.relative_to(folder) for path in paths]
-    if any(path.is_symlink() for path in paths):
-        raise _Refused("contains a symbolic link")
+    if any(_is_link(path) for path in paths):
+        raise _Refused("contains a symbolic link or junction")
     if not all(_PLAIN.fullmatch(part) for path in relative for part in path.parts):
         raise _Refused("a name is not plain")
     files = [path for path in paths if path.is_file()]

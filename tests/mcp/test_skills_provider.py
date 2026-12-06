@@ -7,6 +7,8 @@ import hashlib
 import json
 import logging
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -218,6 +220,25 @@ def test_a_symbolic_link_leaves_the_skill_out(tmp_path: Path) -> None:
     except OSError:
         pytest.skip("creating a symbolic link needs developer mode on Windows")
     assert _load(root, manifest).skills == ()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="mklink /J makes a Windows junction")
+@pytest.mark.skipif(not hasattr(Path, "is_junction"), reason="Path.is_junction needs Python 3.12")
+def test_a_junction_leaves_the_skill_out(tmp_path: Path) -> None:
+    root, manifest = _tree(tmp_path, [])
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.md").write_bytes(b"secret")
+    folder = _skill(root, "linked")
+    _write_manifest(manifest, "linked")
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(folder / "j"), str(outside)],
+        check=True,
+        capture_output=True,
+    )
+    catalogue = _load(root, manifest)
+    assert catalogue.skills == ()
+    assert _code(lambda: catalogue.read(f"{BASE}/linked/j/secret.md")) == INVALID_PARAMS
 
 
 def test_traversal_uris_only_miss(tmp_path: Path) -> None:
