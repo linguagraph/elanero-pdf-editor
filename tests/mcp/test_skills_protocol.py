@@ -212,3 +212,55 @@ def test_a_bad_cursor_is_invalid_params() -> None:
         return failure.value.error.code
 
     assert _run(scenario) == INVALID_PARAMS
+
+
+def test_a_directory_cursor_replayed_on_another_directory_is_invalid_params(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two children per page, so the six bundled skill folders page across the root directory.
+    monkeypatch.setattr("pdfeditor.mcp.skills.CHILDREN_PER_PAGE", 2)
+
+    async def scenario(client: Any) -> tuple[int, int, int]:
+        first = await _call(client, "resources/directory/read", {"uri": BASE})
+        token = first["nextCursor"]
+        second = await _call(client, "resources/directory/read", {"uri": BASE, "cursor": token})
+        with pytest.raises(MCPError) as failure:
+            await _call(
+                client, "resources/directory/read", {"uri": f"{BASE}/pdf-basics", "cursor": token}
+            )
+        return len(first["resources"]), len(second["resources"]), failure.value.error.code
+
+    first_len, second_len, code = _run(scenario)
+
+    assert first_len == second_len == 2
+    assert code == INVALID_PARAMS
+
+
+def test_a_directory_read_on_a_skill_md_uri_is_invalid_params() -> None:
+    async def scenario(client: Any) -> int:
+        with pytest.raises(MCPError) as failure:
+            await _call(client, "resources/directory/read", {"uri": ENTRY})
+        return failure.value.error.code
+
+    assert _run(scenario) == INVALID_PARAMS
+
+
+def test_a_permission_error_from_the_catalogue_load_leaves_the_server_running_with_no_skills(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(root: Path, manifest: Path) -> Any:
+        raise PermissionError(13, "denied", str(manifest))
+
+    monkeypatch.setattr("pdfeditor.mcp.skills.SkillCatalogue.load", refuse)
+
+    async def scenario(client: Any) -> tuple[list[Any], list[Any]]:
+        listed = (await _call(client, "skills/list"))["skills"]
+        tools = await client.list_tools()
+        return listed, tools.tools
+
+    with caplog.at_level("WARNING", logger="pdfeditor.mcp"):
+        listed, tools = _run(scenario)
+
+    assert listed == []
+    assert tools
+    assert "the bundled skills could not be read" in caplog.text
