@@ -15,9 +15,9 @@ import time
 from typing import IO
 
 import pytest
+from mcp_stdio_check import ENVELOPE
 
 from pdfeditor.mcp import parent_watch
-from tests.mcp.stdio_driver import ENVELOPE
 
 pytestmark = pytest.mark.desktop_only
 

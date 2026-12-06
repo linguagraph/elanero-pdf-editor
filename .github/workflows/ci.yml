@@ -348,6 +348,10 @@ jobs:
       # Our own launcher: the prebuilt one is flagged by antivirus (#90). MSVC is on the image.
       - run: uv run python scripts/build_bootloader.py
       - run: uv run python scripts/build_exe.py --all --clean-env --no-window-check
+      # The stdio checks of the MCP server on both frozen builds (m3.md 3.3, D45): the carried
+      # checks run on every app change here, not only by hand.
+      - name: MCP stdio checks on both frozen builds
+        run: uv run python scripts/mcp_stdio_check.py --node --exe dist/Elanero.exe --exe dist/Elanero/Elanero.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: elanero-exe

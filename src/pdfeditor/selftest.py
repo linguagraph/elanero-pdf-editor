@@ -657,6 +657,51 @@ def _checks(workdir: Path) -> list[tuple[str, Check]]:
             raise AssertionError("DPAPI round trip failed")
         return "text cleanup and DPAPI round trip OK"
 
+    def mcp_server() -> str:
+        """The MCP server core, in-process through the SDK's own client (m3.md 3.2, D47). The
+        frozen SDK, its copied metadata, the bundled tool schemas and jsonschema are all used
+        here. The pipes are checked by the build job instead (scripts/mcp_stdio_check.py)."""
+        import asyncio
+        import json
+        from importlib.metadata import version
+
+        from mcp.client import Client
+
+        from pdfeditor.mcp import ServerConfig, build_server
+
+        sdk_version = version("mcp")
+        if not sdk_version.startswith("2.3."):
+            raise AssertionError(f"mcp {sdk_version}, expected 2.3.x (metadata not bundled?)")
+        expected = len(json.loads(data_path("mcp", "tools.json").read_text("utf-8"))["tools"])
+        folder = workdir / "mcp"
+        folder.mkdir(parents=True, exist_ok=True)
+        sample = folder / "mcp-selftest.pdf"
+        sample.write_bytes(data_path("selftest.pdf").read_bytes())
+
+        async def scenario() -> int:
+            server = build_server(ServerConfig(allowed_dirs=(folder,)))
+            async with Client(server, mode="auto") as client:
+                info = client.server_info
+                if info is None or info.name != "elanero" or info.version != __version__:
+                    raise AssertionError(f"server/discover said {info}")
+                tools = await client.list_tools()
+                if len(tools.tools) != expected:
+                    raise AssertionError(f"{len(tools.tools)} tools, tools.json has {expected}")
+                opened = await client.call_tool("open_document", {"path": str(sample)})
+                doc = (opened.structured_content or {})["doc"]
+                text = await client.call_tool("get_text", {"doc": doc, "pages": [0]})
+                if "lazy dog" not in json.dumps(text.structured_content):
+                    raise AssertionError("get_text did not return the sample's text")
+                await client.call_tool("close_document", {"doc": doc})
+                bad = await client.call_tool("list_documents", {"unexpected": True})
+                code = (bad.structured_content or {}).get("code")
+                if not bad.is_error or code != "INVALID_ARGS":
+                    raise AssertionError(f"an unknown property gave {code!r}, not INVALID_ARGS")
+            return len(tools.tools)
+
+        count = asyncio.run(scenario())
+        return f"mcp {sdk_version}, {count} tools, discover + open + get_text + close OK"
+
     return [
         ("engine", engine),
         ("open bundled sample", open_sample),
@@ -684,6 +729,7 @@ def _checks(workdir: Path) -> list[tuple[str, Check]]:
         ("Microsoft Store updates", store_updates),
         ("instances", instances),
         ("translation", translation),
+        ("MCP server", mcp_server),
     ]
 
 
