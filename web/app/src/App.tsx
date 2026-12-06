@@ -40,6 +40,7 @@ import { StartPage } from './start/StartPage';
 import { DocumentTabs } from './tabs/DocumentTabs';
 import { type DocumentTab, neighbourTabId } from './tabs/tabState';
 import { useTabSession } from './engine/engineConnection';
+import { startWebMcp } from './webmcp/register';
 import { jobWorkerBootOptions } from './engine/bootOptions';
 import { startJobWorker } from './engine/start';
 import { createJobWorkerPool, type JobWorkerPool } from './engine/jobPool';
@@ -276,6 +277,13 @@ export function App({
   const [saveAsTab, setSaveAsTab] = useState<DocumentTab | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   const docs = useDocuments(engine, recentHandles);
+  // WebMCP tools (M5.2b): registered once, and only where the browser offers document.modelContext.
+  // The tools read the tabs as they are when a call runs, so the ref follows the latest state.
+  const webMcpTabs = useRef(docs.tabs);
+  useEffect(() => {
+    webMcpTabs.current = docs.tabs;
+  }, [docs.tabs]);
+  useEffect(() => startWebMcp({ tabs: () => webMcpTabs.current }), []);
   // The crop dialog's session (W4.11 S5): the form kept across Draw on page and Esc, and the box
   // drawn on a page, if any. A change of tab clears it and leaves the crop box tool.
   // The tab, and the tool, whose Edit or shape tool waits for the signed-document warning (W6.7a
