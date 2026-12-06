@@ -6,6 +6,7 @@ import asyncio
 import base64
 import io
 import shutil
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.read_tools import UNTRUSTED
+from pdfeditor.model.geometry import Rect
 from tests.mcp.harness import mcp_client
 
 pytestmark = pytest.mark.desktop_only
@@ -348,3 +350,115 @@ def test_render_page_dpi_schema_bounds_are_the_handler_constants() -> None:
         read_tools.RENDER_DPI_MAX,
         read_tools.RENDER_DPI_DEFAULT,
     )
+
+
+def test_a_cursor_from_another_handle_of_the_same_tool_is_invalid_args(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    # Two copies at two paths: two handles on the same content, both at undo version 0. The second
+    # file is a copy, so the page-range check cannot refuse the cursor before the handle check does.
+    folder = tmp_path / "two" / "allowed"
+    folder.mkdir(parents=True)
+    source = fixture_pdf("many_pages")
+    first_path = folder / "a.pdf"
+    second_path = folder / "b.pdf"
+    shutil.copyfile(source, first_path)
+    shutil.copyfile(source, second_path)
+    config = ServerConfig(allowed_dirs=(folder,))
+
+    async def scenario(client: Any) -> dict[str, tuple[dict, types.CallToolResult]]:
+        handle_a = await _open(client, first_path)
+        handle_b = await _open(client, second_path)
+        assert handle_a != handle_b
+        results: dict[str, tuple[dict, types.CallToolResult]] = {}
+        for tool, extra in (("get_text", {}), ("search", {"query": "needle"})):
+            first = await client.call_tool(tool, {"doc": handle_a, **extra})
+            token = (first.structured_content or {})["nextCursor"]
+            foreign = await client.call_tool(tool, {"doc": handle_b, **extra, "cursor": token})
+            control = await client.call_tool(tool, {"doc": handle_a, **extra, "cursor": token})
+            results[tool] = (foreign.structured_content or {}, control)
+        return results
+
+    results = _run(config, scenario)
+
+    for tool, (foreign, control) in results.items():
+        assert foreign == {"code": "INVALID_ARGS", "reason": "cursor", "retryable": False}, tool
+        # The control: the same cursor on its own handle still resumes, so the refusal is the
+        # handle check and not the cursor itself.
+        assert control.is_error is False, tool
+        assert "code" not in (control.structured_content or {}), tool
+
+
+def test_a_cursor_from_before_a_close_and_reopen_is_invalid_args(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+
+    async def scenario(client: Any) -> tuple[dict, dict, types.CallToolResult]:
+        old = await _open(client, path)
+        token = (await client.call_tool("get_text", {"doc": old})).structured_content["nextCursor"]
+        closed = await client.call_tool("close_document", {"doc": old})
+        new = await _open(client, path)  # the same file, a new random handle (handles.py:86)
+        assert new != old
+        refused = await client.call_tool("get_text", {"doc": new, "cursor": token})
+        fresh = await client.call_tool("get_text", {"doc": new})
+        resumed = await client.call_tool(
+            "get_text", {"doc": new, "cursor": fresh.structured_content["nextCursor"]}
+        )
+        assert closed.structured_content == {"closed": True}
+        return refused.structured_content or {}, resumed.structured_content or {}, resumed
+
+    refused, resumed, last = _run(config, scenario)
+
+    assert refused == {"code": "INVALID_ARGS", "reason": "cursor", "retryable": False}
+    assert "code" not in resumed and last.is_error is False
+
+
+def test_render_page_refuses_an_oversized_page_before_drawing() -> None:
+    def drawn(_request: Any) -> None:
+        raise AssertionError("drawn before the pixel check")
+
+    # 3000 by 3000 points at 96 dpi is 4000 by 4000 pixels, 16,000,000 over the 4,000,000 cap.
+    page = SimpleNamespace(rect=Rect(0, 0, 3000, 3000), render=drawn)
+
+    with pytest.raises(ToolError) as caught:
+        read_tools.render_page(_render_context(page))
+    assert caught.value.code == "RENDER_TOO_LARGE"
+
+
+def test_render_page_draws_a_page_exactly_at_the_pixel_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 72 by 72 points at 96 dpi is 96 by 96 pixels, 9216 in all. A cap of exactly that draws; one
+    # pixel less refuses, so the cap is "greater than", not "at or above".
+    renders: list[Any] = []
+
+    def render(request: Any) -> SimpleNamespace:
+        renders.append(request)
+        return SimpleNamespace(width=1, height=1, samples=b"\0\0\0", stride=3)
+
+    page = SimpleNamespace(rect=Rect(0, 0, 72, 72), render=render)
+
+    monkeypatch.setattr(read_tools, "MAX_RENDER_PIXELS", 9215)
+    with pytest.raises(ToolError) as caught:
+        read_tools.render_page(_render_context(page))
+    assert caught.value.code == "RENDER_TOO_LARGE"
+    assert renders == []
+
+    monkeypatch.setattr(read_tools, "MAX_RENDER_PIXELS", 9216)
+    outcome = read_tools.render_page(_render_context(page))
+    assert len(renders) == 1
+    assert outcome.image is not None and outcome.image[1] == "image/png"
+
+
+class _FakeSession:
+    """Just enough of a session for ``render_page`` to reach its pixel check."""
+
+    def __init__(self, page: Any) -> None:
+        self.lock = threading.RLock()
+        self.page_count = 1
+        self.document = SimpleNamespace(page=lambda _index: page)
+
+
+def _render_context(page: Any) -> Any:
+    entry = SimpleNamespace(session=_FakeSession(page), handle="doc_x")
+    core = SimpleNamespace(handles=SimpleNamespace(get=lambda _doc: entry))
+    return SimpleNamespace(arguments={"doc": "doc_x", "page": 0, "dpi": 96}, core=core)
