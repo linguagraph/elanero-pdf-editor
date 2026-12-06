@@ -75,6 +75,7 @@ side is `pdfeditor.webapi`, packed by `scripts/web_package.py`. Run the npm comm
   `web/app/src/theme/icons.generated.ts` by `npm run icons` (from the SVGs in `src/pdfeditor/data/icons/`; `icons:check` for drift),
   `web/app/public/THIRD_PARTY_LICENSES.txt` by `uv run python scripts/make_web_licences.py` (`--check` for
   drift; `--verify-installed` after `npm ci` in `web/app` checks each copyright line against node_modules).
+- `web/app/src/webmcp/tools.generated.ts` by `uv run python scripts/make_web_mcp_tools.py` (`--check` for drift); the web exclusions are its `WEB_EXCLUDED` table.
 - A new runtime npm package or engine component (anything the browser ships) needs an entry in
   `scripts/web_licences.toml`: the npm entry's `version` and `copyright` read from the package's own
   licence file, and a component's licence and copyright from its source. A lock bump of a listed package
