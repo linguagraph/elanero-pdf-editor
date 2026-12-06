@@ -408,6 +408,35 @@ def test_restyle_nothing_to_change_is_not_executed(open_copy: Opener) -> None:
     assert not s.undo_stack.can_undo
 
 
+@pytest.mark.parametrize(
+    ("name", "field", "value", "expected"),
+    [
+        ("fitz-A0", "color", Color(0, 0, 1), "Change Color"),
+        ("fitz-A3", "fill", Color(1, 0, 1), "Change Fill"),
+        ("fitz-A0", "opacity", 0.5, "Change Opacity"),
+        ("fitz-A3", "border_width", 3.0, "Change Line Width"),
+        ("fitz-A2", "font_size", 18.0, "Change Font Size"),
+        ("fitz-A0", "author", "Ann", "Change Author"),
+        ("fitz-A0", "subject", "Subject", "Change Subject"),
+        ("fitz-A0", "contents", "New text", "Edit Comment Text"),
+        ("fitz-A0", "locked", True, "Lock Comment"),
+        ("fitz-A0", "locked", False, "Unlock Comment"),
+    ],
+)
+def test_restyle_without_a_label_uses_the_desktop_words(
+    open_copy: Opener, name: str, field: str, value: object, expected: str
+) -> None:
+    """A restyle with no label (the MCP tool's case, D40) gets the words the desktop shows. The
+    literals are written here, not read from ``_RESTYLE_LABELS``, so this pins the words."""
+    s = open_copy("annotations")
+    if field == "locked" and not value:
+        comments.restyle(s, restyle_args((ref(name),), "locked", True, "Lock Comment"))
+    result = comments.restyle(s, restyle_args((ref(name),), field, value))
+    assert result.executed
+    assert result.label == expected
+    assert s.undo_stack.undo_label == expected
+
+
 def test_restyle_merge_key_is_one_undo_step(open_copy: Opener) -> None:
     s = open_copy("annotations")
     key = "inspector:opacity"

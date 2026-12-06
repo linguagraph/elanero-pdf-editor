@@ -1,8 +1,10 @@
 """The types that describe a tool: name, annotations, client needs and handler (design m1.md 2.5).
 
-The types live here, and the allowlist of action tools (``ALLOWED``, M1.4b1). The literal
-definitions of the lifecycle and read tools (M1.2 onward) join the table; ``tools.json`` is
-generated from both by ``scripts/make_mcp_tools.py``.
+The types live here, with two tables. ``TOOLS`` holds the literal definitions of the lifecycle,
+read, list, history, save and service tools. ``ALLOWED`` is the allowlist of action tools;
+``tools.py`` adds each one's input schema from ``tools.json``, which ``scripts/make_mcp_tools.py``
+generates. ``McpCore`` joins the two tables, and ``visible`` hides what the engine or platform
+cannot run (D8, D31).
 """
 
 from __future__ import annotations
@@ -120,8 +122,8 @@ DOCUMENT_FIELDS: frozenset[str] = frozenset(
     }
 )
 
-# The real tool table. M1.2 adds the lifecycle tools (D30); later slices add the rest. tests/mcp
-# pass their own table to build_server.
+# The literal tools (D30). The action tools are in ``ALLOWED`` below. Tests pass their own table to
+# ``McpCore`` or ``build_server``.
 TOOLS: tuple[ToolDef, ...] = (
     ToolDef(
         name="open_document",

@@ -66,38 +66,24 @@ class InspectorPanel(ViewPanel):
         self.no_fill.toggled.connect(self._on_no_fill)
         self.opacity = QSlider(Qt.Orientation.Horizontal, self)
         self.opacity.setRange(5, 100)
-        self.opacity.valueChanged.connect(
-            lambda v: self._apply("opacity", v / 100, "Change Opacity")
-        )
+        self.opacity.valueChanged.connect(lambda v: self._apply("opacity", v / 100))
         self.line_width = QDoubleSpinBox(self)
         self.line_width.setRange(0, 20)
         self.line_width.setSingleStep(0.5)
-        self.line_width.valueChanged.connect(
-            lambda v: self._apply("border_width", v, "Change Line Width")
-        )
+        self.line_width.valueChanged.connect(lambda v: self._apply("border_width", v))
         self.font_size = QDoubleSpinBox(self)
         self.font_size.setRange(4, 144)
-        self.font_size.valueChanged.connect(
-            lambda v: self._apply("font_size", v, "Change Font Size")
-        )
+        self.font_size.valueChanged.connect(lambda v: self._apply("font_size", v))
         self.author = QLineEdit(self)
-        self.author.editingFinished.connect(
-            lambda: self._apply("author", self.author.text(), "Change Author")
-        )
+        self.author.editingFinished.connect(lambda: self._apply("author", self.author.text()))
         self.subject = QLineEdit(self)
-        self.subject.editingFinished.connect(
-            lambda: self._apply("subject", self.subject.text(), "Change Subject")
-        )
+        self.subject.editingFinished.connect(lambda: self._apply("subject", self.subject.text()))
         self.contents = QPlainTextEdit(self)
         self.contents.setMaximumHeight(110)
         apply_text = QPushButton("Apply Text", self)
-        apply_text.clicked.connect(
-            lambda: self._apply("contents", self.contents.toPlainText(), "Edit Comment Text")
-        )
+        apply_text.clicked.connect(lambda: self._apply("contents", self.contents.toPlainText()))
         self.locked = QCheckBox("Locked", self)
-        self.locked.toggled.connect(
-            lambda v: self._apply("locked", v, "Lock Comment" if v else "Unlock Comment")
-        )
+        self.locked.toggled.connect(lambda v: self._apply("locked", v))
 
         self.form = QFormLayout()
         self.form.addRow("Color:", self.color)
@@ -169,15 +155,15 @@ class InspectorPanel(ViewPanel):
         finally:
             self._loading = False
 
-    def _apply(self, field: str, value: object, label: str) -> None:
+    def _apply(self, field: str, value: object) -> None:
         if self._loading or self.model is None or self.view is None:
             return
         before = self.model
+        # No label: restyle derives the undo label from the field (D40), as the MCP tool does.
         request = comments.restyle_args(
             (AnnotRef(before.page_index, before.name),),
             field,
             value,
-            label,
             merge_key=f"inspector:{field}",
         )
         session = self.view.session
@@ -193,8 +179,7 @@ class InspectorPanel(ViewPanel):
 
     def set_color(self, field: str, color: Color | None) -> None:
         """Apply a color (split out of the dialog so tests can call it)."""
-        label = "Change Fill" if field == "fill" else "Change Color"
-        self._apply(field, color, label)
+        self._apply(field, color)
 
     def _on_no_fill(self, checked: bool) -> None:
         if checked:

@@ -570,17 +570,17 @@ class ContextualToolbars:
     def _editable(self) -> list[AnnotationModel]:
         return [m for m in self.view.selected_models() if not m.locked] if self.view else []
 
-    def _restyle(self, field: str, value: object, label: str) -> bool:
+    def _restyle(self, field: str, value: object) -> bool:
         view = self.view
         if view is None:
             return False
         refs = tuple(AnnotRef(m.page_index, m.name) for m in self._editable())
-        request = comments.restyle_args(refs, field, value, label)
+        request = comments.restyle_args(refs, field, value)
         result = run_action(lambda: comments.restyle(view.session, request), self.w.notify)
         return result is not None and result.executed
 
     def set_annotation_color(self, color: Color) -> bool:
-        return self._restyle("color", color, "Change Color")
+        return self._restyle("color", color)
 
     def pick_annotation_color(self) -> None:
         models = self._editable()
@@ -591,7 +591,7 @@ class ContextualToolbars:
             self.set_annotation_color(chosen)
 
     def set_annotation_opacity(self, opacity: float) -> bool:
-        return self._restyle("opacity", opacity, "Change Opacity")
+        return self._restyle("opacity", opacity)
 
     def _check_opacity(self) -> None:
         models = self._editable()
