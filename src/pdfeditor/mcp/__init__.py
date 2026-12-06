@@ -7,6 +7,7 @@ needs the ``mcp`` extra, and nothing in the executable imports it until the ``--
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -18,6 +19,9 @@ if TYPE_CHECKING:
 
     from pdfeditor.mcp.catalogue import ToolDef
     from pdfeditor.mcp.core import McpCore
+    from pdfeditor.mcp.skills import SkillCatalogue
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +57,30 @@ def build_core(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> 
     return McpCore(config, tools)
 
 
-def build_server(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> Server[Any]:
+def bundled_skills() -> SkillCatalogue:
+    """The skills bundled with the app, read once (m2.md 3.2, 3.4). A missing skills folder gives an
+    empty catalogue, so the server still starts with its tools and declares no skills extension."""
+    from pdfeditor.bundle import data_path
+    from pdfeditor.mcp.skills import SkillCatalogue
+
+    try:
+        root = data_path("skills")
+    except FileNotFoundError:
+        log.warning("the bundled skills folder is missing; no skill will be served")
+        return SkillCatalogue.empty()
+    # The manifest sits beside tools.json (D58). A missing one is logged by load and serves none.
+    return SkillCatalogue.load(root, root.parent / "mcp" / "skills.json")
+
+
+def build_server(
+    config: ServerConfig,
+    tools: Sequence[ToolDef] | None = None,
+    skills: SkillCatalogue | None = None,
+) -> Server[Any]:
     """A ready-to-run SDK server. The SDK is imported here, not at package import, so the core
-    and its tests run without it. ``tools`` lets a test supply its own tool table."""
+    and its tests run without it. ``tools`` lets a test supply its own tool table, and ``skills``
+    its own catalogue (the bundled one otherwise, even with a test table)."""
     from pdfeditor.mcp.sdk import create_server
 
-    return create_server(build_core(config, tools))
+    catalogue = bundled_skills() if skills is None else skills
+    return create_server(build_core(config, tools), catalogue)
