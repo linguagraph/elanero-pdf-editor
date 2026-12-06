@@ -40,7 +40,7 @@ These write new files and leave the open document as it is:
 - `export_document` writes the chosen `pages` as plain text (`txt`), a web page (`html`) or a Word file
   (`docx`), to `out_path`, a path in an allowed folder. Replacing an existing file asks the user first.
 - `export_page_images` writes the chosen pages as PNG or JPEG files, one per page, into an existing
-  folder `out_dir`. `dpi` is 36 to 150 (the default is 96). Existing file names are refused, and nothing
+  folder `out_dir`. `dpi` is 36 to 300 (the default is 150). Existing file names are refused, and nothing
   is replaced.
 - `optimize_to_file` writes a smaller copy to `out_path`. `preset` is one of `screen` and `ebook` (they
   shrink images most), `print` (keeps 300 dpi) or `lossless` (keeps images and removes only waste).

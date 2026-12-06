@@ -18,7 +18,7 @@ that marked content is removed. Say that it is marked and will be removed when a
 ## The steps
 
 1. Mark the areas with `redaction_mark`. Each area has a `page` (0-based) and a `rect` in points,
-   origin top-left. A `text` value is the overlay text shown on the box. Use `author` to record who
+   origin top-left. A `text` value is the text the box covers, stored as the mark's contents. The overlay text shown on the box is `style.overlay_text`. Use `author` to record who
    marked it.
 2. Review the marks. `list_redaction_marks` lists the marks that are not applied yet, with their
    page, rectangles and overlay text. `render_page` shows the page so you can see where the boxes fall.
