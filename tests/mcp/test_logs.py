@@ -172,3 +172,45 @@ def test_a_repr_of_a_path_is_scrubbed(tmp_path: Path) -> None:
 
     assert not _leaks(record.getMessage(), folder)
     assert "<allowed-0>" in record.getMessage()
+
+
+def test_with_no_root_handler_a_filtered_stderr_handler_is_added(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    restore_logging: None,
+) -> None:
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    root = logging.getLogger()
+    # pytest's own handlers are on the root during the test body, so take them off here.
+    saved = list(root.handlers)
+    for handler in saved:
+        root.removeHandler(handler)
+    try:
+        path_filter = install_logging(FilePolicy([folder], []))
+        (installed,) = root.handlers
+        logging.getLogger("pdfeditor.engine.mupdf.document").warning(
+            "repaired %s", folder / "a.pdf"
+        )
+    finally:
+        for handler in list(root.handlers):
+            root.removeHandler(handler)
+        for handler in saved:
+            root.addHandler(handler)
+
+    captured = capsys.readouterr()
+    assert isinstance(installed, logging.StreamHandler) and installed.stream is sys.stderr
+    assert path_filter in installed.filters
+    assert "WARNING pdfeditor.engine.mupdf.document: repaired <allowed-0>" in captured.err
+    assert str(folder) not in captured.err
+    assert captured.out == ""  # stdout carries JSON-RPC under the stdio transport
+
+
+def test_with_a_root_handler_present_no_handler_is_added(restore_logging: None) -> None:
+    root = logging.getLogger()
+    before = list(root.handlers)
+    assert before  # pytest's capture handler
+
+    install_logging(FilePolicy([], []))
+
+    assert root.handlers == before

@@ -89,3 +89,40 @@ def test_a_wrong_argument_is_invalid_args_with_a_pointer(tmp_path: Path) -> None
 
     assert structured["code"] == "INVALID_ARGS"
     assert structured["reason"] == "/path"
+
+
+def _titled_copy(folder: Path, source: Path, title: str) -> Path:
+    """A copy of ``source`` with ``title`` in its Info dictionary, written per test."""
+    import pikepdf
+
+    target = folder / "titled.pdf"
+    with pikepdf.open(source) as pdf:
+        pdf.docinfo["/Title"] = title
+        pdf.save(target)
+    return target
+
+
+@pytest.mark.parametrize(
+    ("title", "expected_length", "truncated"),
+    [("T" * 5000, 1024, True), ("Quarterly report", 16, False)],
+)
+def test_open_caps_the_title_and_says_when_it_was_cut(
+    tmp_path: Path,
+    fixture_pdf: Callable[[str], Path],
+    title: str,
+    expected_length: int,
+    truncated: bool,
+) -> None:
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    path = _titled_copy(folder, fixture_pdf("text_multipage"), title)
+
+    async def scenario() -> dict:
+        async with mcp_client(catalogue_module.TOOLS, config=_config(folder)) as client:
+            opened = await client.call_tool("open_document", {"path": str(path)})
+            return opened.structured_content
+
+    structured = asyncio.run(scenario())
+
+    assert len(structured["title"]) == expected_length
+    assert structured["title_truncated"] is truncated

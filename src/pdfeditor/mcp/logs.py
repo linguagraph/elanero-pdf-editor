@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 
 from pdfeditor.mcp.paths import FilePolicy
 
@@ -53,9 +54,21 @@ class AllowedPathFilter(logging.Filter):
 
 def install_logging(policy: FilePolicy) -> AllowedPathFilter:
     """Filter the paths out of every handler on the root logger, and keep the session's INFO
-    path lines (core/session.py) out of the server's log."""
+    path lines (core/session.py) out of the server's log.
+
+    Call it after ``setup_logging``, which replaces the root handlers and their filter. With no
+    root handler, a filtered stderr handler is added: otherwise WARNING records reach
+    ``logging.lastResort``, which has no filter. It writes to stderr, never stdout, because the
+    stdio transport carries JSON-RPC on stdout.
+    """
     path_filter = AllowedPathFilter(policy)
-    for handler in logging.getLogger().handlers:
+    root = logging.getLogger()
+    if not root.handlers:
+        fallback = logging.StreamHandler(sys.stderr)
+        fallback.setLevel(logging.WARNING)
+        fallback.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        root.addHandler(fallback)
+    for handler in root.handlers:
         handler.addFilter(path_filter)
     logging.getLogger("pdfeditor.core.session").setLevel(logging.WARNING)
     return path_filter
