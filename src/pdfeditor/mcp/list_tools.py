@@ -22,6 +22,7 @@ from pdfeditor.mcp.read_tools import (
     _pages,
     _position,
     _rect,
+    _scope,
 )
 from pdfeditor.model.annotations import AnnotationModel, AnnotationType
 from pdfeditor.model.objects import ObjectType
@@ -54,7 +55,7 @@ def _walk[T](
                 break
             item, offset = item + 1, 0
     more = item < len(pages)
-    return rows, (_next(tool, entry, item, offset) if more else None)
+    return rows, (_next(tool, entry, item, offset, scope=_scope(ctx)) if more else None)
 
 
 def _flat[T](
@@ -64,7 +65,7 @@ def _flat[T](
     start, _ = _position(ctx, entry, tool, len(rows))
     chosen = rows[start : start + LIST_LIMIT]
     end = start + len(chosen)
-    return chosen, (_next(tool, entry, end) if end < len(rows) else None)
+    return chosen, (_next(tool, entry, end, scope=_scope(ctx)) if end < len(rows) else None)
 
 
 def _with_cursor(structured: dict[str, Any], cursor_token: str | None) -> dict[str, Any]:

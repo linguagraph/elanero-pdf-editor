@@ -17,7 +17,7 @@ from mcp import types
 from PIL import Image
 
 from pdfeditor.core.jobs import CancelToken
-from pdfeditor.mcp import ServerConfig, read_tools
+from pdfeditor.mcp import ServerConfig, cursor, read_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
 from pdfeditor.mcp.errors import ToolError
@@ -27,6 +27,9 @@ from tests.mcp.harness import mcp_client
 
 pytestmark = pytest.mark.desktop_only
 
+# The 25 pages of many_pages in reverse: a list as long as the walk, so a cursor's page index is
+# in range and only the argument check can refuse a replay with it.
+REVERSED = list(range(24, -1, -1))
 READ_TOOLS = ("get_page_info", "get_text", "search", "render_page", "get_metadata", "get_outline")
 
 
@@ -462,3 +465,113 @@ def _render_context(page: Any) -> Any:
     entry = SimpleNamespace(session=_FakeSession(page), handle="doc_x")
     core = SimpleNamespace(handles=SimpleNamespace(get=lambda _doc: entry))
     return SimpleNamespace(arguments={"doc": "doc_x", "page": 0, "dpi": 96}, core=core)
+
+
+def test_a_cursor_replayed_with_other_arguments_is_invalid_args(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    # The cursor binds the whole call (design 908 2.3): a changed query, flag or page list would
+    # resume a list that is not the one the cursor was issued for.
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+    others: list[dict[str, Any]] = [
+        {"query": "needles"},
+        {"query": "needle", "case_sensitive": True},
+        {"query": "needle", "whole_word": True},
+        {"query": "needle", "pages": REVERSED},
+    ]
+
+    async def scenario(client: Any) -> list[dict]:
+        doc = await _open(client, path)
+        first = await client.call_tool("search", {"doc": doc, "query": "needle"})
+        token = (first.structured_content or {})["nextCursor"]
+        replays = [
+            await client.call_tool("search", {"doc": doc, **other, "cursor": token})
+            for other in others
+        ]
+        return [result.structured_content or {} for result in replays]
+
+    for structured in _run(config, scenario):
+        assert structured == {"code": "INVALID_ARGS", "reason": "cursor", "retryable": False}
+
+
+def test_schema_defaults_are_filled_so_an_explicit_default_resumes_the_same_walk(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+    explicit = {"case_sensitive": False, "whole_word": False}
+
+    async def scenario(client: Any) -> tuple[list[dict], list[dict]]:
+        doc = await _open(client, path)
+        body = (
+            await client.call_tool("search", {"doc": doc, "query": "needle"})
+        ).structured_content
+        hits: list[dict] = list((body or {})["hits"])
+        token = (body or {})["nextCursor"]
+        replies: list[dict] = []
+        while token is not None:
+            args = {"doc": doc, "query": "needle", **explicit, "cursor": token}
+            body = (await client.call_tool("search", args)).structured_content or {}
+            replies.append(body)
+            hits.extend(body.get("hits", []))
+            token = body.get("nextCursor")
+        return hits, replies
+
+    hits, replies = _run(config, scenario)
+
+    assert not any("code" in reply for reply in replies)  # the explicit defaults are accepted
+    assert len(hits) == 25 * 60  # the same walk as without them: no gap or repeat
+    assert [h["index"] for h in hits] == sorted(h["index"] for h in hits)
+
+
+def test_get_text_cursor_replayed_with_other_pages_is_invalid_args(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+
+    async def scenario(client: Any) -> dict:
+        doc = await _open(client, path)
+        first = await client.call_tool("get_text", {"doc": doc})
+        token = (first.structured_content or {})["nextCursor"]
+        other = await client.call_tool("get_text", {"doc": doc, "pages": REVERSED, "cursor": token})
+        return other.structured_content or {}
+
+    assert _run(config, scenario) == {
+        "code": "INVALID_ARGS",
+        "reason": "cursor",
+        "retryable": False,
+    }
+
+
+def test_a_cursor_replayed_with_other_arguments_after_an_edit_is_invalid_not_stale(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    # The arguments are checked before the version, so a mismatch is never reported as STALE_CURSOR.
+    config, path = _open_folder(tmp_path, fixture_pdf, "many_pages")
+    core = McpCore(config, catalogue_module.TOOLS)
+    try:
+        doc = _call(core, "open_document", {"path": str(path)})["doc"]
+        token = _call(core, "get_text", {"doc": doc})["nextCursor"]
+        entry = core.handles.get(doc)
+        entry.session.undo_stack.push(_Nothing(), entry.session.document)  # one edit
+        with pytest.raises(ToolError) as other:
+            _call(core, "get_text", {"doc": doc, "pages": REVERSED, "cursor": token})
+        assert (other.value.code, other.value.reason) == ("INVALID_ARGS", "cursor")
+        with pytest.raises(ToolError) as same:
+            _call(core, "get_text", {"doc": doc, "cursor": token})
+        assert same.value.code == "STALE_CURSOR"
+    finally:
+        core.close()
+
+
+def test_the_cursor_codec_refuses_another_scope_and_a_non_text_scope() -> None:
+    token = cursor.encode("search", "doc_x", 0, scope="a", i=0, o=0)
+    assert cursor.decode(token, "search", "doc_x", 0, scope="a") == {"i": 0, "o": 0}
+    for scope, version in (("b", 0), ("b", 5)):  # another scope, same or older version
+        with pytest.raises(ToolError) as other:
+            cursor.decode(token, "search", "doc_x", version, scope=scope)
+        assert (other.value.code, other.value.reason) == ("INVALID_ARGS", "cursor")
+    # A signed body whose scope is not a string: the MAC holds, the shape does not.
+    odd = cursor.sign({"t": "search", "h": "doc_x", "v": 0, "s": 7, "p": {"i": 0, "o": 0}})
+    with pytest.raises(ToolError) as malformed:
+        cursor.decode(odd, "search", "doc_x", 0)
+    assert (malformed.value.code, malformed.value.reason) == ("INVALID_ARGS", "cursor")
