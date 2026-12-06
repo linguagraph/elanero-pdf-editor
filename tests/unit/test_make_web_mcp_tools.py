@@ -19,6 +19,10 @@ import make_web_mcp_tools  # noqa: E402
 
 from pdfeditor.webapi.platform import WEB_PLATFORM  # noqa: E402
 
+# The generator reads pdfeditor.mcp, which the web package excludes: the Pyodide run must skip this
+# module before import (pyodide_conftest.py), as it does for tests/mcp/.
+pytestmark = pytest.mark.desktop_only
+
 _ANNOTATIONS = {"destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
 
 
