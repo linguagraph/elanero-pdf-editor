@@ -120,6 +120,8 @@ class SkillCatalogue:
         if not root.is_dir():
             return cls.empty()
         frontmatter = _read_manifest(manifest)
+        if frontmatter is None:
+            return cls.empty()
         loaded: list[_Loaded] = []
         for folder in sorted(root.iterdir(), key=lambda path: path.name):
             try:
@@ -208,13 +210,20 @@ def _fields(method: str, offset: int, uri: str | None) -> dict[str, object]:
     return fields
 
 
-def _read_manifest(path: Path) -> dict[str, Any]:
+def _read_manifest(path: Path) -> dict[str, Any] | None:
+    """The parsed manifest; ``{}`` when missing, ``None`` when malformed (the caller then serves
+    no skill). A malformed manifest must not raise: that would stop ``build_server`` and take
+    every document tool down (m2.md ruling 5). The message never includes the file's content."""
     if not path.is_file():
         log.warning("the skills manifest is missing; no skill will be served")
         return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        data = None
     if not isinstance(data, dict):
-        raise ValueError("the skills manifest must be a JSON object")
+        log.error("the skills manifest %s is malformed; no skill will be served", path.name)
+        return None
     return data
 
 

@@ -102,6 +102,37 @@ def test_a_missing_root_gives_an_empty_catalogue(tmp_path: Path) -> None:
     assert catalogue.entry_uri is None
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"elanero/pdf-basics": {"name": "pdf-basics"',  # bad JSON (truncated)
+        b'{"elanero/pdf-basics": "\xff\xfe secret"}',  # bad UTF-8
+        b'[{"name": "pdf-basics"}]',  # a JSON list, not an object
+    ],
+    ids=["bad-json", "bad-utf8", "json-list"],
+)
+def test_a_malformed_manifest_gives_an_empty_catalogue_and_one_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, payload: bytes
+) -> None:
+    root = tmp_path / "skills"
+    _skill(root, "pdf-basics")
+    manifest = tmp_path / "skills.json"
+    manifest.write_bytes(payload)
+
+    with caplog.at_level(logging.WARNING):
+        catalogue = _load(root, manifest)
+
+    assert catalogue.skills == ()
+    assert catalogue.entry_uri is None
+    errors = [record for record in caplog.records if record.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].getMessage() == (
+        "the skills manifest skills.json is malformed; no skill will be served"
+    )
+    assert "secret" not in caplog.text
+    assert "pdf-basics" not in errors[0].getMessage().replace("skills.json", "")
+
+
 def test_the_entry_uri_is_given_only_when_pdf_basics_loaded(tmp_path: Path) -> None:
     root, manifest = _tree(tmp_path, ["pdf-basics", "redaction"])
     assert _load(root, manifest).entry_uri == f"{BASE}/pdf-basics/SKILL.md"
