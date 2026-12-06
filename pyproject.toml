@@ -200,6 +200,20 @@ source_modules = ["pdfeditor.mcp"]
 forbidden_modules = ["PySide6", "shiboken6"]
 
 [[tool.importlinter.contracts]]
+# The agent access settings are read by the Qt-free --mcp process (m4.md 2.1, D67).
+name = "mcp_settings stays small"
+type = "forbidden"
+source_modules = ["pdfeditor.mcp_settings"]
+forbidden_modules = [
+    "PySide6",
+    "mcp",
+    "pdfeditor.mcp",
+    "pdfeditor.ui",
+    "pdfeditor.engine",
+    "pymupdf",
+]
+
+[[tool.importlinter.contracts]]
 # Only the app's --mcp dispatch (pdfeditor.app, M3.1) starts the server; nothing else imports it.
 name = "Only the app starts the MCP server"
 type = "forbidden"

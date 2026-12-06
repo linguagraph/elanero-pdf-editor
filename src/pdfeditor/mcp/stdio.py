@@ -17,6 +17,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING
 
+from pdfeditor import mcp_settings
 from pdfeditor.core.crash_report import write_crash_report
 from pdfeditor.core.engine_lock import install_manual_gc
 from pdfeditor.mcp import ServerConfig, build_core
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 SHUTDOWN_SECONDS = 10.0  # D43: a close that outlives this is abandoned with exit 1
-_NAMESPACE_PREFIXES = ("\\\\", "//", "\\??\\")  # UNC, \\?\ and \\.\ paths, \??\ namespace (D40)
+_NAMESPACE_PREFIXES = mcp_settings.NAMESPACE_PREFIXES  # UNC, \\?\ and \\.\ paths (D40)
 _EXIT_FATAL = 1
 _EXIT_USAGE = 2
 _FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
@@ -46,8 +47,9 @@ def _parser() -> argparse.ArgumentParser:
         ("--allow-dir", "A folder the server may read and write (repeatable)."),
         ("--allow-overwrite", "A folder where save_as may replace files (repeatable)."),
     ):
+        # None, not [], so "given" is visible: a bare option with no values still counts (D68).
         parser.add_argument(
-            option, nargs="*", action="extend", default=[], metavar="DIR", help=help_text
+            option, nargs="*", action="extend", default=None, metavar="DIR", help=help_text
         )
     parser.add_argument(
         "--mcp-max-docs", type=int, metavar="N", help="Most documents open at once (default 8)."
@@ -79,15 +81,43 @@ def _folders(option: str, values: Sequence[str]) -> list[Path] | None:
     return folders
 
 
+def _preference_folders() -> tuple[list[Path], list[Path], bool]:
+    """The folders Preferences shares, and whether agent access is on (D68). A folder that fails
+    the rules, or is missing now (a disconnected drive, say), is skipped with a WARNING that names
+    only the rule; the settings file keeps it."""
+    settings = mcp_settings.load()
+    if not settings.enabled:
+        log.warning("Agent access is off in Preferences; every path tool will refuse its path.")
+        return [], [], False
+    allowed: list[Path] = []
+    overwrite: list[Path] = []
+    for folder in settings.folders:
+        problem = mcp_settings.folder_problem(folder.path)
+        if problem is None and not os.path.isdir(folder.path):
+            problem = "the folder does not exist"
+        if problem is not None:
+            log.warning("A folder in Preferences was skipped: %s.", problem)
+            continue
+        allowed.append(Path(folder.path))
+        if folder.overwrite:
+            overwrite.append(Path(folder.path))
+    return allowed, overwrite, True
+
+
 def _config(options: argparse.Namespace) -> ServerConfig | None:
-    """The server's configuration from the options, or None on a usage error."""
-    allowed = _folders("--allow-dir", options.allow_dir)
-    overwrite = _folders("--allow-overwrite", options.allow_overwrite)
-    if allowed is None or overwrite is None:
-        return None
+    """The server's configuration from the options, or None on a usage error. Command-line folders
+    win wholesale; without any, the Preferences folders apply when the switch is on (D68)."""
+    given = options.allow_dir is not None or options.allow_overwrite is not None
+    if given:
+        allowed = _folders("--allow-dir", options.allow_dir or [])
+        overwrite = _folders("--allow-overwrite", options.allow_overwrite or [])
+        if allowed is None or overwrite is None:
+            return None
+    else:
+        allowed, overwrite, switched_on = _preference_folders()
     # An overwrite folder is also allowed, so the host need not name it twice (D40).
     allowed = list(dict.fromkeys([*allowed, *overwrite]))
-    if not allowed:
+    if not allowed and (given or switched_on):
         log.warning("No allowed folder: every path tool will refuse its path.")
     defaults = ServerConfig()
     max_docs = options.mcp_max_docs if options.mcp_max_docs is not None else defaults.max_docs
