@@ -267,7 +267,9 @@ def test_note_round_trip(qtbot, window, fixture_pdf, monkeypatch, tmp_path: Path
     select_words(view)
     click(window.contextual.note_button)
     assert window.contextual.set_annotation_color(Color(0, 0, 1))
+    assert view.session.undo_stack.undo_label == "Change Color"
     assert window.contextual.set_annotation_opacity(0.5)
+    assert view.session.undo_stack.undo_label == "Change Opacity"
     out = tmp_path / "out.pdf"
     assert window._save_to(view, out)
     session = DocumentSession.open(out)

@@ -279,3 +279,32 @@ def test_a_direct_decode_of_a_missing_argument_is_invalid_args(tmp_path: Path) -
     with pytest.raises(ToolError) as invalid:
         decode_action_args(_tool("pages_insert_file"), arguments, _policy(tmp_path))
     assert invalid.value.code == "INVALID_ARGS"
+
+
+def test_a_restyle_without_a_label_undoes_under_the_desktop_label(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """With no label sent, the restyle takes the desktop's undo label (D40), and undo reports it."""
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    shutil.copyfile(fixture_pdf("annotations"), folder / "notes.pdf")
+
+    async def scenario(client: Any) -> tuple[Any, Any]:
+        opened = await client.call_tool("open_document", {"path": str(folder / "notes.pdf")})
+        doc = opened.structured_content["doc"]
+        restyled = await client.call_tool(
+            "annotations_restyle",
+            {
+                "doc": doc,
+                "refs": [{"page": 0, "name": "fitz-A0"}],
+                "field": "opacity",
+                "number": 0.5,
+            },
+        )
+        undone = await client.call_tool("undo", {"doc": doc})
+        return restyled, undone
+
+    restyled, undone = _run(folder, scenario)
+    assert restyled.is_error is False
+    assert restyled.structured_content["label"] == "Change Opacity"
+    assert undone.structured_content["redo_label"] == "Change Opacity"

@@ -31,7 +31,7 @@ def _answering(answer: str) -> Any:
 
 @contextlib.asynccontextmanager
 async def mcp_client(
-    tools: Sequence[ToolDef] = fakes.TOOLS,
+    tools: Sequence[ToolDef] | None = fakes.TOOLS,
     *,
     mode: str = "auto",
     elicitation: bool = False,
@@ -40,9 +40,11 @@ async def mcp_client(
 ) -> AsyncIterator[Client]:
     """A client connected to a server built from ``tools``.
 
-    ``mode`` picks the protocol path: ``"auto"`` (discover first), ``"legacy"`` (the handshake) or a
-    modern version string. ``elicitation=True`` makes the client declare form elicitation, and
-    ``answer`` ("accept" or "decline") is what the user gives when asked.
+    ``tools=None`` is the real server: ``build_server`` filters the real table by the engine's and
+    the platform's capabilities. ``mode`` picks the protocol path: ``"auto"`` (discover first),
+    ``"legacy"`` (the handshake) or a modern version string. ``elicitation=True`` makes the client
+    declare form elicitation, and ``answer`` ("accept" or "decline") is what the user gives when
+    asked.
     """
     server = build_server(config or ServerConfig(), tools)
     callback = _answering(answer) if elicitation else None

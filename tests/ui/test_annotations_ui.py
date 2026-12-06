@@ -8,7 +8,8 @@ import pypdfium2 as pdfium
 import pytest
 from PySide6.QtCore import QPoint, Qt
 
-from pdfeditor.model.annotations import AnnotationType, ReviewState
+from pdfeditor.actions import comments
+from pdfeditor.model.annotations import AnnotationType, AnnotRef, ReviewState
 from pdfeditor.model.color import Color
 from pdfeditor.model.geometry import Point
 from pdfeditor.ui.dialogs import confirm
@@ -207,13 +208,35 @@ def test_inspector_edits_merge(qtbot, window: MainWindow, view) -> None:
     inspector.line_width.setValue(3)
     inspector.line_width.setValue(4)
     assert len(view.session.undo_stack) == depth + 1  # consecutive width edits merge
+    assert view.session.undo_stack.undo_label == "Change Line Width"
     inspector.set_color("color", Color(0, 0, 1))
+    assert view.session.undo_stack.undo_label == "Change Color"
     inspector.opacity.setValue(50)
+    assert view.session.undo_stack.undo_label == "Change Opacity"
     (sq,) = annots(view)
     assert sq.border_width == 4 and sq.color == Color(0, 0, 1) and sq.opacity == pytest.approx(0.5)
     inspector.contents.setPlainText("hello")
-    inspector._apply("contents", "hello", "Edit")
+    inspector._apply("contents", "hello")
     assert annots(view)[0].contents == "hello"
+    assert view.session.undo_stack.undo_label == "Edit Comment Text"
+
+
+def test_inspector_lock_labels(qtbot, window: MainWindow, view) -> None:
+    window.set_tool("rectangle")
+    drag(qtbot, view, 0, (100, 300), (200, 400))
+    window.show_inspector()
+    inspector = window.inspector
+    inspector.locked.setChecked(True)
+    assert view.session.undo_stack.undo_label == "Lock Comment"
+    # An inspector unlock would merge into the lock step (same merge key), which keeps the lock
+    # label. So the unlock is checked as its own step, restyled without a merge key.
+    (sq,) = annots(view)
+    result = comments.restyle(
+        view.session,
+        comments.restyle_args((AnnotRef(sq.page_index, sq.name),), "locked", False),
+    )
+    assert result.executed
+    assert view.session.undo_stack.undo_label == "Unlock Comment"
 
 
 def test_comments_panel_threads_filters_and_io(
