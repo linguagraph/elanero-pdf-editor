@@ -107,7 +107,7 @@ _Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure"
 
 - [x] M0.1 Plan file (this file) and the AGENTS.md line naming Phase M.
 - [x] M0.2 Design note [design/m0.md](design/m0.md).
-- [x] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note). _(partial: PASS in both builds; 1,000 round trips, 1 MiB line, stdout-only JSON-RPC, Node spawn, orphan kill and cold start now run on both frozen builds in CI (#963, `scripts/mcp_stdio_check.py`; green on a28a354f); stderr separation and the by-hand frozen runs carried to M3.1)_
+- [ ] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note). _(partial: PASS in both builds; 1,000 round trips, 1 MiB line, stdout-only JSON-RPC, Node spawn, orphan kill and cold start now run on both frozen builds in CI (#963, `scripts/mcp_stdio_check.py`; green on a28a354f); stderr separation and the by-hand frozen runs carried to M3.1)_
 - [ ] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note). _(partial: size, version and core conformance recorded; Pyodide import check carried to M5.1, not a gate)_
 - [x] M0.5 Owner decisions recorded in the note (the six from the tracking issue, plus any the spikes raise).
 - [x] M0.6 Slice plan for M1 to M6.
