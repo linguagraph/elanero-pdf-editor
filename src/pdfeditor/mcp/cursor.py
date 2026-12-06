@@ -23,24 +23,28 @@ _KEY = secrets.token_bytes(32)  # per process (D23)
 _SEP = b"."  # the MAC is hex, so it holds no dot and the last dot splits the cursor
 
 
-def encode(tool: str, handle: str, version: int, **position: int) -> str:
-    """A cursor for ``tool`` on ``handle`` at undo version ``version``, at ``position``."""
+def encode(tool: str, handle: str, version: int, *, scope: str = "", **position: int) -> str:
+    """A cursor for ``tool`` on ``handle`` at undo version ``version``, at ``position``. ``scope``
+    digests the other arguments of the call (design 908 2.3), so a replay with others is refused."""
     body = json.dumps(
-        {"t": tool, "h": handle, "v": version, "p": position}, sort_keys=True, separators=(",", ":")
+        {"t": tool, "h": handle, "v": version, "s": scope, "p": position},
+        sort_keys=True,
+        separators=(",", ":"),
     ).encode()
     mac = hmac.new(_KEY, body, hashlib.sha256).hexdigest().encode()
     return base64.urlsafe_b64encode(body + _SEP + mac).decode().rstrip("=")
 
 
-def decode(token: str, tool: str, handle: str, version: int) -> dict[str, int]:
+def decode(token: str, tool: str, handle: str, version: int, *, scope: str = "") -> dict[str, int]:
     """The position a cursor holds. Raises ``INVALID_ARGS`` (reason ``cursor``) when it is forged,
-    malformed or for another tool or handle, and ``STALE_CURSOR`` when the document changed."""
+    malformed, or for another tool, handle or set of arguments, and ``STALE_CURSOR`` when the
+    document changed."""
     body, _, mac = _unwrap(token).rpartition(_SEP)
     expected = hmac.new(_KEY, body, hashlib.sha256).hexdigest().encode()
     if not body or not hmac.compare_digest(mac, expected):
         raise ToolError("INVALID_ARGS", "cursor")
-    name, doc, stamp, position = _fields(body)
-    if name != tool or doc != handle:
+    name, doc, stamp, bound, position = _fields(body)
+    if name != tool or doc != handle or bound != scope:
         raise ToolError("INVALID_ARGS", "cursor")
     if stamp != version:
         raise ToolError("STALE_CURSOR")
@@ -54,7 +58,7 @@ def _unwrap(token: str) -> bytes:
         raise ToolError("INVALID_ARGS", "cursor") from None
 
 
-def _fields(body: bytes) -> tuple[object, object, object, dict[str, int]]:
+def _fields(body: bytes) -> tuple[object, object, object, object, dict[str, int]]:
     """The signed fields. The signature already holds, so a bad shape means a client built the
     cursor itself; it is ``INVALID_ARGS`` like any other malformed cursor."""
     try:
@@ -65,7 +69,9 @@ def _fields(body: bytes) -> tuple[object, object, object, dict[str, int]]:
         )
         if not valid or not isinstance(payload["t"], str) or not isinstance(payload["h"], str):
             raise ValueError
-        return payload["t"], payload["h"], payload["v"], dict(position)
+        if not isinstance(payload["s"], str):
+            raise ValueError
+        return payload["t"], payload["h"], payload["v"], payload["s"], dict(position)
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ToolError("INVALID_ARGS", "cursor") from None
 

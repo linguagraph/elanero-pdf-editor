@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
-from pdfeditor.mcp import ServerConfig
+from pdfeditor.mcp import ServerConfig, list_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.read_tools import UNTRUSTED
 from pdfeditor.model.annotations import AnnotationModel, AnnotationType
@@ -308,3 +308,59 @@ def test_list_tools_keep_document_strings_in_document_fields(
         for field_path, text in _leaves(structured):
             if not _is_document(field_path):
                 assert "Jane" not in text, f"{name} put document text in {field_path}"
+
+
+def test_a_list_cursor_replayed_with_other_arguments_is_invalid_args(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    folder = tmp_path / "many" / "allowed"
+    folder.mkdir(parents=True)
+    path = _many_annotations(folder, fixture_pdf, 260)
+    config = ServerConfig(allowed_dirs=(folder,))
+
+    async def scenario(client: Any) -> dict:
+        doc = await _open(client, path)
+        first = await client.call_tool("list_annotations", {"doc": doc})
+        token = first.structured_content["nextCursor"]
+        other = await client.call_tool(
+            "list_annotations", {"doc": doc, "pages": [0], "cursor": token}
+        )
+        return other.structured_content or {}
+
+    assert _run(config, scenario) == {
+        "code": "INVALID_ARGS",
+        "reason": "cursor",
+        "retryable": False,
+    }
+
+
+def test_a_page_objects_cursor_is_bound_to_its_page(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A small list cap, so a page with several objects (report.pdf, page 0) carries a cursor.
+    monkeypatch.setattr(list_tools, "LIST_LIMIT", 5)
+    folder = tmp_path / "objects" / "allowed"
+    folder.mkdir(parents=True)
+    path = folder / "report.pdf"
+    shutil.copyfile(fixture_pdf("report"), path)
+    config = ServerConfig(allowed_dirs=(folder,))
+
+    async def scenario(client: Any) -> tuple[dict, dict, dict]:
+        doc = await _open(client, path)
+        first = await client.call_tool("list_page_objects", {"doc": doc, "page": 0})
+        token = (first.structured_content or {})["nextCursor"]
+        other = await client.call_tool(
+            "list_page_objects", {"doc": doc, "page": 1, "cursor": token}
+        )
+        same = await client.call_tool("list_page_objects", {"doc": doc, "page": 0, "cursor": token})
+        return (
+            first.structured_content or {},
+            other.structured_content or {},
+            same.structured_content or {},
+        )
+
+    first, other, same = _run(config, scenario)
+
+    assert len(first["objects"]) == 5 and "nextCursor" in first
+    assert other == {"code": "INVALID_ARGS", "reason": "cursor", "retryable": False}
+    assert "code" not in same and len(same["objects"]) == 5  # the same page resumes

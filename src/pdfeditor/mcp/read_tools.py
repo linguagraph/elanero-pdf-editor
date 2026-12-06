@@ -8,7 +8,9 @@ listed in ``catalogue.DOCUMENT_FIELDS``, and the text block that mirrors them st
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -65,16 +67,38 @@ def _position(
     if token is None:
         return 0, 0
     stamp = entry.session.undo_stack.version if version is None else version
-    held = cursor.decode(token, tool, entry.handle, stamp)
+    held = cursor.decode(token, tool, entry.handle, stamp, scope=_scope(ctx))
     start = held.get("i", 0)
     if start > length:
         raise ToolError("INVALID_ARGS", "cursor")
     return start, held.get("o", 0)
 
 
-def _next(tool: str, entry: Entry, item: int, offset: int = 0, version: int | None = None) -> str:
+def _scope(ctx: CallContext) -> str:
+    """A digest of the call's arguments except ``cursor``, with the schema's defaults filled in, so
+    ``{"query": "x"}`` and ``{"query": "x", "whole_word": false}`` are one call (design 908 2.3). A
+    cursor replayed with other arguments would resume another list, so it is refused."""
+    schema = ctx.tool.input_schema or {}
+    bound = {
+        name: ctx.arguments[name] if name in ctx.arguments else spec.get("default")
+        for name, spec in schema.get("properties", {}).items()
+        if name != "cursor"
+    }
+    text = json.dumps(bound, sort_keys=True, separators=(",", ":"))  # ASCII: no lone surrogates
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+def _next(
+    tool: str,
+    entry: Entry,
+    item: int,
+    offset: int = 0,
+    version: int | None = None,
+    *,
+    scope: str,
+) -> str:
     stamp = entry.session.undo_stack.version if version is None else version
-    return cursor.encode(tool, entry.handle, stamp, i=item, o=offset)
+    return cursor.encode(tool, entry.handle, stamp, scope=scope, i=item, o=offset)
 
 
 def _labelled(lines: Iterable[str]) -> str:
@@ -110,7 +134,7 @@ def get_page_info(ctx: CallContext) -> ToolOutcome:
     structured: dict[str, Any] = {"pages": rows}
     end = start + len(chosen)
     if end < len(base):
-        structured["nextCursor"] = _next("get_page_info", entry, end)
+        structured["nextCursor"] = _next("get_page_info", entry, end, scope=_scope(ctx))
     text = _labelled(f"{row['number']}: {row['label']}" for row in rows)
     return ToolOutcome(structured, text=text)
 
@@ -133,7 +157,7 @@ def get_text(ctx: CallContext) -> ToolOutcome:
             item, offset = item + 1, 0
     structured: dict[str, Any] = {"document_text": blocks, "truncated": item < len(base)}
     if item < len(base) or offset:
-        structured["nextCursor"] = _next("get_text", entry, item, offset)
+        structured["nextCursor"] = _next("get_text", entry, item, offset, scope=_scope(ctx))
     text = _labelled(f"[page {b['index'] + 1}]\n{b['text']}" for b in blocks)
     return ToolOutcome(structured, text=text)
 
@@ -173,7 +197,7 @@ def search(ctx: CallContext) -> ToolOutcome:
         item, offset = item + 1, 0
     structured: dict[str, Any] = {"hits": hits}
     if item < len(base):
-        structured["nextCursor"] = _next("search", entry, item, offset, version)
+        structured["nextCursor"] = _next("search", entry, item, offset, version, scope=_scope(ctx))
     text = _labelled(f"[page {h['index'] + 1}] {h['context']}" for h in hits)
     return ToolOutcome(structured, text=text)
 
@@ -260,6 +284,6 @@ def get_outline(ctx: CallContext) -> ToolOutcome:
     structured: dict[str, Any] = {"outline": rows}
     end = start + len(chosen)
     if end < len(flat):
-        structured["nextCursor"] = _next("get_outline", entry, end)
+        structured["nextCursor"] = _next("get_outline", entry, end, scope=_scope(ctx))
     text = _labelled(f"{row['level']} {row['title']}" for row in rows)
     return ToolOutcome(structured, text=text)
