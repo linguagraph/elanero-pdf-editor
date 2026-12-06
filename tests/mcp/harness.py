@@ -15,6 +15,7 @@ from mcp.client import Client
 
 from pdfeditor.mcp import ServerConfig, build_server
 from pdfeditor.mcp.catalogue import ToolDef
+from pdfeditor.mcp.skills import SkillCatalogue
 from tests.mcp import fakes
 
 
@@ -37,6 +38,7 @@ async def mcp_client(
     elicitation: bool = False,
     answer: str = "decline",
     config: ServerConfig | None = None,
+    skills: SkillCatalogue | None = None,
 ) -> AsyncIterator[Client]:
     """A client connected to a server built from ``tools``.
 
@@ -44,9 +46,9 @@ async def mcp_client(
     the platform's capabilities. ``mode`` picks the protocol path: ``"auto"`` (discover first),
     ``"legacy"`` (the handshake) or a modern version string. ``elicitation=True`` makes the client
     declare form elicitation, and ``answer`` ("accept" or "decline") is what the user gives when
-    asked.
+    asked. ``skills=None`` serves the bundled skills; pass ``SkillCatalogue.empty()`` for none.
     """
-    server = build_server(config or ServerConfig(), tools)
+    server = build_server(config or ServerConfig(), tools, skills)
     callback = _answering(answer) if elicitation else None
     async with Client(server, mode=mode, elicitation_callback=callback) as client:  # type: ignore[arg-type]
         yield client
