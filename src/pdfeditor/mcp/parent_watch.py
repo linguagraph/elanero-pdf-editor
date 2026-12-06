@@ -69,7 +69,9 @@ def _image_name(kernel32: Any, handle: int) -> str:
     size = wintypes.DWORD(_IMAGE_NAME_CAPACITY)
     buffer = ctypes.create_unicode_buffer(_IMAGE_NAME_CAPACITY)
     if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-        raise ctypes.WinError(ctypes.get_last_error())
+        if sys.platform == "win32":  # WinError exists only there (mypy skips this branch on Linux)
+            raise ctypes.WinError(ctypes.get_last_error())
+        raise OSError("the Windows API is not available")
     return str(buffer.value)
 
 
@@ -78,7 +80,9 @@ def _start_time(kernel32: Any, handle: int) -> int:
     created, exited, kernel, user = (_FILETIME(), _FILETIME(), _FILETIME(), _FILETIME())
     refs = [ctypes.byref(item) for item in (created, exited, kernel, user)]
     if not kernel32.GetProcessTimes(handle, *refs):
-        raise ctypes.WinError(ctypes.get_last_error())
+        if sys.platform == "win32":  # WinError exists only there (mypy skips this branch on Linux)
+            raise ctypes.WinError(ctypes.get_last_error())
+        raise OSError("the Windows API is not available")
     return int((created.high << 32) | created.low)
 
 
