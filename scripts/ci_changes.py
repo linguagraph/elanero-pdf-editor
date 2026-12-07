@@ -45,6 +45,7 @@ PACKAGING = (
     ".github/workflows/*",
     "scripts/build_bootloader.py",
     "scripts/build_exe.py",
+    "scripts/mcpb_package.py",
     "scripts/msix_package.py",
     "src/pdfeditor/bundle.py",
     "src/pdfeditor/selftest.py",
