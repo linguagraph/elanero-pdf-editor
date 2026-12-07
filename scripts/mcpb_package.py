@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import zipfile
-from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -25,14 +25,17 @@ SIZE_BUDGET_MB = 150  # the same compressed budget as the MSIX, which packs the 
 MANIFEST_VERSION = "0.3"
 SERVER_EXE = "server/Elanero.exe"
 # The Python runtime DLL PyInstaller copies next to the exe; its name follows the build's Python.
-PYTHON_DLL_GLOB = "server/_internal/python3*.dll"
+# The Python runtime DLL: python3NN.dll (not the stable-ABI stub python3.dll, and no subfolder).
+PYTHON_DLL = re.compile(r"server/_internal/python3\d{2,}\.dll")
 # A fixed timestamp, so two builds of the same folder give the same bytes (the zip format's
 # earliest date, which is 1980).
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 LONG_DESCRIPTION = (
     "Elanero runs on your computer and reads, searches and edits PDF files there, with its own "
-    "engine. Nothing is sent to a server. Elanero can only open files in the folders you choose, "
-    "and it saves to new files unless you add a folder where it may replace files."
+    "engine. Elanero itself makes no network calls. Elanero can only open files in the folders you "
+    "choose, and it saves to new files unless you add a folder where it may replace files. What a "
+    "tool returns, such as page text, is passed to Claude Desktop and from there to the AI model "
+    "you use."
 )
 
 
@@ -161,9 +164,6 @@ def _folder_files(folder: Path) -> list[tuple[str, Path]]:
 def _write(zf: zipfile.ZipFile, name: str, source: Path) -> None:
     info = zipfile.ZipInfo(name, date_time=FIXED_TIME)
     info.compress_type = zipfile.ZIP_DEFLATED
-    # ZipFile.open() copies the archive's level only for names it builds itself; a ZipInfo we
-    # pass keeps the default, so the level is set here (level 9, as the design says).
-    info._compresslevel = 9
     with source.open("rb") as src, zf.open(info, "w") as dst:
         shutil.copyfileobj(src, dst, 1024 * 1024)
 
@@ -207,5 +207,7 @@ def verify(bundle: Path, budget_mb: float = SIZE_BUDGET_MB) -> None:
         raise BundleError("icon.png is missing from the bundle")
     if SERVER_EXE not in names:
         raise BundleError(f"{SERVER_EXE} is missing from the bundle")
-    if not any(fnmatch(name, PYTHON_DLL_GLOB) for name in names):
-        raise BundleError(f"no {PYTHON_DLL_GLOB} in the bundle: the folder build is incomplete")
+    if not any(PYTHON_DLL.fullmatch(name) for name in names):
+        raise BundleError(
+            "no server/_internal/python3NN.dll in the bundle: the build is incomplete"
+        )

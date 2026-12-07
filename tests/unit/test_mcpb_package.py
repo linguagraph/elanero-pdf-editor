@@ -110,7 +110,7 @@ def test_zip_layout(mcpb, folder, tmp_path) -> None:
         assert zf.read("server/Elanero.exe") == b"MZ fake exe"
 
 
-def test_zip_is_deflated_at_level_nine(mcpb, folder, tmp_path) -> None:
+def test_every_entry_is_deflated(mcpb, folder, tmp_path) -> None:
     bundle = mcpb.pack(folder, tmp_path / "a.mcpb", "1.0")
     with zipfile.ZipFile(bundle) as zf:
         assert {info.compress_type for info in zf.infolist()} == {zipfile.ZIP_DEFLATED}
@@ -139,7 +139,14 @@ def test_a_folder_without_the_exe_is_refused(mcpb, tmp_path) -> None:
 
 def test_a_folder_without_the_python_dll_is_refused(mcpb, folder, tmp_path) -> None:
     (folder / "_internal" / "python312.dll").unlink()
-    with pytest.raises(mcpb.BundleError, match="python3"):
+    with pytest.raises(mcpb.BundleError, match="python3NN"):
+        mcpb.pack(folder, tmp_path / "a.mcpb", "1.0")
+
+
+def test_the_stable_abi_stub_alone_is_refused(mcpb, folder, tmp_path) -> None:
+    (folder / "_internal" / "python312.dll").unlink()
+    (folder / "_internal" / "python3.dll").write_bytes(b"stub")
+    with pytest.raises(mcpb.BundleError, match="python3NN"):
         mcpb.pack(folder, tmp_path / "a.mcpb", "1.0")
 
 

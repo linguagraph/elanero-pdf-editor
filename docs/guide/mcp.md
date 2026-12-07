@@ -1,8 +1,9 @@
 # Use Elanero with Claude Desktop
 
 Elanero can work as a tool for an AI assistant. Claude Desktop, on Windows, can read, search and
-edit the PDF files you allow it to reach, using Elanero's own engine. Everything runs on your
-computer: nothing is sent to a server.
+edit the PDF files you allow it to reach, using Elanero's own engine. Elanero itself makes no
+network calls, and its engine runs on your computer. What a tool returns, such as page text, is
+passed to Claude Desktop and from there to the AI model you use.
 
 This page explains how to install the Claude Desktop bundle.
 
@@ -36,8 +37,8 @@ result. Each tool's name and description are visible in Claude Desktop.
 
 - Saving writes a new file by default. Replacing an existing file needs a folder in the overwrite
   list.
-- Elanero works on the files you name. It does not browse other folders and does not send
-  documents anywhere.
+- Elanero works on the files you name. It does not browse other folders. Anything a tool returns,
+  such as page text or search hits, goes to Claude Desktop and from there to the AI model you use.
 
 ## Troubleshooting
 
@@ -46,7 +47,8 @@ result. Each tool's name and description are visible in Claude Desktop.
 - **The assistant cannot open a file.** The file must be in one of the folders you picked during the
   install. Move the file into one of those folders, or install the bundle again with the folder added.
 - **The assistant cannot replace a file.** Replacing needs a folder in the overwrite list. Otherwise
-  it saves a new file.
+  it saves a new file. If the assistant's program does not support asking you to confirm a replace
+  (form elicitation), a replace stops with a missing-capability error and no file is changed.
 
 If a problem stays, report it on the
 [issue tracker](https://github.com/linguagraph/elanero-pdf-editor/issues) with the Claude Desktop
