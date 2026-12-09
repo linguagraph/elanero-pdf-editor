@@ -250,6 +250,7 @@ export interface PageRpc {
       | 'render.page'
       | 'render.tile'
       | 'text.layer'
+      | 'actions.available'
       | 'actions.run'
       | 'actions.undo'
       | 'actions.redo'

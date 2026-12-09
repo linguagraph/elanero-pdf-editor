@@ -20,6 +20,8 @@ import { SpaceAuditTable } from '../compress/SpaceAuditTable';
 import { CommentsExportDialog } from '../commentsExport/CommentsExportDialog';
 import { CommentsImportDialog } from '../commentsImport/CommentsImportDialog';
 import { LinkConfirmDialog } from '../links/LinkConfirmDialog';
+import { askAgentConfirm, pendingConfirm } from '../webmcp/agentConfirm';
+import { AgentConfirmDialog } from '../webmcp/AgentConfirmDialog';
 import { LinkCache, type LinksRpc } from '../links/linkCache';
 import { PageLinkLayer } from '../links/PageLinkLayer';
 import type { LinksResult } from '../rpc/generated';
@@ -342,5 +344,16 @@ describe('dialogs that open on an engine session (W8.5 S1)', () => {
       />,
     );
     await expectAccessible();
+  });
+
+  it('agent confirm dialog (M5.2c)', async () => {
+    const answer = askAgentConfirm(
+      { action: 'Delete pages', tab: 'report.pdf', tabIsActive: false, pages: [0] },
+      new AbortController().signal,
+    );
+    render(<AgentConfirmDialog />);
+    await expectAccessible();
+    pendingConfirm()?.answer(false);
+    expect(await answer).toBe(false);
   });
 });

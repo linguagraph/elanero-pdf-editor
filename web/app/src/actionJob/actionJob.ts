@@ -136,13 +136,17 @@ function bindBuffers(value: unknown, buffers: readonly ArrayBuffer[]): unknown {
 // Runs one action job on the document. Resolves with the outcome; rejects with an RpcError (the
 // prepare refusal, for one, keeps its details), or with ActionJobCancelled. `buffers` are binary
 // arguments (a watermark's picture): args name them with $bin markers, the first one as $bin 1.
+// `signal` (M5.2c, an agent's cancel) takes the job bar's Cancel path: jobs.abort, then the worker
+// stops and the document is left alone. A signal that aborts before the job starts cancels it too.
 export async function runActionJob(
   deps: ActionJobDeps,
   handle: string,
   name: string,
   args: Record<string, unknown>,
   buffers: readonly ArrayBuffer[] = [],
+  signal?: AbortSignal,
 ): Promise<ActionJobOutcome> {
+  if (signal?.aborted) throw new ActionJobCancelled();
   const progress = deps.progress ?? jobProgress;
   const { engine } = deps;
   const prepared = await engine.call('jobs.prepare', {
@@ -153,6 +157,11 @@ export async function runActionJob(
   const { token } = prepared;
   // The job worker's copy counts against the heap warning (W3.9 D4). Read before the copy is sent.
   void memoryWarner.check(engine, 'job', prepared.document.byteLength);
+  // An abort during prepare: the prepared job is freed and nothing runs or applies (M5.2c).
+  if (signal?.aborted) {
+    await engine.call('jobs.abort', { handle, token }).catch(() => undefined);
+    throw new ActionJobCancelled();
+  }
 
   const worker = deps.startWorker();
   let cancel: () => void = () => undefined;
@@ -177,6 +186,12 @@ export async function runActionJob(
     await engine.call('jobs.abort', { handle, token });
     throw new RpcError('BUSY', 'another job is running');
   }
+  // The abort takes the bar's Cancel path (progress.cancel): jobs.abort, then the worker stops and
+  // the bar clears. A failed abort keeps the job and the bar running, as the bar expects.
+  const onAbort = (): void => {
+    void progress.cancel(token);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
     const request = JSON.stringify({
@@ -214,6 +229,7 @@ export async function runActionJob(
     progress.finish(token, { ok: false, error });
     throw error;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     worker.terminate();
   }
 }
