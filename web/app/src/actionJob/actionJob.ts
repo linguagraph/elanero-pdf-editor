@@ -136,13 +136,17 @@ function bindBuffers(value: unknown, buffers: readonly ArrayBuffer[]): unknown {
 // Runs one action job on the document. Resolves with the outcome; rejects with an RpcError (the
 // prepare refusal, for one, keeps its details), or with ActionJobCancelled. `buffers` are binary
 // arguments (a watermark's picture): args name them with $bin markers, the first one as $bin 1.
+// `signal` (M5.2c, an agent's cancel) takes the job bar's Cancel path: jobs.abort, then the worker
+// stops and the document is left alone. A signal that aborts before the job starts cancels it too.
 export async function runActionJob(
   deps: ActionJobDeps,
   handle: string,
   name: string,
   args: Record<string, unknown>,
   buffers: readonly ArrayBuffer[] = [],
+  signal?: AbortSignal,
 ): Promise<ActionJobOutcome> {
+  if (signal?.aborted) throw new ActionJobCancelled();
   const progress = deps.progress ?? jobProgress;
   const { engine } = deps;
   const prepared = await engine.call('jobs.prepare', {
@@ -177,6 +181,12 @@ export async function runActionJob(
     await engine.call('jobs.abort', { handle, token });
     throw new RpcError('BUSY', 'another job is running');
   }
+  // The abort goes through the bar's client, so both paths stop the job the same way. A failed
+  // abort keeps the job and the bar running, as the bar expects; the call then waits for the job.
+  const onAbort = (): void => {
+    void client.call('jobs.abort', { handle, token }).catch(() => undefined);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
     const request = JSON.stringify({
@@ -214,6 +224,7 @@ export async function runActionJob(
     progress.finish(token, { ok: false, error });
     throw error;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     worker.terminate();
   }
 }
