@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ActionJobDeps, runActionJob } from '../actionJob/actionJob';
+import { type ActionJobDeps, ActionJobCancelled, runActionJob } from '../actionJob/actionJob';
 import { offerUndo } from '../feedback/undoToast';
 import { type PageRpc, setTabSession } from '../engine/engineConnection';
 import { RpcError } from '../rpc/client';
@@ -361,5 +361,30 @@ describe('undo and redo', () => {
     expect(await call('redo', {})).toEqual({ ok: true, done: false });
     expect(redo).toHaveBeenCalledWith({ handle: HA });
     expect(afterEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancellation', () => {
+  it('an abort between Allow and the run applies nothing', async () => {
+    const run = vi.fn(() => RUN_OK);
+    const { call } = harness({ 'actions.available': () => AVAILABLE, 'actions.run': run });
+    const controller = new AbortController();
+    const pending = call('pages_delete', { pages: [0] }, controller.signal);
+    await vi.waitFor(() => expect(pendingConfirm()).not.toBeNull());
+    pendingConfirm()?.answer(true);
+    controller.abort();
+    expect((await pending).error).toMatchObject({ code: 'CANCELLED' });
+    expect(run).not.toHaveBeenCalled();
+    expect(offerUndo).not.toHaveBeenCalled();
+  });
+
+  it('the job bar Cancel (no abort of the call) reports CANCELLED, not INTERNAL', async () => {
+    vi.mocked(runActionJob).mockRejectedValue(new ActionJobCancelled());
+    const { call } = harness({ 'actions.available': () => AVAILABLE });
+    const pending = call('document_sanitize', {});
+    await vi.waitFor(() => expect(pendingConfirm()).not.toBeNull());
+    pendingConfirm()?.answer(true);
+    expect((await pending).error).toMatchObject({ code: 'CANCELLED' });
+    expect(offerUndo).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { JobProgressStore } from '../feedback/jobRun';
+import { createJobProgressStore } from '../feedback/jobRun';
+import type { ToastStore } from '../feedback/toasts';
 import {
   type ActionJobDeps,
   type ActionJobEngine,
@@ -8,19 +9,19 @@ import {
   runActionJob,
 } from './actionJob';
 
-// The signal an agent's call passes (M5.2c): an abort before the job starts never prepares it, and
-// an abort while it runs aborts the prepared job the way the job bar's Cancel does.
-function fakeDeps(): {
-  deps: ActionJobDeps;
-  engine: ActionJobEngine;
-  abort: ReturnType<typeof vi.fn>;
-} {
+// The signal an agent's call passes (M5.2c). These tests use the real job progress store, so the
+// bar's state is what the tests check.
+const PREPARED = { token: 'token-1', label: 'Sanitize', document: new ArrayBuffer(4) };
+
+function fakeToasts(): ToastStore {
+  return { push: vi.fn(() => 1) } as unknown as ToastStore;
+}
+
+function fakeDeps(prepare: () => Promise<unknown> = async () => PREPARED) {
   const abort = vi.fn(async () => ({}));
   const engine = {
     call: vi.fn(async (method: string) => {
-      if (method === 'jobs.prepare') {
-        return { token: 'token-1', label: 'Sanitize', document: new ArrayBuffer(4) };
-      }
+      if (method === 'jobs.prepare') return prepare();
       if (method === 'jobs.abort') return abort();
       return {};
     }),
@@ -29,15 +30,10 @@ function fakeDeps(): {
     call: () => new Promise(() => undefined),
     terminate: vi.fn(),
   };
-  const progress = {
-    begin: () => true,
-    finish: vi.fn(),
-  } as unknown as JobProgressStore;
-  return {
-    engine,
-    abort,
-    deps: { engine, startWorker: () => worker, progress },
-  };
+  const startWorker = vi.fn(() => worker);
+  const progress = createJobProgressStore({ toasts: fakeToasts() });
+  const deps: ActionJobDeps = { engine, startWorker, progress };
+  return { deps, engine, abort, startWorker, progress };
 }
 
 describe('runActionJob with a signal', () => {
@@ -51,13 +47,30 @@ describe('runActionJob with a signal', () => {
     expect(engine.call).not.toHaveBeenCalled();
   });
 
-  it('an abort while the job runs calls jobs.abort, as the bar Cancel does', async () => {
-    const { deps, abort } = fakeDeps();
+  it('an abort while the job runs clears the bar, so a later job can begin', async () => {
+    const { deps, abort, progress } = fakeDeps();
     const controller = new AbortController();
     const pending = runActionJob(deps, 'h', 'document.sanitize', {}, [], controller.signal);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => expect(progress.getState().job).toBeDefined());
     controller.abort();
     await expect(pending).rejects.toBeInstanceOf(ActionJobCancelled);
+    await vi.waitFor(() => expect(progress.getState().job).toBeUndefined());
     expect(abort).toHaveBeenCalledTimes(1);
+    expect(progress.begin({ token: 'next', label: 'Next' })).toBe(true);
+  });
+
+  it('an abort during prepare frees the prepared job and never starts the worker', async () => {
+    let finishPrepare: (value: unknown) => void = () => undefined;
+    const { deps, abort, startWorker, progress } = fakeDeps(
+      () => new Promise((resolve) => (finishPrepare = resolve)),
+    );
+    const controller = new AbortController();
+    const pending = runActionJob(deps, 'h', 'document.sanitize', {}, [], controller.signal);
+    controller.abort();
+    finishPrepare(PREPARED);
+    await expect(pending).rejects.toBeInstanceOf(ActionJobCancelled);
+    expect(startWorker).not.toHaveBeenCalled();
+    expect(abort).toHaveBeenCalledWith();
+    expect(progress.getState().job).toBeUndefined();
   });
 });

@@ -157,6 +157,11 @@ export async function runActionJob(
   const { token } = prepared;
   // The job worker's copy counts against the heap warning (W3.9 D4). Read before the copy is sent.
   void memoryWarner.check(engine, 'job', prepared.document.byteLength);
+  // An abort during prepare: the prepared job is freed and nothing runs or applies (M5.2c).
+  if (signal?.aborted) {
+    await engine.call('jobs.abort', { handle, token }).catch(() => undefined);
+    throw new ActionJobCancelled();
+  }
 
   const worker = deps.startWorker();
   let cancel: () => void = () => undefined;
@@ -181,10 +186,10 @@ export async function runActionJob(
     await engine.call('jobs.abort', { handle, token });
     throw new RpcError('BUSY', 'another job is running');
   }
-  // The abort goes through the bar's client, so both paths stop the job the same way. A failed
-  // abort keeps the job and the bar running, as the bar expects; the call then waits for the job.
+  // The abort takes the bar's Cancel path (progress.cancel): jobs.abort, then the worker stops and
+  // the bar clears. A failed abort keeps the job and the bar running, as the bar expects.
   const onAbort = (): void => {
-    void client.call('jobs.abort', { handle, token }).catch(() => undefined);
+    void progress.cancel(token);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
 

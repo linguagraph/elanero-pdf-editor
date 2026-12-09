@@ -4,7 +4,7 @@
 // the tool's AbortSignal (runActionJob); undo and redo reuse runHistoryStep. Every edit that went
 // through offers Undo as an info toast ("Agent: {label}"), and calls the app's afterEdit so the tab
 // redraws. A destructive call asks the user first (agentConfirm.ts).
-import { type ActionJobDeps, runActionJob } from '../actionJob/actionJob';
+import { type ActionJobDeps, ActionJobCancelled, runActionJob } from '../actionJob/actionJob';
 import { t } from '../i18n/t';
 import { offerUndo } from '../feedback/undoToast';
 import { runHistoryStep } from '../history/runHistory';
@@ -105,6 +105,8 @@ async function runEdit(
       throw new ToolRefusal('ENGINE_NOT_READY', 'the document engine is not ready yet');
     }
     if (tool.annotations.consequentialHint) await confirmed(tool, doc, call);
+    // An abort between the Allow (or the availability check) and the run applies nothing.
+    if (call.signal.aborted) throw new ToolRefusal('CANCELLED', 'the call was cancelled');
     if (jobs !== null) {
       const outcome = await runActionJob(jobs, doc.tab.handle, action, args, [], call.signal);
       current.afterEdit(doc.tab.id, { changed: outcome.changed, done: true });
@@ -122,6 +124,10 @@ async function runEdit(
     return { executed: true, label: reply.label, value: reply.value };
   } catch (error) {
     if (error instanceof RpcError) throw new ToolRefusal(error.code, REFUSED_MESSAGE);
+    // The job bar's Cancel (no abort of the call) ends the job the same way: a cancellation.
+    if (error instanceof ActionJobCancelled) {
+      throw new ToolRefusal('CANCELLED', 'the call was cancelled');
+    }
     throw error;
   }
 }
