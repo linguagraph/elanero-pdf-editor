@@ -3,6 +3,7 @@ one-file note, the Documents default, usage errors and the console-less output."
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import sys
@@ -223,24 +224,79 @@ def test_no_console_and_no_stdout_exits_1_with_nothing_printed(
     assert capsys.readouterr().out == ""
 
 
+class _Console(io.BytesIO):
+    """A stand-in for CONOUT$ that stays readable after the run closes it."""
+
+    def close(self) -> None:
+        pass
+
+
+def _console_buffer(monkeypatch: pytest.MonkeyPatch) -> _Console:
+    """The console is 'attached' and its writes land in the returned buffer."""
+    console = _Console()
+    monkeypatch.setattr(mcp_config, "_attach_parent_console", lambda: True)
+    monkeypatch.setattr(mcp_config, "_open_console", lambda: console)
+    return console
+
+
 def test_console_attach_is_used_when_stdout_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _source_run(monkeypatch)
     monkeypatch.setattr(sys, "stdout", None)
-    monkeypatch.setattr(mcp_config, "_attach_parent_console", lambda: True)
-    target = tmp_path / "CONOUT"
-    real_open = open
-
-    def fake_open(file: object, mode: str = "r", *args: object, **kwargs: object) -> object:
-        if file == "CONOUT$":
-            return real_open(target, mode)
-        return real_open(file, mode, *args, **kwargs)  # type: ignore[call-overload]
-
-    monkeypatch.setattr("builtins.open", fake_open)
+    monkeypatch.setattr(sys, "stderr", None)
+    console = _console_buffer(monkeypatch)
     code = mcp_config.main(["--mcp-config", "vscode", "--allow-dir", str(tmp_path)])
     assert code == 0
-    assert json.loads(target.read_text(encoding="utf-8"))["servers"]["elanero"]["args"][0] == ("-m")
+    assert json.loads(console.getvalue())["servers"]["elanero"]["args"][0] == "-m"
+
+
+def test_notes_reach_the_console_when_stderr_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The Documents notice and a missing-folder warning are written to the console, not lost
+    with the missing stderr (design 5.1, 5.2)."""
+    _source_run(monkeypatch)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(mcp_config, "_documents_folder", lambda: tmp_path / "Docs")
+    console = _console_buffer(monkeypatch)
+    code = mcp_config.main(
+        ["--mcp-config", "claude-desktop", "--allow-overwrite", str(tmp_path / "gone")]
+    )
+    assert code == 0
+    text = console.getvalue().decode("utf-8")
+    assert "Documents folder" in text
+    assert "does not exist yet" in text
+    args = json.loads(text[text.index("{") :])["mcpServers"]["elanero"]["args"]
+    assert args[-4:-2] == ["--allow-dir", str(tmp_path / "Docs")]
+
+
+def test_usage_error_reaches_the_console_when_stderr_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _source_run(monkeypatch)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    console = _console_buffer(monkeypatch)
+    code = mcp_config.main(["--mcp-config", "vscode", "--allow-dir", "Contracts"])
+    assert code == 2
+    assert "a folder is not an absolute local path" in console.getvalue().decode("utf-8")
+
+
+def test_no_destination_for_the_notes_exits_1_with_no_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A note needs stderr or the console. With neither, the JSON is not printed either."""
+    _source_run(monkeypatch)
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(mcp_config, "_attach_parent_console", lambda: False)
+    code = mcp_config.main(["--mcp-config", "vscode", "--allow-dir", str(tmp_path / "gone")])
+    assert code == 1
+    stdout.flush()
+    assert stdout.buffer.getvalue() == b""  # type: ignore[attr-defined]
 
 
 def test_app_dispatches_the_flag_before_the_server(

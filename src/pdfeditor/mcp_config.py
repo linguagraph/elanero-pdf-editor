@@ -17,7 +17,7 @@ import struct
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import NoReturn
+from typing import BinaryIO, NoReturn, TextIO
 
 from pdfeditor import bundle, mcp_settings
 
@@ -156,34 +156,74 @@ def _attach_parent_console() -> bool:
         return False
 
 
-def _write(data: bytes) -> bool:
-    """Write the JSON to stdout, else to the parent's console (design 5.3). The bytes are UTF-8
-    so a non-ASCII folder name survives any console code page."""
-    stream = sys.stdout
-    if stream is not None:
-        try:
-            buffer = getattr(stream, "buffer", None)
-            if buffer is not None:
-                buffer.write(data)
-                buffer.flush()
-            else:
-                stream.write(data.decode("utf-8"))
-                stream.flush()
-            return True
-        except (OSError, ValueError):
-            pass  # a broken or closed stdout: try the console instead
+def _open_console() -> BinaryIO | None:
+    """The parent's console output (``CONOUT$``) once attached, or None (design 5.3)."""
     if not _attach_parent_console():
-        return False
+        return None
     try:
-        with open("CONOUT$", "wb") as console:
-            console.write(data)
+        fd = os.open("CONOUT$", os.O_WRONLY | getattr(os, "O_BINARY", 0))
+        return os.fdopen(fd, "wb")
     except OSError:
-        return False
-    return True
+        return None
 
 
-def main(args: Sequence[str]) -> int:
-    """Print the config for ``--mcp-config HOST`` (``args`` is the command line after the exe)."""
+class _Output:
+    """The run's two destinations: a stream when it exists, else the parent's console (5.3).
+
+    The console is attached only when a stream is missing or refuses a write. Output is written
+    as UTF-8, so a non-ASCII folder name survives any console code page."""
+
+    def __init__(self) -> None:
+        self._console: BinaryIO | None = None
+        self._tried = False
+
+    def _console_file(self) -> BinaryIO | None:
+        if not self._tried:
+            self._tried = True
+            self._console = _open_console()
+        return self._console
+
+    def write(self, stream: TextIO | None, data: bytes) -> bool:
+        if stream is not None:
+            try:
+                buffer = getattr(stream, "buffer", None)
+                if buffer is not None:
+                    buffer.write(data)
+                    buffer.flush()
+                else:
+                    stream.write(data.decode("utf-8"))
+                    stream.flush()
+                return True
+            except (OSError, ValueError):
+                pass  # a broken or closed stream: the console is the next choice
+        target = self._console_file()
+        if target is None:
+            return False
+        try:
+            target.write(data)
+            target.flush()
+        except OSError:
+            return False
+        return True
+
+    def close(self) -> None:
+        if self._console is not None:
+            self._console.close()
+
+
+class _Collect(logging.Handler):
+    """Keeps this run's warnings and errors, to print once the output destinations are known."""
+
+    def __init__(self, lines: list[str]) -> None:
+        super().__init__(logging.WARNING)
+        self._lines = lines
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self._lines.append(record.getMessage())
+
+
+def _run(args: Sequence[str]) -> tuple[int, str | None]:
+    """The exit code and the JSON text (None when the run failed before printing it)."""
     try:
         options = _parser().parse_args(list(args))
         if options.allow_dir:
@@ -198,6 +238,32 @@ def main(args: Sequence[str]) -> int:
         overwrite = _checked("--allow-overwrite", options.allow_overwrite or [])
     except _UsageError as error:
         log.error("%s", error)
-        return _EXIT_USAGE
+        return _EXIT_USAGE, None
     text = json.dumps(snippet(options.mcp_config, allowed, overwrite), indent=2, ensure_ascii=False)
-    return _EXIT_OK if _write((text + "\n").encode("utf-8")) else _EXIT_FAILED
+    return _EXIT_OK, text + "\n"
+
+
+def main(args: Sequence[str]) -> int:
+    """Print the config for ``--mcp-config HOST`` (``args`` is the command line after the exe).
+
+    Warnings and errors go to stderr, and the JSON to stdout; a missing stream is replaced by the
+    parent's console. When a needed destination is missing too, nothing is printed and the exit
+    code is 1 (design 5.3)."""
+    lines: list[str] = []
+    collector = _Collect(lines)
+    log.addHandler(collector)
+    try:
+        code, text = _run(args)
+    finally:
+        log.removeHandler(collector)
+    output = _Output()
+    try:
+        if lines:
+            notes = "".join(f"{line}\n" for line in lines).encode("utf-8")
+            if not output.write(sys.stderr, notes):
+                return _EXIT_FAILED
+        if text is not None and not output.write(sys.stdout, text.encode("utf-8")):
+            return _EXIT_FAILED
+        return code
+    finally:
+        output.close()
