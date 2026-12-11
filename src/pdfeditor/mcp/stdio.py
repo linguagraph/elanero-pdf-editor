@@ -8,6 +8,7 @@ the engine is imported only after the SDK has claimed stdin and stdout (D38).
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import logging
 import os
 import sys
@@ -20,7 +21,9 @@ from typing import TYPE_CHECKING
 from pdfeditor import mcp_settings
 from pdfeditor.core.crash_report import write_crash_report
 from pdfeditor.core.engine_lock import install_manual_gc
+from pdfeditor.core.paths import data_dir
 from pdfeditor.mcp import ServerConfig, build_core
+from pdfeditor.mcp.activity import ActivityLog
 from pdfeditor.mcp.logs import install_logging
 from pdfeditor.mcp.paths import FilePolicy
 
@@ -206,6 +209,14 @@ def main(args: Sequence[str]) -> int:
         os._exit(0)  # the host's pipes may stay open, so the process is ended here (D39)
 
     parent_watch.arm(parent_gone, forced=options.mcp_watch_parent)
+    # The activity log is on for every --mcp process (D70). A folder that cannot be used turns it
+    # off with one WARNING; the server still starts (3.2).
+    try:
+        activity = ActivityLog.start(data_dir() / "mcp" / "activity")
+    except OSError:
+        log.warning("The activity log could not be set up; it is off for this run.")
+    else:
+        config = dataclasses.replace(config, activity=activity)
 
     def make_core() -> McpCore:  # after the SDK's claim, so the engine cannot write to the wire
         core = build_core(config)

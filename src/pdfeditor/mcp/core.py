@@ -20,6 +20,7 @@ import jsonschema
 
 from pdfeditor.core import engine_lock
 from pdfeditor.core.jobs import CancelToken
+from pdfeditor.mcp.activity import clean_client
 from pdfeditor.mcp.catalogue import TOOLS, ClientNeed, ToolDef
 from pdfeditor.mcp.errors import (
     INVALID_PARAMS,
@@ -49,6 +50,7 @@ class ClientInfo:
 
     elicitation_form: bool = False
     protocol_version: str = ""
+    client_name: str | None = None  # the host's clientInfo.name, cleaned before it is logged (D71)
 
 
 class ProgressSink:
@@ -246,6 +248,8 @@ class McpCore:
         """Stop the worker after the running call, then collect garbage under the lock."""
         self._worker.shutdown(wait=True, cancel_futures=True)
         self.handles.close_all()
+        if self.config.activity is not None:
+            self.config.activity.close()
         engine_lock.collect()
 
     def submit_work(self, work: Callable[[], _T]) -> Future[_T]:
@@ -262,7 +266,47 @@ class McpCore:
         token: CancelToken,
         answer: Answer | None,
     ) -> ToolOutcome:
-        return self._collected(lambda: self.call_tool(name, arguments, client, sink, token, answer))
+        started = time.monotonic()
+        tool = self._tools.get(name)
+        logged_tool = tool.name if tool is not None and self._visible(tool) else "unknown"
+        file_name = self._doc_file(arguments)  # before the call: a close removes the handle
+        result = "INTERNAL"
+        outcome: ToolOutcome | None = None
+        try:
+            outcome = self._collected(
+                lambda: self.call_tool(name, arguments, client, sink, token, answer)
+            )
+        except ProtocolFault as fault:
+            result = f"protocol:{fault.code}"
+            raise
+        except NeedConfirmation:
+            result = "input_required"
+            raise
+        except ToolError as error:
+            result = "cancelled" if error.code == "CANCELLED" else error.code
+            raise
+        else:
+            result = "ok"
+            return outcome
+        finally:
+            if self.config.activity is not None:
+                # open_document names its new handle only in its outcome.
+                file_name = file_name or self._doc_file(outcome.structured if outcome else None)
+                self.config.activity.record(
+                    tool=logged_tool,
+                    file=file_name,
+                    result=result,
+                    ms=int((time.monotonic() - started) * 1000),
+                    client=clean_client(client.client_name),
+                )
+
+    def _doc_file(self, mapping: Mapping[str, Any] | None) -> str | None:
+        """The file name (last segment only) of the open document a ``doc`` value names."""
+        handle = mapping.get("doc") if mapping is not None else None
+        for entry in self.handles.entries():
+            if entry.handle == handle:
+                return entry.source.name
+        return None
 
     def _collected(self, work: Callable[[], _T]) -> _T:
         try:

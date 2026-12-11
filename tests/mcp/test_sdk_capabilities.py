@@ -18,7 +18,7 @@ pytestmark = pytest.mark.desktop_only
 
 
 def _ctx(capabilities: types.ClientCapabilities | None) -> Any:
-    session = SimpleNamespace(client_capabilities=capabilities)
+    session = SimpleNamespace(client_capabilities=capabilities, client_params=None)
     return SimpleNamespace(session=session, protocol_version="2026-07-28")
 
 

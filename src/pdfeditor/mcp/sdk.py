@@ -100,7 +100,13 @@ def _client_info(ctx: ServerRequestContext[Any, Any]) -> ClientInfo:
     # The SDK's own rule (mcp/server/mcpserver/resolve.py): a bare `elicitation: {}` counts as form
     # support, and URL-only support does not.
     form = elicitation is not None and (elicitation.form is not None or elicitation.url is None)
-    return ClientInfo(elicitation_form=form, protocol_version=ctx.protocol_version)
+    params = ctx.session.client_params  # None on a request without the handshake (2026 protocol)
+    host = params.client_info if params is not None else None
+    return ClientInfo(
+        elicitation_form=form,
+        protocol_version=ctx.protocol_version,
+        client_name=host.name if host is not None else None,
+    )
 
 
 # The key the replace confirmation uses in ``input_requests`` (2026-07-28), and its form schema.
