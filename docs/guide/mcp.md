@@ -44,20 +44,21 @@ result. Each tool's name and description are visible in Claude Desktop.
 ## Agents in the web app (WebMCP)
 
 The web version can offer its tools to an agent that runs in your browser, through the browser's
-WebMCP interface. You do not install anything. The agent works on the document open in the tab, and
-its tools act on that tab only.
+WebMCP interface. You do not install anything. The agent works on the documents open in the tabs,
+and its tools act on those tabs only.
 
 ### Browser support
 
-WebMCP is a proposed web standard, and no browser releases it yet. The status below was checked on
-30 November 2026. Check the [Chrome Platform Status](https://chromestatus.com/feature/5117755740913664)
+WebMCP is a proposed web standard. The status below is from sources dated 30 November 2026, so it
+may be out of date. Check the [Chrome Platform Status](https://chromestatus.com/feature/5117755740913664)
 entry before you rely on it.
 
-- **Chrome on desktop:** the API is proposed, not released. Chrome has run it as an origin trial. This
-  version of Elanero does not include an origin-trial token, so in Chrome the tools appear only when you
-  turn on the "WebMCP for testing" flag at `chrome://flags/#enable-webmcp-testing`.
-- **Edge:** we have not confirmed that Edge offers WebMCP. Expect no tools unless it does.
-- **Firefox and Safari:** we found no published plans to offer WebMCP. Expect no tools.
+- **Chrome on desktop:** as of 30 November 2026, Chrome had not released WebMCP. Chrome had run it
+  as an origin trial. This version of Elanero does not include an origin-trial token, so in Chrome
+  the tools appear only when you turn on the WebMCP testing flag. The flag is listed on the
+  `chrome://flags` page: search it for "WebMCP". We have not confirmed its exact name.
+- **Other browsers:** we have not confirmed that Edge offers WebMCP, and we found no published plans
+  from Firefox or Safari. Expect no tools in these browsers unless they say otherwise.
 
 In a browser without the API, the web app works as usual. It offers no tools and shows no error.
 
@@ -70,7 +71,8 @@ In a browser without the API, the web app works as usual. It offers no tools and
 - Change a document with the same operations the app offers, such as pages, comments, text, images,
   redaction and document cleanup. A long operation shows the app's progress bar, and you can cancel it
   there.
-- Undo and redo its own changes.
+- Undo and redo. These use the document's shared history, the same history as the Undo button, so an
+  agent's undo can also reverse a step you made yourself.
 
 ### What an agent cannot do on the web
 
@@ -84,21 +86,18 @@ In a browser without the API, the web app works as usual. It offers no tools and
 
 ### Asking before a change
 
-Some tools remove or change content in a way you cannot easily reverse: deleting pages, annotations,
-attachments, text or outline items, applying redactions, and cleaning up the document. Before one of
-these runs, Elanero shows a dialog titled "An agent wants to change this document". It names the
-action, the pages and the tab.
+Nine tools remove or change content in a way you cannot easily reverse: `annotations_delete`,
+`attachments_remove`, `content_delete`, `content_replace_text`, `document_sanitize`, `marks_remove`,
+`outline_delete`, `pages_delete` and `redaction_apply`. Before one of these runs, Elanero shows a dialog
+titled "An agent wants to change this document". It names the action, the pages and the tab.
 
 - **Allow** runs the change. **Cancel** is the focused button, so pressing Enter cancels.
 - Cancel, Escape, or no answer within two minutes refuses the call. A hidden tab cannot show the
   dialog, so its calls are refused too.
 - A refused call changes nothing. The agent receives a `USER_DECLINED` reply.
-- The browser may add its own confirmation for these tools as well.
 
 The dialog guards against an agent that only calls tools. It is not a security boundary. An agent that
 can click in the page itself could press Allow, so read what the dialog names before you press it.
-
-Agents run one call at a time, so two dialogs never stack.
 
 ### Undo
 
@@ -106,12 +105,18 @@ Each change an agent makes shows a notice whose text starts with "Agent:" and na
 Undo button. One call is one undo step. Changes stay in the tab until you save. If you try to close a
 tab with unsaved changes, the browser asks you to confirm.
 
+An agent's undo call takes the newest step in the document's history. It does not check that the step
+is the one the agent made, so it can reverse your own last step.
+
 ### Privacy
 
 The web version does not send your document to any server while you edit. Its tool results, such as page
 text and search results, go to the agent that made the call. From there they go to the AI model that
-agent uses, under that assistant's own terms. Translation is the only outside request in the web
-version, and it is opt-in; see [Translation](translation.md).
+agent uses, under that assistant's own terms.
+
+Translation is the one outside request in the web version, and it is opt-in. When you translate, the
+selected text goes to MyMemory (Translated.net), a third-party service at `api.mymemory.translated.net`.
+Elanero shows a notice before it sends anything. See [Translation](translation.md).
 
 ## Troubleshooting
 
