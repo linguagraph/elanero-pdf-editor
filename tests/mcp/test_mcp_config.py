@@ -13,6 +13,8 @@ import pytest
 
 from pdfeditor import app, bundle, mcp_config
 
+pytestmark = pytest.mark.desktop_only
+
 _HOSTS = ("claude-desktop", "claude-code", "vscode")
 
 
