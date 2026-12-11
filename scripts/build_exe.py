@@ -10,6 +10,7 @@
     uv run python scripts/build_exe.py --onedir        # the app as a folder: dist/Elanero/
     uv run python scripts/build_exe.py --msix          # + dist/Elanero-<ver>-x64.msix (Store)
     uv run python scripts/build_exe.py --msix --sign-test  # ... signed for a test machine
+    uv run python scripts/build_exe.py --mcpb          # + dist/Elanero-<ver>-x64.mcpb (Claude)
 
 Run scripts/build_bootloader.py once per environment first: it compiles PyInstaller's launcher
 locally, which MSIX builds require and other builds warn about (issue #90).
@@ -61,6 +62,10 @@ def exe_path(onedir: bool = False) -> Path:
 
 def msix_path() -> Path:
     return DIST / f"Elanero-{version()}-x64.msix"
+
+
+def mcpb_path() -> Path:
+    return DIST / f"Elanero-{version()}-x64.mcpb"
 
 
 def build_size_mb(exe: Path, onedir: bool) -> float:
@@ -307,11 +312,17 @@ def main() -> int:
         action="store_true",
         help="with --msix: sign the package with a self-signed test certificate",
     )
+    parser.add_argument(
+        "--mcpb", action="store_true", help="also build the Claude Desktop bundle (from the folder)"
+    )
     args = parser.parse_args()
     onedir = args.onedir or args.msix
     if args.installer and onedir:
         parser.error("--installer tests both builds: use it without --onedir/--msix")
-    both = args.all or args.installer  # the portable exe and the folder the installer packs
+    if args.mcpb and onedir:
+        parser.error("--mcpb packs the folder build: use it without --onedir/--msix")
+    # The portable exe and the folder the installer and the bundle pack.
+    both = args.all or args.installer or args.mcpb
     # --all makes what CI and releases package, MSIX included, so its launcher must be ours.
     exe = exe_path(onedir) if args.skip_build else build(onedir, args.msix or args.all, both)
     if args.sign:
@@ -343,6 +354,15 @@ def main() -> int:
         setup = build_installer(app.parent)
         if args.sign:
             sign(setup)
+    if code == 0 and args.mcpb:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from mcpb_package import BundleError, pack
+
+        try:
+            bundle = pack(app.parent, mcpb_path(), version())
+        except BundleError as err:
+            raise SystemExit(str(err)) from err
+        print(f"built {bundle} ({bundle.stat().st_size / 1024 / 1024:.1f} MB)")
     return code
 
 

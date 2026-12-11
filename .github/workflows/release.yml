@@ -3,7 +3,7 @@ name: Release
 # A pushed tag vX.Y.Z (RELEASING.md) releases that commit. CI doesn't run after a merge, so the
 # full CI run here is what proves it, and it makes the only build of the app:
 # - ci: every test, one build, the install tests.
-# - github-release: that portable exe and installer, attached to a GitHub release.
+# - github-release: that portable exe, installer and Claude Desktop bundle, attached to a GitHub release.
 # - microsoft-store: that app folder packed as an MSIX with the Partner Center identity, uploaded,
 #   given the listing from the repo and submitted to Microsoft. It runs in the protected
 #   `microsoft-store` environment, so it waits for the owner's approval, the only human check before
@@ -78,6 +78,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: elanero-installer
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: elanero-mcpb
           path: assets
       - name: Remove a draft left by a failed attempt
         # GitHub can fail mid-way and leave one, and a second release with this tag couldn't publish.
