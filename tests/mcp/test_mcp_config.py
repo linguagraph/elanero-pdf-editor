@@ -1,0 +1,252 @@
+"""The config snippets (design m3.md 5, slice M3.4): shapes per host, paths, the Store alias, the
+one-file note, the Documents default, usage errors and the console-less output."""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+from pathlib import Path
+
+import pytest
+
+from pdfeditor import app, bundle, mcp_config
+
+_HOSTS = ("claude-desktop", "claude-code", "vscode")
+
+
+def _run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
+    code = mcp_config.main(list(args))
+    return code, capsys.readouterr().out
+
+
+def _source_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bundle, "is_frozen", lambda: False)
+
+
+@pytest.fixture
+def frozen(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bundle, "is_frozen", lambda: True)
+
+
+def test_each_host_has_its_own_shape(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _source_run(monkeypatch)
+    for host in _HOSTS:
+        code, out = _run(capsys, "--mcp-config", host, "--allow-dir", str(tmp_path))
+        assert code == 0
+        data = json.loads(out)
+        if host == "vscode":
+            entry = data["servers"]["elanero"]
+            assert entry["type"] == "stdio"
+        elif host == "claude-code":
+            entry = data["mcpServers"]["elanero"]
+            assert entry["type"] == "stdio"
+            assert entry["env"] == {}
+        else:
+            entry = data["mcpServers"]["elanero"]
+            assert "type" not in entry
+        assert entry["command"] == sys.executable
+        assert entry["args"] == ["-m", "pdfeditor", "--mcp", "--allow-dir", str(tmp_path)]
+
+
+def test_paths_with_spaces_and_backslashes_round_trip(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _source_run(monkeypatch)
+    folder = tmp_path / "My Contracts" / "Q1 été"
+    folder.mkdir(parents=True)
+    overwrite = tmp_path / "Out"
+    overwrite.mkdir()
+    code, out = _run(
+        capsys,
+        "--mcp-config",
+        "claude-desktop",
+        "--allow-dir",
+        str(folder),
+        "--allow-overwrite",
+        str(overwrite),
+    )
+    assert code == 0
+    args = json.loads(out)["mcpServers"]["elanero"]["args"]
+    assert args[-4:] == ["--allow-dir", str(folder), "--allow-overwrite", str(overwrite)]
+    assert "é" in out  # written as UTF-8, not escaped
+
+
+def test_frozen_installer_copy_uses_its_own_exe(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    exe = tmp_path / "Elanero.exe"
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(bundle, "is_frozen", lambda: True)
+    monkeypatch.setattr(bundle, "channel", lambda: "Installer")
+    code, out = _run(capsys, "--mcp-config", "vscode", "--allow-dir", str(tmp_path))
+    assert code == 0
+    entry = json.loads(out)["servers"]["elanero"]
+    assert entry["command"] == str(exe)
+    assert entry["args"] == ["--mcp", "--allow-dir", str(tmp_path)]
+
+
+def test_store_copy_uses_the_execution_alias(
+    monkeypatch: pytest.MonkeyPatch,
+    frozen: None,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(bundle, "channel", lambda: "Microsoft Store")
+    alias = tmp_path / "Microsoft" / "WindowsApps" / "Elanero.exe"
+    alias.parent.mkdir(parents=True)
+    alias.write_bytes(b"")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    code, out = _run(capsys, "--mcp-config", "claude-desktop", "--allow-dir", str(tmp_path))
+    assert code == 0
+    assert json.loads(out)["mcpServers"]["elanero"]["command"] == str(alias)
+
+
+def test_store_copy_warns_when_the_alias_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+    frozen: None,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(bundle, "channel", lambda: "Microsoft Store")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    with caplog.at_level(logging.WARNING):
+        code, _ = _run(capsys, "--mcp-config", "vscode", "--allow-dir", str(tmp_path))
+    assert code == 0
+    assert "execution alias is missing" in caplog.text
+
+
+def test_one_file_build_gets_a_note(
+    monkeypatch: pytest.MonkeyPatch,
+    frozen: None,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    monkeypatch.setattr(sys, "executable", str(app_dir / "Elanero.exe"))
+    monkeypatch.setattr(bundle, "channel", lambda: "Portable")
+    unpacked = tmp_path / "temp" / "_MEI1234"
+    unpacked.mkdir(parents=True)
+    monkeypatch.setattr(sys, "_MEIPASS", str(unpacked), raising=False)
+    with caplog.at_level(logging.WARNING):
+        code, out = _run(capsys, "--mcp-config", "claude-code", "--allow-dir", str(tmp_path))
+    assert code == 0
+    assert "one-file build" in caplog.text
+    assert json.loads(out)["mcpServers"]["elanero"]["command"] == str(app_dir / "Elanero.exe")
+
+
+def test_folder_build_gets_no_note(
+    monkeypatch: pytest.MonkeyPatch,
+    frozen: None,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    monkeypatch.setattr(sys, "executable", str(app_dir / "Elanero.exe"))
+    monkeypatch.setattr(bundle, "channel", lambda: "Portable")
+    monkeypatch.setattr(sys, "_MEIPASS", str(app_dir / "_internal"), raising=False)
+    with caplog.at_level(logging.WARNING):
+        code, _ = _run(capsys, "--mcp-config", "vscode", "--allow-dir", str(tmp_path))
+    assert code == 0
+    assert "one-file" not in caplog.text
+
+
+def test_no_folder_means_the_documents_folder(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _source_run(monkeypatch)
+    documents = tmp_path / "Documents"
+    monkeypatch.setattr(mcp_config, "_documents_folder", lambda: documents)
+    code, out = _run(capsys, "--mcp-config", "claude-desktop")
+    assert code == 0
+    args = json.loads(out)["mcpServers"]["elanero"]["args"]
+    assert args[-2:] == ["--allow-dir", str(documents)]
+
+
+def test_relative_folder_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _source_run(monkeypatch)
+    code, out = _run(capsys, "--mcp-config", "vscode", "--allow-dir", "Contracts")
+    assert code == 2
+    assert out == ""
+
+
+def test_unc_and_placeholder_folders_are_usage_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _source_run(monkeypatch)
+    assert _run(capsys, "--mcp-config", "vscode", "--allow-dir", "\\\\server\\share")[0] == 2
+    assert _run(capsys, "--mcp-config", "vscode", "--allow-dir", "${DOCUMENTS}")[0] == 2
+
+
+def test_unknown_or_missing_host_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _source_run(monkeypatch)
+    assert _run(capsys, "--mcp-config", "cursor")[0] == 2
+    assert _run(capsys, "--mcp-config")[0] == 2
+
+
+def test_missing_folder_is_kept_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    _source_run(monkeypatch)
+    absent = tmp_path / "not-yet"
+    with caplog.at_level(logging.WARNING):
+        code, out = _run(capsys, "--mcp-config", "vscode", "--allow-dir", str(absent))
+    assert code == 0
+    assert "does not exist yet" in caplog.text
+    assert json.loads(out)["servers"]["elanero"]["args"][-1] == str(absent)
+
+
+def test_no_console_and_no_stdout_exits_1_with_nothing_printed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _source_run(monkeypatch)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(mcp_config, "_attach_parent_console", lambda: False)
+    code = mcp_config.main(["--mcp-config", "vscode", "--allow-dir", str(tmp_path)])
+    assert code == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_console_attach_is_used_when_stdout_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _source_run(monkeypatch)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(mcp_config, "_attach_parent_console", lambda: True)
+    target = tmp_path / "CONOUT"
+    real_open = open
+
+    def fake_open(file: object, mode: str = "r", *args: object, **kwargs: object) -> object:
+        if file == "CONOUT$":
+            return real_open(target, mode)
+        return real_open(file, mode, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    code = mcp_config.main(["--mcp-config", "vscode", "--allow-dir", str(tmp_path)])
+    assert code == 0
+    assert json.loads(target.read_text(encoding="utf-8"))["servers"]["elanero"]["args"][0] == ("-m")
+
+
+def test_app_dispatches_the_flag_before_the_server(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _source_run(monkeypatch)
+    code = app.run(["Elanero.exe", "--mcp-config", "vscode", "--allow-dir", str(tmp_path)])
+    assert code == 0
+    assert "servers" in json.loads(capsys.readouterr().out)
