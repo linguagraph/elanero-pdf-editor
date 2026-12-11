@@ -206,13 +206,78 @@ def test_dacl_grants_only_the_current_user(name: str) -> None:
     server.create()
     try:
         sddl = _read_sddl(server._handle)
+        aces = _dacl_aces(server._handle)
     finally:
         server.close()
-    sid = current_user_sid()
-    # Protected DACL with exactly one allow ACE, for the user's SID.
-    assert sddl.startswith("D:P")
-    assert sddl.count("(") == 1, sddl
-    assert f";{sid})" in sddl, sddl
+    # Compare SID strings, not SDDL text: SDDL shows a machine's RID 500 account as "LA" (the
+    # runner's user is that account), which is the same SID under another name.
+    assert sddl.startswith("D:P"), sddl  # protected: nothing inherited
+    assert aces == [(0, current_user_sid())], aces  # one allow ACE, for the user's SID
+
+
+def _dacl_aces(handle: int | None) -> list[tuple[int, str]]:
+    """(ACE type, SID string) for each ACE of the pipe's DACL, read with GetSecurityInfo."""
+    assert handle is not None
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    vp = ctypes.c_void_p
+
+    class AclSizeInformation(ctypes.Structure):
+        _fields_ = (
+            ("AceCount", ctypes.c_uint16),
+            ("AclBytesInUse", ctypes.c_uint32),
+            ("AclBytesFree", ctypes.c_uint32),
+        )
+
+    advapi.GetSecurityInfo.argtypes = [
+        vp,
+        ctypes.c_int,
+        wintypes.DWORD,
+        vp,
+        vp,
+        ctypes.POINTER(vp),
+        vp,
+        ctypes.POINTER(vp),
+    ]
+    advapi.GetSecurityInfo.restype = wintypes.DWORD
+    advapi.GetAclInformation.argtypes = [vp, ctypes.c_void_p, wintypes.DWORD, ctypes.c_int]
+    advapi.GetAclInformation.restype = wintypes.BOOL
+    advapi.GetAce.argtypes = [vp, wintypes.DWORD, ctypes.POINTER(vp)]
+    advapi.GetAce.restype = wintypes.BOOL
+    advapi.ConvertSidToStringSidW.argtypes = [vp, ctypes.POINTER(ctypes.c_wchar_p)]
+    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [vp]
+    kernel.LocalFree.restype = vp
+
+    sd, dacl = vp(), vp()
+    se_kernel_object, dacl_security_information = 6, 0x4
+    status = advapi.GetSecurityInfo(
+        handle,
+        se_kernel_object,
+        dacl_security_information,
+        None,
+        None,
+        ctypes.byref(dacl),
+        None,
+        ctypes.byref(sd),
+    )
+    assert status == 0, status
+    try:
+        info = AclSizeInformation()
+        assert advapi.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), 2)
+        result: list[tuple[int, str]] = []
+        for index in range(info.AceCount):
+            ace = vp()
+            assert advapi.GetAce(dacl, index, ctypes.byref(ace))
+            ace_type = ctypes.string_at(ace.value, 1)[0]  # ACE_HEADER.AceType
+            sid_start = ace.value + 8  # ACCESS_ALLOWED_ACE: header (4) and mask (4), then the SID
+            text = ctypes.c_wchar_p()
+            assert advapi.ConvertSidToStringSidW(sid_start, ctypes.byref(text))
+            result.append((ace_type, text.value or ""))
+            kernel.LocalFree(ctypes.cast(text, vp))
+        return result
+    finally:
+        kernel.LocalFree(sd)
 
 
 def _read_sddl(handle: int | None) -> str:
