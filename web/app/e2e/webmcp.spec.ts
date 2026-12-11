@@ -1,10 +1,20 @@
 // The WebMCP browser check (M5.2d, docs/mcp/design/m5.md section 8 and E15). It probes
 // document.modelContext first and skips with a reason when the Chromium build lacks it, so a skip is
-// never read as a pass: the PR records the manual Chrome check instead. The launch argument is the
-// one that exposed document.modelContext in the bundled Chromium 159 (checked by a probe, not a
-// documented WebMCP switch; design section 2 found none confirmed). WEBMCP_CHROMIUM_ARGS
-// (space-separated) replaces it. The app runs as it ships (the production build on port 4174), as
-// the other app-level specs do.
+// never read as a pass: the PR records the manual Chrome check instead.
+//
+// The launch argument --enable-experimental-web-platform-features is a broad experimental switch
+// (it turns on many unshipped web platform features), not the shipped configuration. It is the one
+// that exposed document.modelContext in the bundled Chromium 159 in a probe. A pass here does not
+// show that WebMCP works in a default Chrome, nor with the origin trial. WEBMCP_CHROMIUM_ARGS
+// (space-separated) replaces the argument.
+//
+// WEBMCP_REQUIRED=1 turns the probe's skip into a failure, so a build without WebMCP cannot pass
+// silently in a gate run. Unset (the default), a missing API skips with the reason.
+//
+// The test that runs the tools needs the staged engine assets (scripts/stage_engine_assets.mjs);
+// without them it skips too, so with WEBMCP_REQUIRED=1 that skip also fails.
+//
+// The app runs as it ships (the production build on port 4174), as the other app-level specs do.
 import { expect, type Page, test } from '@playwright/test';
 import { openApp, openPdf, STAGED } from './features/support';
 
@@ -12,8 +22,16 @@ const DEFAULT_WEBMCP_ARGS = '--enable-experimental-web-platform-features';
 const WEBMCP_ARGS = (process.env.WEBMCP_CHROMIUM_ARGS ?? DEFAULT_WEBMCP_ARGS)
   .split(/\s+/)
   .filter(Boolean);
+const REQUIRED = process.env.WEBMCP_REQUIRED === '1';
 const SKIP_REASON = 'WebMCP is not available in this Chromium build';
 const DIALOG_TITLE = 'An agent wants to change this document';
+
+// Skips the test with the reason, or fails it when WEBMCP_REQUIRED=1.
+function skipOrFail(condition: boolean, reason: string): void {
+  if (!condition) return;
+  if (REQUIRED) throw new Error(`WEBMCP_REQUIRED=1: ${reason}`);
+  test.skip(true, reason);
+}
 
 test.use({
   baseURL: process.env.E2E_APP_URL ?? 'http://localhost:4174',
@@ -52,7 +70,8 @@ async function hasModelContext(page: Page): Promise<boolean> {
 }
 
 // Runs one registered tool by name and returns its JSON reply. The tool object comes from getTools(),
-// since executeTool takes the tool (the spec's signature, design section 2).
+// since executeTool takes the tool. Design section 8 writes the call with the name; the code takes the
+// object, as the spec's signature in design section 2 does.
 async function callTool(page: Page, name: string, input: object): Promise<Reply> {
   const text = await page.evaluate(
     async ({ name, input }) => {
@@ -90,7 +109,7 @@ const CALLED_TOOLS = ['list_documents', 'get_text', 'pages_rotate', 'undo', 'pag
 
 test('the page registers the WebMCP tools the spec calls', async ({ page }) => {
   await page.goto('/');
-  test.skip(!(await hasModelContext(page)), SKIP_REASON);
+  skipOrFail(!(await hasModelContext(page)), SKIP_REASON);
   await expect
     .poll(
       () =>
@@ -108,8 +127,8 @@ test('the page registers the WebMCP tools the spec calls', async ({ page }) => {
 test('WebMCP tools read, rotate, undo, and decline a delete', async ({ page }) => {
   await page.goto('/');
   const available = await hasModelContext(page);
-  test.skip(!available, SKIP_REASON);
-  test.skip(!STAGED, 'the engine assets are not staged: run scripts/stage_engine_assets.mjs');
+  skipOrFail(!available, SKIP_REASON);
+  skipOrFail(!STAGED, 'the engine assets are not staged: run scripts/stage_engine_assets.mjs');
 
   await openApp(page);
   await openPdf(page, 'webmcp.pdf', PDF_BYTES);
