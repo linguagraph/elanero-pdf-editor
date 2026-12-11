@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from mcp.server.lowlevel import Server
 
+    from pdfeditor.mcp.activity import ActivityLog
     from pdfeditor.mcp.catalogue import ToolDef
     from pdfeditor.mcp.core import McpCore
     from pdfeditor.mcp.skills import SkillCatalogue
@@ -35,6 +36,7 @@ class ServerConfig:
     max_total_bytes: int = 1 << 30
     idle_seconds: float = 30 * 60
     clock: Callable[[], float] = time.monotonic  # injected in tests
+    activity: ActivityLog | None = None  # None writes no log (tests, self-test); stdio.main sets it
 
 
 def build_core(config: ServerConfig, tools: Sequence[ToolDef] | None = None) -> McpCore:

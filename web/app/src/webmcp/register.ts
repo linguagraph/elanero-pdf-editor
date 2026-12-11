@@ -4,14 +4,21 @@
 // the engine stays in its worker.
 import { modelContextOf, type ModelContextLike, type WebMcpTool } from './detect';
 import { listDocuments, type ToolCall, type ToolHandler, ToolRefusal } from './documents';
+import { type EditHooks, editHandlers } from './actionTools';
 import { READ_HANDLERS } from './readTools';
 import { WEB_TOOLS } from './tools.generated';
 import type { TabState } from '../tabs/tabState';
 
-// The routes this slice serves. The edit, history and job routes come with M5.2c.
-const SERVED_ROUTES: ReadonlySet<string> = new Set(['read', 'documents']);
+// The routes this file serves. A tool whose route has no handler is not registered.
+const SERVED_ROUTES: ReadonlySet<string> = new Set([
+  'read',
+  'documents',
+  'action',
+  'job',
+  'history',
+]);
 
-const HANDLERS: Readonly<Record<string, ToolHandler>> = {
+const READ_ROUTE_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   list_documents: listDocuments,
   ...READ_HANDLERS,
 };
@@ -26,6 +33,9 @@ export function registrationFailures(): number {
 export interface WebMcpOptions {
   // The open tabs as they are when a call runs (read at run time, not at registration).
   readonly tabs: () => TabState;
+  // The edit tools' side in the app (M5.2c): the job deps and the redraw after an edit. Read at
+  // call time. Without it the edit tools are not registered.
+  readonly edits?: () => EditHooks;
 }
 
 // Chains every call on one promise: a job starts when the one before it has settled.
@@ -81,9 +91,13 @@ export function startWebMcp(options: WebMcpOptions, doc: Document = document): (
   const controller = new AbortController();
   if (context === null) return () => controller.abort();
   const queue = createQueue();
+  const handlers: Readonly<Record<string, ToolHandler>> = {
+    ...READ_ROUTE_HANDLERS,
+    ...(options.edits === undefined ? {} : editHandlers(WEB_TOOLS, options.edits)),
+  };
   for (const tool of WEB_TOOLS) {
     const handler: ToolHandler | undefined = SERVED_ROUTES.has(tool.route)
-      ? HANDLERS[tool.name]
+      ? handlers[tool.name]
       : undefined;
     if (handler === undefined) continue;
     const definition: WebMcpTool = {

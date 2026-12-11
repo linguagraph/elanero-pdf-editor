@@ -41,6 +41,8 @@ import { DocumentTabs } from './tabs/DocumentTabs';
 import { type DocumentTab, neighbourTabId } from './tabs/tabState';
 import { useTabSession } from './engine/engineConnection';
 import { startWebMcp } from './webmcp/register';
+import { AgentConfirmDialog } from './webmcp/AgentConfirmDialog';
+import type { EditHooks } from './webmcp/actionTools';
 import { jobWorkerBootOptions } from './engine/bootOptions';
 import { startJobWorker } from './engine/start';
 import { createJobWorkerPool, type JobWorkerPool } from './engine/jobPool';
@@ -283,7 +285,13 @@ export function App({
   useEffect(() => {
     webMcpTabs.current = docs.tabs;
   }, [docs.tabs]);
-  useEffect(() => startWebMcp({ tabs: () => webMcpTabs.current }), []);
+  // The edit tools (M5.2c) read these hooks at call time: the job deps, and the redraw after an edit.
+  // They are set after each render, below the step handler they call.
+  const webMcpHooks = useRef<EditHooks>({ jobs: () => null, afterEdit: () => undefined });
+  useEffect(
+    () => startWebMcp({ tabs: () => webMcpTabs.current, edits: () => webMcpHooks.current }),
+    [],
+  );
   // The crop dialog's session (W4.11 S5): the form kept across Draw on page and Esc, and the box
   // drawn on a page, if any. A change of tab clears it and leaves the crop box tool.
   // The tab, and the tool, whose Edit or shape tool waits for the signed-document warning (W6.7a
@@ -729,7 +737,7 @@ export function App({
   // Undo and Redo (W4.3a S8) run the engine's own history. A step that changed pages redraws them;
   // one that changed the structure remounts the view and the lists, as a crop does; one that changed
   // only the outline reloads the bookmarks.
-  const onHistoryStep = (reply: HistoryResult) => {
+  const onHistoryStep = (reply: Pick<HistoryResult, 'changed' | 'done'>) => {
     scheduler?.noteRevisions(reply.changed?.revisions ?? {});
     comments?.noteChange();
     const refresh = historyRefresh(reply.changed);
@@ -737,6 +745,19 @@ export function App({
     else if (refresh.outline) setOutlineRevision((value) => value + 1);
     if (reply.done) setAttachmentsRevision((value) => value + 1);
   };
+  // An agent's edit (M5.2c) redraws the tab only while it is the shown one: a hidden tab gets a new
+  // view when it is shown again, so it needs no redraw now.
+  useEffect(() => {
+    webMcpHooks.current = {
+      jobs: () => {
+        const client = engine.client();
+        return client === undefined ? null : { engine: client, startWorker: jobs.acquire };
+      },
+      afterEdit: (tabId, change) => {
+        if (tabId === webMcpTabs.current.activeId) onHistoryStep(change);
+      },
+    };
+  });
   const runHistory = (direction: HistoryDirection) => {
     if (session !== null) {
       void runHistoryStep(direction, {
@@ -1280,6 +1301,7 @@ export function App({
           startWorker={jobs.acquire}
         />
       ) : null}
+      <AgentConfirmDialog />
       {documentShown && session !== null && activeTab !== undefined && rpc !== undefined ? (
         <ExportDialog
           isOpen={exportOpen}
