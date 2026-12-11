@@ -7,6 +7,7 @@ is plain Python and runs everywhere.
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import os
 import random
@@ -118,25 +119,67 @@ def test_reader_and_writer_do_not_block_each_other(open_pair: Any) -> None:
     assert client.recv() == {"op": "ended", "reason": "stopped"}
 
 
+def _recv_within(conn: PipeConnection, seconds: float = 5) -> dict[str, Any]:
+    """``recv`` with a bound: if it never returns (a missing size check), the test fails
+    instead of hanging. The pending read is cancelled by closing the connection."""
+    box: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            box["frame"] = conn.recv()
+        except Exception as error:
+            box["error"] = error
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        conn.close()
+        thread.join(5)
+        pytest.fail("recv did not return within the bound")
+    if "error" in box:
+        raise box["error"]
+    return box["frame"]
+
+
 @needs_windows
 def test_oversize_frame_closes_the_connection(open_pair: Any) -> None:
     _, client, window_end = open_pair
     client.write_bytes(struct.pack(">I", MAX_FRAME + 1))
     with pytest.raises(FrameError):
-        window_end.recv()
+        _recv_within(window_end)
     with pytest.raises(PipeClosed):  # the connection is closed for good
-        window_end.recv()
+        _recv_within(window_end)
 
 
 @needs_windows
-@pytest.mark.parametrize("body", [b"{not json", b"[1, 2]", b"\xff\xfe"])
+def test_frame_at_the_limit_is_read(open_pair: Any) -> None:
+    # A body of exactly MAX_FRAME bytes, valid JSON, is accepted.
+    _, client, window_end = open_pair
+    prefix, suffix = b'{"t":"', b'"}'
+    body = prefix + b"a" * (MAX_FRAME - len(prefix) - len(suffix)) + suffix
+    assert len(body) == MAX_FRAME
+    frame = json.loads(body)
+    sender = threading.Thread(target=client.send, args=(frame,), daemon=True)
+    sender.start()
+    received = _recv_within(window_end, seconds=60)
+    sender.join(60)
+    assert received == frame
+
+
+@pytest.mark.parametrize("body", [b"{not json", b"[1, 2]", b"\xff\xfe", b"[" * 200000])
 def test_malformed_frame_closes_the_connection(open_pair: Any, body: bytes) -> None:
     _, client, window_end = open_pair
-    client.write_bytes(struct.pack(">I", len(body)) + body)
+    # Written from a thread: a body bigger than the pipe buffer blocks until it is read.
+    sender = threading.Thread(
+        target=client.write_bytes, args=(struct.pack(">I", len(body)) + body,), daemon=True
+    )
+    sender.start()
     with pytest.raises(FrameError):
-        window_end.recv()
+        _recv_within(window_end)
     with pytest.raises(PipeClosed):  # the connection is closed for good
-        window_end.recv()
+        _recv_within(window_end)
+    sender.join(5)
 
 
 @needs_windows

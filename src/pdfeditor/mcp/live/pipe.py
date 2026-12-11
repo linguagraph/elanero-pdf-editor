@@ -240,7 +240,7 @@ class PipeConnection:
         body = self._read_exact(size)
         try:
             frame = json.loads(body.decode("utf-8"))
-        except ValueError:  # includes UnicodeDecodeError
+        except (ValueError, RecursionError):  # bad UTF-8, bad JSON, or nested past the parser
             frame = None
         if not isinstance(frame, dict):
             self.close()
