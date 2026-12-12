@@ -26,6 +26,7 @@ from pdfeditor.mcp import ServerConfig, build_core
 from pdfeditor.mcp.activity import ActivityLog
 from pdfeditor.mcp.logs import install_logging
 from pdfeditor.mcp.paths import FilePolicy
+from pdfeditor.mcp_config import check_folder
 
 if TYPE_CHECKING:
     from pdfeditor.mcp.core import McpCore
@@ -33,7 +34,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 SHUTDOWN_SECONDS = 10.0  # D43: a close that outlives this is abandoned with exit 1
-_NAMESPACE_PREFIXES = mcp_settings.NAMESPACE_PREFIXES  # UNC, \\?\ and \\.\ paths (D40)
 _EXIT_FATAL = 1
 _EXIT_USAGE = 2
 _FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
@@ -74,8 +74,8 @@ def _folders(option: str, values: Sequence[str]) -> list[Path] | None:
     for value in values:
         if value.startswith("${"):  # an unexpanded host placeholder (D40)
             log.warning("%s: an unexpanded placeholder was ignored", option)
-        elif "\0" in value or value.startswith(_NAMESPACE_PREFIXES) or not os.path.isabs(value):
-            log.error("%s: a folder must be an absolute local path", option)
+        elif (problem := check_folder(value)) is not None:
+            log.error("%s: a folder is %s", option, problem)
             return None
         elif not os.path.isdir(value):
             log.warning("%s: folder %r does not exist; skipped", option, Path(value).name)

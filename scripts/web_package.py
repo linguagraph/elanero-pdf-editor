@@ -43,6 +43,9 @@ EXCLUDED: tuple[str, ...] = (
     # The agent access settings (M4.1a, m4.md 2.1) are read only by the MCP server and the
     # Preferences page, which are desktop-only.
     "mcp_settings.py",
+    # The host config snippets (M3.4, m3.md 5) print the desktop exe's command line for MCP hosts;
+    # there is no exe in the browser, so the module stays out of the web package too.
+    "mcp_config.py",
     # The agent skills (M2) are read only by the MCP server, so they stay out of the web package
     # too (m2.md 3.6, D62). The folder exists from M2.2 on: test_excluded_entries_exist_in_the_tree
     # needs an entry to match files.

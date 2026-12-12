@@ -1,0 +1,124 @@
+name: WebMCP gate (M5.2d, manual)
+
+# A one-off, manual-only run of the WebMCP browser spec (web/app/e2e/webmcp.spec.ts) in CI, with
+# the engine wheel staged. It runs on workflow_dispatch only: nothing runs on pull requests, on
+# pushes, or on a schedule. The spec lives on a pull request branch (head_ref), so the test steps
+# check that ref out. The PyMuPDF wheel is only in the Actions cache that web-pytest fills on main,
+# and the web-e2e workflow does not carry the spec, which is why this workflow exists.
+#
+# The wheel steps copy web-pytest.yml: same pinned versions, same cache key expression. On a cache
+# miss the job fails with a message; it never builds the wheel (that is web-pytest's job on main).
+# The cache key hashes .github/workflows/web-pytest.yml as checked out at head_ref, so a branch that
+# changes web-pytest.yml will miss the cache that main filled.
+
+on:
+  workflow_dispatch:
+    inputs:
+      head_ref:
+        description: "The branch that holds web/app/e2e/webmcp.spec.ts (checked out for the test steps)."
+        type: string
+        required: true
+        default: "phase-m-m5.2d-browser-spec"
+
+permissions:
+  contents: read
+
+jobs:
+  webmcp-gate:
+    name: webmcp-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the spec's branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.head_ref }}
+
+      - name: Read the pinned versions
+        id: versions
+        run: |
+          v=web/spike/versions.json
+          {
+            echo "pyodide=$(jq -r .pyodide $v)"
+            echo "pymupdf=$(jq -r .pymupdf $v)"
+            echo "node=$(jq -r .node $v)"
+            echo "host_python=$(jq -r .hostPython $v)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.versions.outputs.node }}
+
+      - name: Install the npm packages for the engine staging (exact, from the lockfile)
+        working-directory: web/spike
+        run: npm ci --ignore-scripts
+
+      - name: Restore the PyMuPDF wheel from the cache
+        id: wheel-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: web/spike/dist/wheel-build
+          key: pymupdf-${{ steps.versions.outputs.pymupdf }}-pyodide-${{ steps.versions.outputs.pyodide }}-${{ hashFiles('.github/workflows/web-pytest.yml', 'web/spike/versions.json') }}
+
+      - name: Fail when the wheel is not in the cache
+        if: ${{ steps.wheel-cache.outputs.cache-hit != 'true' }}
+        run: |
+          echo "::error::No PyMuPDF wheel in the Actions cache for this key. Run web-pytest on main first (it fills the cache), then dispatch this workflow again. This workflow does not build the wheel."
+          exit 1
+
+      - name: Verify the wheel against wheel.sha256
+        run: |
+          set -euo pipefail
+          cd web/spike/dist/wheel-build
+          test -f wheel.sha256 || { echo "::error::wheel.sha256 missing from the wheel cache"; exit 1; }
+          sha256sum -c wheel.sha256
+
+      - name: Set up the host Python (the web package build is stdlib only)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.versions.outputs.host_python }}
+
+      - name: Build the web package
+        run: python scripts/build_web_wheel.py
+
+      - name: Stage the engine assets
+        run: |
+          set -euo pipefail
+          n=$(ls web/spike/dist/wheel-build/*.whl | wc -l)
+          test "$n" -eq 1 || { echo "expected one PyMuPDF wheel, found $n"; exit 1; }
+          node scripts/stage_engine_assets.mjs --wheel "$(ls web/spike/dist/wheel-build/*.whl)" --zip dist/web/pdfeditor-web.zip
+          test -f web/app/public/engine-assets/pyodide.mjs
+
+      - name: Install the app's npm packages
+        working-directory: web/app
+        run: npm ci --ignore-scripts
+
+      - name: Install the Chromium browser for Playwright
+        working-directory: web/app
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the WebMCP spec (Chromium)
+        working-directory: web/app
+        env:
+          WEBMCP_REQUIRED: "1"
+        run: |
+          npx playwright test e2e/webmcp.spec.ts --project=chromium --reporter=json > "$RUNNER_TEMP/webmcp-report.json"
+
+      - name: Print the per-test status lines
+        if: ${{ always() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/webmcp-report.json" ]; then
+            jq -r '.. | objects | select(has("tests")) | . as $s | $s.tests[] | "\($s.title) [\(.projectName)]: \(.status)"' "$RUNNER_TEMP/webmcp-report.json" || echo "::warning::could not parse the report"
+          else
+            echo "::error::no Playwright report was written"
+          fi
+
+      - name: Upload the report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webmcp-gate-report
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/webmcp-report.json

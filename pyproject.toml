@@ -18,9 +18,9 @@ dependencies = [
     "pymupdf>=2.2,<2.3",
     # Capped until the PySide6 6.12 changes are adopted: they break tests (table export, a
     # native crash in the 1000-page scroll benchmark).
-    "PySide6>=6.12.0,<6.13",
+    "PySide6>=6.12.1,<6.13",
     "pikepdf>=10.18.2",
-    "fonttools>=4.47",
+    "fonttools>=4.69.1",
     "Pillow>=10.0",
     # Digital signing (MIT). Capped: services/signing/_pdf.py hooks pyHanko's stamp internals.
     "pyhanko>=0.38.2,<0.39",
@@ -31,12 +31,12 @@ dependencies = [
     "winrt-runtime>=4.1.0; sys_platform == 'win32'",
     "winrt-Windows.Services.Store>=4.0; sys_platform == 'win32'",
     "winrt-Windows.Foundation>=4!10.0.28000.2957; sys_platform == 'win32'",
-    "winrt-Windows.Foundation.Collections>=4.0; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections>=4!10.0.28000.2957; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
 # The MCP SDK and jsonschema ship in the executable (M3.1, D37), so the build installs them too.
-build = ["pyinstaller>=6.10", "mcp>=2.3,<2.4", "jsonschema>=4.20"]
+build = ["pyinstaller>=6.22.3", "mcp>=2.3,<2.4", "jsonschema>=4.20"]
 # The user guide site (docs/guide, mkdocs.yml). Docs tooling only: never a runtime dependency.
 # Pinned: the docs workflow installs exactly these. Both are MIT.
 docs = ["mkdocs==1.6.1", "mkdocs-material==9.8.2"]
@@ -204,6 +204,21 @@ forbidden_modules = ["PySide6", "shiboken6"]
 name = "mcp_settings stays small"
 type = "forbidden"
 source_modules = ["pdfeditor.mcp_settings"]
+forbidden_modules = [
+    "PySide6",
+    "mcp",
+    "pdfeditor.mcp",
+    "pdfeditor.ui",
+    "pdfeditor.engine",
+    "pymupdf",
+]
+
+[[tool.importlinter.contracts]]
+# --mcp-config prints the host snippet with no SDK, Qt or engine (m3.md 5.4), so Preferences can
+# reuse it and the windowed exe can run it.
+name = "mcp_config stays small"
+type = "forbidden"
+source_modules = ["pdfeditor.mcp_config"]
 forbidden_modules = [
     "PySide6",
     "mcp",

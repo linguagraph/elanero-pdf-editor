@@ -74,6 +74,10 @@ def _option_value(argv: list[str], name: str) -> str | None:
 
 def run(argv: list[str]) -> int:
     # Before logging, the excepthook and any Qt import: stdout must carry only protocol frames.
+    if "--mcp-config" in argv:  # the host config snippet (design m3.md 5.1)
+        from pdfeditor.mcp_config import main as mcp_config_main
+
+        return mcp_config_main(argv[1:])
     if "--mcp" in argv:  # the stdio MCP server (design m3.md 2.2)
         from pdfeditor.mcp.stdio import main as mcp_main
 
