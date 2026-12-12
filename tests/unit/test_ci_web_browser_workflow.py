@@ -35,7 +35,8 @@ PR_SPECS = (
     "ribbon",
     "split-job",
 )
-EXCLUDED_PREFIXES = ("long-document", "visual", "keys")
+# webmcp runs only in the manual-only WebMCP gate workflow (webmcp-manual-gate.yml), not on PRs.
+EXCLUDED_PREFIXES = ("long-document", "visual", "keys", "webmcp")
 
 # The check names that branch protection requires (AGENTS.md, Git workflow). The job must
 # not use one.
