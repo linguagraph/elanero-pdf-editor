@@ -100,6 +100,7 @@ class DocumentSession:
         self.structure_version = 0
         self._snapshots: SnapshotStore | None = None
         self._listeners: list[Listener] = []
+        self._dispatcher: Callable[[Callable[[], None]], None] | None = None
         self._tasks: list[str] = []  # background tasks reading the document (see begin_task)
         self._file_stamp = _file_stamp(document.path)
 
@@ -160,9 +161,21 @@ class DocumentSession:
 
         return unsubscribe
 
+    def set_dispatcher(self, dispatcher: Callable[[Callable[[], None]], None] | None) -> None:
+        """Pass each event's delivery to ``dispatcher``, which runs it later on its own thread.
+        The window uses it to deliver on the GUI thread, so an agent's edit on a worker never
+        calls widgets (design m4.md 4.4, D78). None delivers at once, on the calling thread."""
+        self._dispatcher = dispatcher
+
     def _emit(self, event: SessionEvent) -> None:
-        for listener in list(self._listeners):
-            listener(event)
+        def deliver() -> None:
+            for listener in list(self._listeners):
+                listener(event)
+
+        if self._dispatcher is None:
+            deliver()
+        else:
+            self._dispatcher(deliver)
 
     def _announce(self, changes: tuple[Change, ...]) -> None:
         if any(change.kind is ChangeKind.STRUCTURE for change in changes):
