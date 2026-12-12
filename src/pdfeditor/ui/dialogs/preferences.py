@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 from pathlib import Path
 
@@ -79,6 +80,10 @@ def _swatch(color: str) -> QIcon:
     pix = QPixmap(14, 14)
     pix.fill(QColor(color))
     return QIcon(pix)
+
+
+def _same_folder(first: str, second: str) -> bool:
+    return os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(second))
 
 
 class PreferencesDialog(FormDialog):
@@ -293,7 +298,12 @@ class PreferencesDialog(FormDialog):
 
     def _build_agent_access(self) -> None:
         form = self.page_forms["Agent access"]
-        saved = mcp_settings.load()
+        checked = mcp_settings.load_checked()
+        # The defaults stand in for an unreadable file; _save_agent_access keeps that file
+        # until the user changes an agent setting.
+        self._agent_saved = checked if checked is not None else mcp_settings.McpSettings()
+        saved = self._agent_saved
+        self._agent_file_unreadable = checked is None
         self.agent_switch = QCheckBox(self.tr("Let AI agents use Elanero (MCP)"))
         self.agent_switch.setChecked(saved.enabled)
         self.agent_switch.toggled.connect(self._set_agent_enabled)
@@ -369,6 +379,13 @@ class PreferencesDialog(FormDialog):
             self.copy_button,
         )
         self._set_agent_enabled(self.agent_switch.isChecked())
+        if self._agent_file_unreadable:
+            self.folder_message.setText(
+                self.tr(
+                    "The agent access settings file could not be read. It is kept unless you "
+                    "change an agent setting."
+                )
+            )
 
     def _set_agent_enabled(self, on: bool) -> None:
         """Off greys out the folders and the copy button; the guide link stays usable."""
@@ -413,15 +430,57 @@ class PreferencesDialog(FormDialog):
                 self.tr("This folder can't be used: {reason}.").format(reason=problem)
             )
             return
-        if path not in [folder.path for folder in self._agent_folders()]:
+        # Windows paths are case-insensitive: C:\Docs and c:\docs are one folder, and the first
+        # spelling stays in the table.
+        if not any(_same_folder(path, existing) for existing in self._folder_paths()):
             self._append_folder(mcp_settings.Folder(path=path))
         self.folder_message.setText("")
 
+    def _folder_text(self, row: int) -> str:
+        item = self.folder_table.item(row, 0)
+        return item.text() if item is not None else ""
+
+    def _folder_paths(self) -> list[str]:
+        return [self._folder_text(row) for row in range(self.folder_table.rowCount())]
+
     def _remove_folder(self) -> None:
         row = self.folder_table.currentRow()
-        if row >= 0:
-            self.folder_table.removeRow(row)
+        if row < 0:
+            self.folder_message.setText(self.tr("Select a folder to remove."))
+            return
+        self.folder_table.removeRow(row)
         self.folder_message.setText("")
+
+    def _save_agent_access(self) -> None:
+        """Save the agent settings. A stored folder that can no longer be used is dropped first,
+        with a notice, so it cannot make every OK fail; a folder the user adds was checked when it
+        was added, so a failure here is a real save error. An unreadable settings file is replaced
+        only when the user changed an agent setting."""
+        dropped = False
+        for row in reversed(range(self.folder_table.rowCount())):
+            if mcp_settings.folder_problem(self._folder_text(row)) is not None:
+                self.folder_table.removeRow(row)
+                dropped = True
+        current = mcp_settings.McpSettings(
+            enabled=self.agent_switch.isChecked(), folders=self._agent_folders()
+        )
+        if not (self._agent_file_unreadable and current == self._agent_saved):
+            try:
+                mcp_settings.save(current)
+            except (OSError, ValueError):
+                QMessageBox.warning(
+                    self,
+                    self.tr("Agent access"),
+                    self.tr(
+                        "The agent access settings couldn't be saved. The old settings are kept."
+                    ),
+                )
+        if dropped:
+            QMessageBox.information(
+                self,
+                self.tr("Agent access"),
+                self.tr("Folders that can no longer be used were removed from the agent folders."),
+            )
 
     def copy_configuration(self, host: str) -> None:
         """Copy the host's config to the clipboard (M3.4 builder, Preferences form: D69)."""
@@ -857,18 +916,7 @@ class PreferencesDialog(FormDialog):
         s.check_store_updates = self.store_check.isChecked()
         s.undo_disk_mb = self.undo_disk.value()
         s.cache_mb = self.cache.value()
-        try:
-            mcp_settings.save(
-                mcp_settings.McpSettings(
-                    enabled=self.agent_switch.isChecked(), folders=self._agent_folders()
-                )
-            )
-        except (OSError, ValueError):
-            QMessageBox.warning(
-                self,
-                self.tr("Agent access"),
-                self.tr("The agent access settings couldn't be saved. The old settings are kept."),
-            )
+        self._save_agent_access()
         # The translation settings that are valid are saved; the switch only goes on when the
         # configuration is complete, and switching on is the consent for this service.
         s.translation_enabled = translation_on

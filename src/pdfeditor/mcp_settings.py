@@ -80,23 +80,30 @@ def _parse(data: object) -> McpSettings:
 def load(path: Path | None = None) -> McpSettings:
     """The saved settings. A missing file gives the defaults. An unreadable or malformed file also
     gives the defaults, with one WARNING that never names the file (m2.md rulings 5 and 9)."""
+    loaded = load_checked(path)
+    return McpSettings() if loaded is None else loaded
+
+
+def load_checked(path: Path | None = None) -> McpSettings | None:
+    """The saved settings, or None when the file exists but cannot be read or is malformed. The
+    Preferences page uses the None to say so, and keeps the file until a setting changes."""
     try:  # the data folder can fail (its mkdir), and that must not stop --mcp (R13)
         target = settings_path() if path is None else path
     except (OSError, RuntimeError):
         log.warning("The agent access settings could not be read; the defaults are used.")
-        return McpSettings()
+        return None
     try:
         text = target.read_text(encoding="utf-8")
     except FileNotFoundError:
         return McpSettings()
     except (OSError, ValueError, RuntimeError):  # UnicodeDecodeError is a ValueError
         log.warning("The agent access settings could not be read; the defaults are used.")
-        return McpSettings()
+        return None
     try:
         return _parse(json.loads(text))
     except (ValueError, RecursionError):  # JSONDecodeError; RecursionError is a RuntimeError
         log.warning("The agent access settings are malformed; the defaults are used.")
-        return McpSettings()
+        return None
 
 
 def save(settings: McpSettings, path: Path | None = None) -> None:
