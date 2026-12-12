@@ -121,6 +121,7 @@ class UndoStack:
         self._version = 0
         self._dropped = 0
         self._history_shortened = False
+        self._sealed = False  # the next push starts a new step even if it could merge
 
     # -- state ----------------------------------------------------------------------------
     @property
@@ -139,6 +140,15 @@ class UndoStack:
     def contains(self, command: Command) -> bool:
         """True while ``command`` is on the undo side: not undone, redone away or dropped."""
         return any(item is command for item in self._undo)
+
+    @property
+    def next_redo(self) -> Command | None:
+        """The command the next redo would re-apply, or None."""
+        return self._redo[-1] if self._redo else None
+
+    def holds(self, command: Command) -> bool:
+        """True while ``command`` is on either side of the history (undo or redo)."""
+        return any(item is command for item in (*self._undo, *self._redo))
 
     @property
     def undo_label(self) -> str:
@@ -198,7 +208,8 @@ class UndoStack:
             self._clean = None  # the saved state was in the redo branch we just dropped
         self._redo.clear()
         top = self._undo[-1] if self._undo else None
-        if top is not None and top.merge_with(command):
+        sealed, self._sealed = self._sealed, False
+        if not sealed and top is not None and top.merge_with(command):
             command.discard()
             if self._clean == len(self._undo):
                 self._clean = None  # the saved state was merged away
@@ -208,6 +219,12 @@ class UndoStack:
         self._trim()
         self._notify(changed=True)
         return command
+
+    def seal(self) -> None:
+        """The next push starts a new undo step and never merges into the current top. Live
+        mode seals before and after an agent's call, so agent and user commands never merge
+        (design m4.md 4.4, D77). The flag is used up by that push."""
+        self._sealed = True
 
     def undo(self, doc: Document) -> Command | None:
         if not self._undo:

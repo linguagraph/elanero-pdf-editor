@@ -45,6 +45,7 @@ class Entry:
     saved_version: int  # undo_stack.version at open or at the last save (saves come in M1.5)
     text_cache: TextIndexCache  # page text for get_text and search (M1.3a)
     leak_command: Command | None = None  # the apply whose leak report was not clean (M1.7)
+    adopted: bool = False  # a session another owner holds (live mode, M4.3b): never swept or closed
 
     @property
     def unsaved(self) -> bool:
@@ -99,6 +100,28 @@ class HandleTable:
         self._open[entry.handle] = entry
         return entry
 
+    def adopt(self, session: DocumentSession, source: Path, handle: str) -> Entry:
+        """Put a session another owner holds (the window's, design m4.md 4.2) under ``handle``.
+        The table never sweeps, evicts or closes it, and releasing it leaves the session open."""
+        entry = Entry(
+            handle=handle,
+            session=session,
+            source=source,
+            size=source.stat().st_size,
+            last_used=self._config.clock(),
+            saved_version=session.undo_stack.version,
+            text_cache=TextIndexCache(session),
+            adopted=True,
+        )
+        self._open[handle] = entry
+        return entry
+
+    def release(self, handle: str) -> None:
+        """Forget an adopted handle (Stop, M4.3b). Unknown handles are ignored."""
+        entry = self._open.get(handle)
+        if entry is not None:
+            self._drop(entry, "closed")
+
     def get(self, handle: str) -> Entry:
         entry = self._open.get(handle)
         if entry is None:
@@ -115,6 +138,8 @@ class HandleTable:
         """Close clean documents idle for ``idle_seconds``. Runs before every call."""
         now = self._config.clock()
         for entry in list(self._open.values()):
+            if entry.adopted:
+                continue
             if not entry.unsaved and now - entry.last_used >= self._config.idle_seconds:
                 self._drop_quietly(entry, "expired")
 
@@ -140,7 +165,7 @@ class HandleTable:
         for entry in self._open.values():
             if not full():
                 break
-            if not entry.unsaved:  # unsaved documents are never evicted
+            if not entry.unsaved and not entry.adopted:  # unsaved documents are never evicted
                 victims.append(entry)
                 count -= 1
                 used -= entry.size
@@ -153,7 +178,8 @@ class HandleTable:
         self._gone[entry.handle] = reason
         while len(self._gone) > _GONE_LIMIT:
             self._gone.popitem(last=False)
-        entry.session.close()  # takes the engine lock itself
+        if not entry.adopted:  # the window owns an adopted session and closes it
+            entry.session.close()  # takes the engine lock itself
 
     def _drop_quietly(self, entry: Entry, reason: str) -> None:
         """Drop an entry whose close may fail, where no caller can act on the failure (shutdown,
