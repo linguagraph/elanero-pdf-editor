@@ -117,13 +117,13 @@ _Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure"
 _Design: [design/m1.md](design/m1.md) (merged in PR 890; 13 slices, decisions D1 to D36, cap 600 lines per PR)._
 
 - [x] M1.1 Package skeleton, `server/discover`, SDK dependency, import-linter contracts. _(PR #897)_
-- [ ] M1.2 Handles and file policy (`open_document`, `close_document`). _(partial: merged in #903; known gap: post-open recheck is realpath-after-open, the swap-and-restore window stays until the engine opens by handle; owner to accept in the design note)_
+- [x] M1.2 Handles and file policy (`open_document`, `close_document`). _(merged in #903; known gap accepted by the owner, #929)_
 - [x] M1.3 Read tools (shared type walk first; then text, search, render, metadata, outline; then annotations, forms, signatures, page objects, attachments). _(PR #907, #911; engine form-fields listing in #898)_
 - [x] M1.4 Action tools from the allowlist (`tools.json` generator; then decoding, dispatch and error mapping). _(PR #891, #904, #906, #909)_
 - [x] M1.5 Undo, redo, save and save-as, with the round-trip test.
 - [x] M1.6 Resources (`elanero://doc/<handle>/page/<n>.png` and `.../text`).
 - [x] M1.7 Redaction safety (leak report surfaced; save refused while a leak is unresolved).
-- [ ] M1.8 Long jobs with progress and cancellation (progress plumbing with OCR and optimize; then merge, split and extract-pages tools).
+- [x] M1.8 Long jobs with progress and cancellation (progress plumbing with OCR and optimize; then merge, split and extract-pages tools). _(M1.8a #918, M1.8b #927, M1.8c #928 merged)_
 
 ### M2: DEFERRED (owner decision 2026-11-30: no skills in v1; revisit when a released mcp SDK includes the skills module) · Agent Skills over MCP (SEP-2640) · [#880](https://github.com/linguagraph/elanero-pdf-editor/issues/880) · depends on M1.1
 
@@ -139,8 +139,8 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 - [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30). _(partial: desktop tests pass; the frozen-build runs of the carried checks (1,000 trips, 1 MiB line, Node, orphan kill, cold start) are by hand on both builds, pending)_
 - [x] M3.2 Self-test of the server in the frozen exe; size budget held.
-- [ ] M3.3 MCPB bundle for Claude Desktop, from the same build.
-- [ ] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`).
+- [x] M3.3 MCPB bundle for Claude Desktop, from the same build. _(PR #967)_
+- [x] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`). _(PR #973)_
 - [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves.
 - [ ] M3.6 Store (MSIX) and installer builds checked; limits recorded in the guide.
 
@@ -154,8 +154,8 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
 
 - [ ] M5.1 Design note `docs/mcp/design/m5.md`. Records the Pyodide import check of the `mcp` SDK carried from M0.4 (not a gate).
-- [ ] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`).
-- [ ] M5.3 Install section in the user guide.
+- [x] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`). _(M5.2a #958, M5.2b #964, M5.2c #968, M5.2d #971 with the gate workflow #974 merged; M5.2e origin-trial token pending the owner's token)_
+- [x] M5.3 Install section in the user guide. _(PR #970)_
 
 ### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M3 to M5 (M2 deferred)
 
