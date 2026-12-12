@@ -96,7 +96,7 @@ Tesseract OCR and Leptonica (in MuPDF, if the wasm build has OCR)
   Note: To confirm: whether the wasm build includes Tesseract and Leptonica at all. If it does not, delete this entry. Leptonica is offered under BSD-2-Clause, and only the Apache-2.0 text is included here.
 
 Vite (preload helper injected into the build)
-  Version: 8.4.0
+  Version: 8.4.2
   Licence: MIT
   URL: https://vite.dev
   Copyright: Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
@@ -166,7 +166,7 @@ zlib (in Pillow, Pyodide build)
   Copyright: Copyright 2019 Adobe
 
 @internationalized/number
-  Version: 3.6.9
+  Version: 3.6.10
   Licence: Apache-2.0
   Copyright: Copyright 2019 Adobe
 
@@ -176,7 +176,7 @@ zlib (in Pillow, Pyodide build)
   Copyright: Copyright 2019 Adobe
 
 @react-types/shared
-  Version: 3.37.0
+  Version: 3.37.1
   Licence: Apache-2.0
   Copyright: Copyright 2019 Adobe
 
@@ -206,12 +206,12 @@ react
   Copyright: Copyright (c) Meta Platforms, Inc. and affiliates.
 
 react-aria
-  Version: 3.53.1
+  Version: 3.54.0
   Licence: Apache-2.0
   Copyright: Copyright 2019 Adobe
 
 react-aria-components
-  Version: 1.22.1
+  Version: 1.23.0
   Licence: Apache-2.0
   Copyright: Copyright 2019 Adobe
 
@@ -221,7 +221,7 @@ react-dom
   Copyright: Copyright (c) Meta Platforms, Inc. and affiliates.
 
 react-stately
-  Version: 3.51.0
+  Version: 3.52.0
   Licence: Apache-2.0
   Copyright: Copyright 2019 Adobe
 
