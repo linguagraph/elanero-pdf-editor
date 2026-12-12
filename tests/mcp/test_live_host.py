@@ -114,6 +114,18 @@ def test_seal_stops_the_next_push_from_merging_into_the_top() -> None:
     assert len(stack) == 2  # the seal was used up by that push, so this one merges again
 
 
+def test_the_seal_keeps_user_and_agent_commands_apart_in_the_host(
+    shared: tuple[LiveHost, DocumentSession],
+) -> None:
+    """A mergeable user command on top must not absorb the agent's edit, and the user's next
+    mergeable command must not absorb the agent's either: three steps, nothing merged."""
+    host, session = shared
+    session.execute(_Mergeable())  # the user's command; merges with anything after it
+    _rotate(host)  # the agent's command: sealed off from the user's
+    session.execute(_Mergeable())  # the user's again: must not merge into the agent's
+    assert len(session.undo_stack) == 3
+
+
 def test_an_agent_edit_lands_on_the_session_undo_stack(
     shared: tuple[LiveHost, DocumentSession],
 ) -> None:
