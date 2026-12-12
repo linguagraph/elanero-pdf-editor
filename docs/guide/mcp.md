@@ -30,6 +30,29 @@ you do not need Python.
 Choose the folders deliberately: anything in them is available to the assistant while Elanero is
 running.
 
+## Turning agent access on and choosing folders
+
+Agent access is off until you turn it on. Open **Edit ▸ Preferences…**, choose **Agent access**, and
+turn on **Let AI agents use Elanero (MCP)**. Then:
+
+1. Click **Add…** and pick a folder. Agents may open and save files only in the folders listed. The
+   list is the only place an agent can reach.
+2. To let an agent replace existing files in a folder, tick **May replace files** on that row.
+   Leave it unticked to let agents create new files only.
+3. Click **Remove** to take a folder away. You can list at most 32 folders.
+
+A folder must be a full path on this computer, such as `C:\Users\you\Documents\Contracts`. Network
+paths (those starting with `\\`) are refused, and the page says why.
+Elanero keeps the list in its own settings file. The list is read when the assistant starts Elanero,
+so a change applies the next time that assistant starts it.
+
+## Copying the configuration
+
+**Copy configuration for…** on the same page copies the setting for Claude Desktop, Claude Code or
+VS Code. Paste it into that host's MCP settings. The copied setting starts Elanero with agent access
+only, and it lists no folders, so the folders you chose on this page are the ones that apply. Elanero
+never copies a document, a file name or a password into it.
+
 ## What Elanero does for the assistant
 
 Elanero offers the assistant a fixed list of PDF tools. They include opening a document, reading and
