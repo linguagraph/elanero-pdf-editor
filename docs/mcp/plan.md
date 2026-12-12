@@ -147,7 +147,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 ### M4: Desktop integration · [#882](https://github.com/linguagraph/elanero-pdf-editor/issues/882) · depends on M3
 
 - [x] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config). _(M4.1a #965, M4.1b PR #986)_
-- [ ] M4.2 Activity log (tool, file name, result code, time; no document text).
+- [x] M4.2 Activity log (tool, file name, result code, time; no document text). _(M4.2a #969, M4.2b PR #989)_
 - [ ] M4.3 Live document mode (design note first).
 - [ ] M4.4 Confirmation for destructive calls in live mode.
 
