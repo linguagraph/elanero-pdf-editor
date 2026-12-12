@@ -43,6 +43,7 @@ _TOKEN_USER = 1
 _SDDL_REVISION_1 = 1
 _ERROR_PIPE_CONNECTED = 535
 _ERROR_IO_PENDING = 997
+_ERROR_FILE_NOT_FOUND = 2
 _INVALID_HANDLE = V(-1).value  # as ctypes returns it (unsigned)
 _NOT_SHARED = "live document is not shared or is busy"
 _POLL_MS = 200
@@ -57,6 +58,10 @@ class PipeError(Exception): ...
 class PipeUnavailable(PipeError): ...
 
 
+class PipeBusy(PipeUnavailable):
+    """The pipe exists but its one instance is taken: another agent is connected (M4.3c)."""
+
+
 class PipeRefused(PipeError): ...
 
 
@@ -69,6 +74,12 @@ class FrameError(PipeError): ...
 def pipe_name(user_sid: str, session_id: int) -> str:
     """The pipe name for one user in one Windows session (design 4.3)."""
     return f"{PIPE_PREFIX}{user_sid}-{session_id}"
+
+
+def local_pipe_name() -> str:
+    """The pipe of this process's user and session: both ends compute the same name (design 4.3)."""
+    _require_windows()
+    return pipe_name(*_process_identity(os.getpid()))
 
 
 def _require_windows() -> None:
@@ -378,7 +389,10 @@ def connect_pipe(
     _require_windows()
     k = _kernel32()
     if not k.WaitNamedPipeW(name, timeout_ms):
-        raise PipeUnavailable(_NOT_SHARED)
+        # No pipe at all means no window is sharing; a pipe that stays taken means one is busy.
+        if _GET_LAST_ERROR() == _ERROR_FILE_NOT_FOUND:
+            raise PipeUnavailable(_NOT_SHARED)
+        raise PipeBusy(_NOT_SHARED)
     handle = k.CreateFileW(
         name, _GENERIC_READ_WRITE, 0, None, _OPEN_EXISTING, _OVERLAPPED | _SQOS_IDENTIFICATION, None
     )

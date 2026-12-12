@@ -34,11 +34,12 @@ _DETACH = "close_document"  # ends the agent's share instead of closing the wind
 _UNDOING = frozenset({"undo", "redo"})
 
 
-class LiveEnded(Exception):
-    """Stop was pressed (or the agent detached): the call is rejected with ``LIVE_ENDED``. The
-    relay maps it to that error code (M4.3c)."""
+class LiveEnded(ToolError):
+    """Stop was pressed (or the agent detached): the call is rejected with ``LIVE_ENDED``, a
+    tool error the agent reads like any other (M4.3c)."""
 
-    code = "LIVE_ENDED"
+    def __init__(self) -> None:
+        super().__init__("LIVE_ENDED")
 
 
 def live_tool(tool: ToolDef) -> bool:
