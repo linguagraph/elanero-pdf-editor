@@ -43,6 +43,7 @@ from pdfeditor.services.translation import (
 from pdfeditor.services.translation.base import COMMON_LANGUAGES, TranslationError
 from pdfeditor.services.translation.libretranslate import LibreTranslateTranslator, ServerLanguage
 from pdfeditor.ui.color_picker import pick_color
+from pdfeditor.ui.dialogs.activity import ActivityDialog
 from pdfeditor.ui.dialogs.base import FormDialog, add_row, caption, form_layout
 from pdfeditor.ui.help import open_docs
 from pdfeditor.ui.i18n import available_languages
@@ -352,6 +353,9 @@ class PreferencesDialog(FormDialog):
         row = QHBoxLayout()
         row.addWidget(self.copy_button)
         row.addWidget(self.guide_button)
+        self.activity_button = QPushButton(self.tr("Activity log…"))
+        self.activity_button.clicked.connect(self.open_activity)
+        row.addWidget(self.activity_button)
         row.addStretch()
         copy_column = QVBoxLayout()
         copy_column.addLayout(row)
@@ -369,6 +373,9 @@ class PreferencesDialog(FormDialog):
             self.copy_button,
         )
         self._set_agent_enabled(self.agent_switch.isChecked())
+
+    def open_activity(self) -> None:
+        ActivityDialog(self).exec()
 
     def _set_agent_enabled(self, on: bool) -> None:
         """Off greys out the folders and the copy button; the guide link stays usable."""

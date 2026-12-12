@@ -11,8 +11,10 @@ import contextlib
 import json
 import logging
 import os
+import re
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pdfeditor.core.paths import data_dir
@@ -125,3 +127,103 @@ def save(settings: McpSettings, path: Path | None = None) -> None:
         with contextlib.suppress(OSError):
             os.unlink(temp_name)
         raise
+
+
+# -- The activity log viewer (M4.2b, design m4.md 3.3). The writer is pdfeditor.mcp.activity; the
+# record format and the file pattern are its (D70), repeated here so the page reads the log without
+# importing the MCP package.
+ACTIVITY_LIMIT = 1000  # the newest records the dialog shows
+ACTIVITY_MAX_AGE = timedelta(days=30)
+_ACTIVITY_FILE = re.compile(r"\d{8}T\d{6}-\d+\.jsonl")
+
+
+@dataclass(frozen=True)
+class ActivityRecord:
+    """One answered tool call. Only these fields are kept: no argument, text or path (D71)."""
+
+    time: datetime  # UTC, from the line's ``t``
+    tool: str
+    file: str | None
+    result: str
+    client: str | None
+
+
+def activity_dir() -> Path:
+    """``data_dir()/mcp/activity``: the folder the ``--mcp`` processes write their logs to."""
+    return data_dir() / "mcp" / "activity"
+
+
+def _record(line: str) -> ActivityRecord | None:
+    """The record a line holds, or None for a malformed line or a truncation notice."""
+    try:
+        data = json.loads(line)
+    except ValueError:  # a crash can leave one partial last line (activity.py)
+        return None
+    if not isinstance(data, dict):
+        return None
+    stamp, tool, result = data.get("t"), data.get("tool"), data.get("result")
+    # The "log_truncated" notice has no tool, so it is dropped here with the malformed lines.
+    if not (isinstance(stamp, str) and isinstance(tool, str) and isinstance(result, str)):
+        return None
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    file = data.get("file")
+    client = data.get("client")
+    return ActivityRecord(
+        time=moment.astimezone(UTC),
+        tool=tool,
+        file=file if isinstance(file, str) else None,
+        result=result,
+        client=client if isinstance(client, str) else None,
+    )
+
+
+def read_activity(
+    folder: Path | None = None, *, now: datetime | None = None
+) -> list[ActivityRecord]:
+    """The newest records across every log file, newest first, at most :data:`ACTIVITY_LIMIT`.
+
+    Records older than 30 days are left out, as the writer's retention (D70) would delete them.
+    Malformed lines are skipped; a missing folder gives an empty list. Only files with the writer's
+    name pattern are read.
+    """
+    target = activity_dir() if folder is None else folder
+    try:
+        names = sorted(p.name for p in target.iterdir() if _ACTIVITY_FILE.fullmatch(p.name))
+    except OSError:  # no folder yet: nothing has been logged
+        return []
+    cutoff = (now or datetime.now(UTC)) - ACTIVITY_MAX_AGE
+    records: list[tuple[datetime, str, int, ActivityRecord]] = []
+    for name in names:
+        try:
+            lines = (target / name).read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError):  # unreadable or not UTF-8: skip the file, not the others
+            continue
+        for number, line in enumerate(lines):
+            record = _record(line)
+            if record is not None and record.time >= cutoff:
+                # Name then line number break ties, so a later line in a later file sorts higher.
+                records.append((record.time, name, number, record))
+    records.sort(key=lambda item: item[:3], reverse=True)
+    return [item[3] for item in records[:ACTIVITY_LIMIT]]
+
+
+def clear_activity(folder: Path | None = None) -> int:
+    """Delete every log file of the writer's pattern; return how many could not be deleted (a file
+    a running assistant still has open on Windows). Other files in the folder are not touched."""
+    target = activity_dir() if folder is None else folder
+    failed = 0
+    try:
+        paths = [p for p in target.iterdir() if _ACTIVITY_FILE.fullmatch(p.name)]
+    except OSError:
+        return 0
+    for path in paths:
+        try:
+            path.unlink()
+        except OSError:
+            failed += 1
+    return failed
