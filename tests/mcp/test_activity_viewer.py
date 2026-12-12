@@ -7,8 +7,13 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from pdfeditor import mcp_settings
 from pdfeditor.mcp.activity import ActivityLog
+
+# The MCP package imports the SDK, which Pyodide cannot load, so this is desktop-only.
+pytestmark = pytest.mark.desktop_only
 
 NOW = datetime(2026, 12, 12, 12, 0, 0, tzinfo=UTC)
 
