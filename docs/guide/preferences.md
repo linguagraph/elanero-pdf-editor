@@ -2,7 +2,8 @@
 
 Open **Edit ▸ Preferences…** or press **Ctrl+K**. The dialog has a list of categories on the left and
 the settings for the chosen category on the right: **General**, **Appearance**, **Tools**,
-**Translation**, **Performance** and **Shortcuts**. Click **OK** to save your changes.
+**Translation**, **Agent access**, **Performance** and **Shortcuts**. Click **OK** to save your
+changes.
 
 ## General
 
@@ -67,6 +68,14 @@ Microsoft Azure or your own LibreTranslate server, use Elanero for Windows.
   restart.
 - **Undo history disk space**: the disk space, in MB (2048 by default), that keeps copies of the
   document so large edits (redaction, OCR and text editing) can be undone.
+
+## Agent access
+
+Agent access lets an AI assistant, such as Claude Desktop, use Elanero's PDF tools on the folders
+you choose. It is **off** by default. Turn on **Let AI agents use Elanero (MCP)**, add the folders
+the agent may use, and see [Agent access (MCP)](mcp.md#turning-agent-access-on-and-choosing-folders)
+for what that means. **Copy configuration for…** copies the setting an assistant needs, and the
+guide link opens that page.
 
 ## Shortcuts
 

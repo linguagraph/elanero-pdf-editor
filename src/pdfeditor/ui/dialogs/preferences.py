@@ -2,27 +2,35 @@
 
 from __future__ import annotations
 
+import json
 import urllib.parse
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap, QShowEvent
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSpinBox,
     QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from pdfeditor import bundle
+from pdfeditor import bundle, mcp_config, mcp_settings
 from pdfeditor.core.secrets import SecretError
 from pdfeditor.services import file_association
 from pdfeditor.services.translation import (
@@ -36,6 +44,7 @@ from pdfeditor.services.translation.base import COMMON_LANGUAGES, TranslationErr
 from pdfeditor.services.translation.libretranslate import LibreTranslateTranslator, ServerLanguage
 from pdfeditor.ui.color_picker import pick_color
 from pdfeditor.ui.dialogs.base import FormDialog, add_row, caption, form_layout
+from pdfeditor.ui.help import open_docs
 from pdfeditor.ui.i18n import available_languages
 from pdfeditor.ui.jobs import Job
 from pdfeditor.ui.settings import AppSettings
@@ -44,7 +53,21 @@ from pdfeditor.ui.theme import theme_manager
 
 CUSTOM = "custom"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")  # plain http is fine only on this PC
-CATEGORIES = ("General", "Appearance", "Tools", "Translation", "Performance", "Shortcuts")
+CATEGORIES = (
+    "General",
+    "Appearance",
+    "Tools",
+    "Translation",
+    "Agent access",
+    "Performance",
+    "Shortcuts",
+)
+# The hosts Copy configuration offers (m3.md 5.1), with the names the user sees.
+AGENT_HOSTS = {
+    "claude-desktop": "Claude Desktop",
+    "claude-code": "Claude Code",
+    "vscode": "VS Code",
+}
 
 
 def _sentence(text: str) -> str:
@@ -216,6 +239,9 @@ class PreferencesDialog(FormDialog):
         # -- Translation (TR4): the same settings as the first-use notice, plus the keys
         self._build_translation(settings)
 
+        # -- Agent access (M4.1b): the switch and folders the --mcp process reads (D67)
+        self._build_agent_access()
+
         # -- Performance
         form = self.page_forms["Performance"]
         self.cache = QSpinBox()
@@ -264,6 +290,148 @@ class PreferencesDialog(FormDialog):
         self.sidebar.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.sidebar.setCurrentRow(0)
         self.resize(640, 400)
+
+    def _build_agent_access(self) -> None:
+        form = self.page_forms["Agent access"]
+        saved = mcp_settings.load()
+        self.agent_switch = QCheckBox(self.tr("Let AI agents use Elanero (MCP)"))
+        self.agent_switch.setChecked(saved.enabled)
+        self.agent_switch.toggled.connect(self._set_agent_enabled)
+        add_row(
+            form,
+            "",
+            self.agent_switch,
+            self.tr(
+                "Off: no agent can open or change a file. A change applies when the agent's "
+                "host next starts Elanero."
+            ),
+        )
+        self.folder_table = QTableWidget(0, 2)
+        self.folder_table.setHorizontalHeaderLabels(
+            [self.tr("Folder"), self.tr("May replace files")]
+        )
+        self.folder_table.verticalHeader().setVisible(False)
+        self.folder_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.folder_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.folder_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.folder_table.setAccessibleName(self.tr("Agent folders"))
+        for folder in saved.folders:
+            self._append_folder(folder)
+        self.add_folder_button = QPushButton(self.tr("Add…"))
+        self.add_folder_button.clicked.connect(self._add_folder)
+        self.remove_folder_button = QPushButton(self.tr("Remove"))
+        self.remove_folder_button.clicked.connect(self._remove_folder)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.add_folder_button)
+        buttons.addWidget(self.remove_folder_button)
+        buttons.addStretch()
+        self.folder_message = caption("")
+        column = QVBoxLayout()
+        column.addWidget(self.folder_table)
+        column.addLayout(buttons)
+        column.addWidget(self.folder_message)
+        add_row(
+            form,
+            self.tr("Folders:"),
+            column,
+            self.tr(
+                "Agents can open and save files only in these folders. Tick a folder to let "
+                "agents replace files in it."
+            ),
+        )
+        self.copy_button = QPushButton(self.tr("Copy configuration for…"))
+        menu = QMenu(self.copy_button)
+        for host, name in AGENT_HOSTS.items():
+            action = menu.addAction(name)
+            if action is not None:
+                action.triggered.connect(lambda *_, h=host: self.copy_configuration(h))
+        self.copy_button.setMenu(menu)
+        self.copy_status = caption("")
+        self.guide_button = QPushButton(self.tr("Agent access guide"))
+        self.guide_button.clicked.connect(lambda: open_docs("mcp/", self))
+        row = QHBoxLayout()
+        row.addWidget(self.copy_button)
+        row.addWidget(self.guide_button)
+        row.addStretch()
+        copy_column = QVBoxLayout()
+        copy_column.addLayout(row)
+        copy_column.addWidget(self.copy_status)
+        add_row(
+            form,
+            "",
+            copy_column,
+            self.tr("Paste the copied configuration into the host's MCP settings."),
+        )
+        self._agent_widgets = (
+            self.folder_table,
+            self.add_folder_button,
+            self.remove_folder_button,
+            self.copy_button,
+        )
+        self._set_agent_enabled(self.agent_switch.isChecked())
+
+    def _set_agent_enabled(self, on: bool) -> None:
+        """Off greys out the folders and the copy button; the guide link stays usable."""
+        for widget in self._agent_widgets:
+            widget.setEnabled(on)
+
+    def _append_folder(self, folder: mcp_settings.Folder) -> None:
+        row = self.folder_table.rowCount()
+        self.folder_table.insertRow(row)
+        path = QTableWidgetItem(folder.path)
+        path.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+        self.folder_table.setItem(row, 0, path)
+        check = QTableWidgetItem()
+        check.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+        check.setCheckState(Qt.CheckState.Checked if folder.overwrite else Qt.CheckState.Unchecked)
+        self.folder_table.setItem(row, 1, check)
+
+    def _agent_folders(self) -> tuple[mcp_settings.Folder, ...]:
+        folders: list[mcp_settings.Folder] = []
+        for row in range(self.folder_table.rowCount()):
+            path = self.folder_table.item(row, 0)
+            check = self.folder_table.item(row, 1)
+            overwrite = check is not None and check.checkState() == Qt.CheckState.Checked
+            folders.append(
+                mcp_settings.Folder(path=path.text() if path else "", overwrite=overwrite)
+            )
+        return tuple(folders)
+
+    def _add_folder(self) -> None:
+        if self.folder_table.rowCount() >= mcp_settings.MAX_FOLDERS:
+            self.folder_message.setText(
+                self.tr("At most {count} folders.").format(count=mcp_settings.MAX_FOLDERS)
+            )
+            return
+        chosen = QFileDialog.getExistingDirectory(self, self.tr("Choose a folder for agents"))
+        if not chosen:
+            return
+        path = str(Path(chosen))
+        problem = mcp_settings.folder_problem(path)
+        if problem is not None:  # a fixed reason, never the folder's name
+            self.folder_message.setText(
+                self.tr("This folder can't be used: {reason}.").format(reason=problem)
+            )
+            return
+        if path not in [folder.path for folder in self._agent_folders()]:
+            self._append_folder(mcp_settings.Folder(path=path))
+        self.folder_message.setText("")
+
+    def _remove_folder(self) -> None:
+        row = self.folder_table.currentRow()
+        if row >= 0:
+            self.folder_table.removeRow(row)
+        self.folder_message.setText("")
+
+    def copy_configuration(self, host: str) -> None:
+        """Copy the host's config to the clipboard (M3.4 builder, Preferences form: D69)."""
+        config = mcp_config.snippet(host, from_preferences=True)
+        QGuiApplication.clipboard().setText(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+        self.copy_status.setText(
+            self.tr("Configuration copied. Paste it into {host}'s MCP settings.").format(
+                host=AGENT_HOSTS[host]
+            )
+        )
 
     def _add_page(self, name: str) -> None:
         page = QWidget(self.pages)
@@ -689,6 +857,18 @@ class PreferencesDialog(FormDialog):
         s.check_store_updates = self.store_check.isChecked()
         s.undo_disk_mb = self.undo_disk.value()
         s.cache_mb = self.cache.value()
+        try:
+            mcp_settings.save(
+                mcp_settings.McpSettings(
+                    enabled=self.agent_switch.isChecked(), folders=self._agent_folders()
+                )
+            )
+        except (OSError, ValueError):
+            QMessageBox.warning(
+                self,
+                self.tr("Agent access"),
+                self.tr("The agent access settings couldn't be saved. The old settings are kept."),
+            )
         # The translation settings that are valid are saved; the switch only goes on when the
         # configuration is complete, and switching on is the consent for this service.
         s.translation_enabled = translation_on

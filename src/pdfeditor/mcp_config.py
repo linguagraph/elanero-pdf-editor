@@ -114,8 +114,19 @@ def _launch() -> tuple[str, list[str]]:
     return str(exe), []
 
 
-def snippet(host: str, allowed: Sequence[str], overwrite: Sequence[str]) -> dict[str, object]:
-    """The config object for ``host``, with the folders already checked (design 5.1)."""
+def snippet(
+    host: str,
+    allowed: Sequence[str] = (),
+    overwrite: Sequence[str] = (),
+    *,
+    from_preferences: bool = False,
+) -> dict[str, object]:
+    """The config object for ``host``, with the folders already checked (design 5.1).
+
+    ``from_preferences`` gives ``--mcp`` alone, so the server follows the Preferences page (D69)
+    and the folders are not written into the host's config."""
+    if from_preferences:
+        allowed, overwrite = (), ()
     command, prefix = _launch()
     args = [*prefix, "--mcp"]
     for folder in allowed:
