@@ -162,7 +162,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
 - [ ] M6.2 Adversarial fixtures.
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
-- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency).
+- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget pending the owner)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting.
 - [ ] M6.6 Release.
 
