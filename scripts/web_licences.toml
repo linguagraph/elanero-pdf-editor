@@ -177,7 +177,7 @@ note = "To confirm: the 4.62.1 licence text and copyright line against the Pyodi
 
 [[component]]
 name = "Vite (preload helper injected into the build)"
-version = "8.4.0"
+version = "8.4.2"
 lock = "vite"
 license = "MIT"
 url = "https://vite.dev"
@@ -218,19 +218,19 @@ version = "2.9.1"
 copyright = "Copyright (c) Microsoft Corporation."
 
 [npm."react-aria"]
-version = "3.53.1"
+version = "3.54.0"
 copyright = "Copyright 2019 Adobe"
 
 [npm."react-aria-components"]
-version = "1.22.1"
+version = "1.23.0"
 copyright = "Copyright 2019 Adobe"
 
 [npm."react-stately"]
-version = "3.51.0"
+version = "3.52.0"
 copyright = "Copyright 2019 Adobe"
 
 [npm."@react-types/shared"]
-version = "3.37.0"
+version = "3.37.1"
 copyright = "Copyright 2019 Adobe"
 
 [npm."@internationalized/date"]
@@ -238,7 +238,7 @@ version = "3.12.4"
 copyright = "Copyright 2019 Adobe"
 
 [npm."@internationalized/number"]
-version = "3.6.9"
+version = "3.6.10"
 copyright = "Copyright 2019 Adobe"
 
 [npm."@internationalized/string"]
