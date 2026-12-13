@@ -1,7 +1,7 @@
 # MCP performance measurements (M6.4)
 
-These are numbers recorded on one machine, from the Python source tree, with **no budget**. The
-owner sets the budget later (issue #884, M6.4). Nothing here fails a build.
+These are numbers recorded on one machine, from the Python source tree. The budget built on them
+is decided in [design/m6.4.md](design/m6.4.md) (issue #884, M6.4); nothing here fails a build.
 
 Run it from the repo root with `uv run python scripts/mcp_perf.py`. The script prints this page's
 tables and the machine lines.
@@ -53,4 +53,7 @@ rule (`docs/mcp/design/m3.md` D53) compares with 5 s. The build job prints it th
 
 ## Budget
 
-No budget is set. The owner sets it later; M6.4 stays unticked in `docs/mcp/plan.md` until then.
+Decided on 2026-12-13 in [design/m6.4.md](design/m6.4.md): cold start 3000 ms, `render_page`
+175 ms, `get_text` 10 ms (rows M1 to M3 of `tests/perf/budgets.json`, Linux runner x1.5), run
+nightly and on release, never on pull requests. They are not enforced until slice M6.4a adds them;
+M6.4 stays unticked in `docs/mcp/plan.md` until then.
