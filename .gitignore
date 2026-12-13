@@ -49,3 +49,6 @@ web/app/node_modules/
 
 # The web app root has no package.json: a stray `npm install` there writes an empty lock (W9.5b)
 /web/package-lock.json
+
+# The pinned conformance suite (M6.3): installed by its CI job, never committed.
+scripts/mcp_conformance/node_modules/

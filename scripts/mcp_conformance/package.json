@@ -1,0 +1,11 @@
+{
+  "name": "elanero-mcp-conformance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pins the official MCP conformance suite that CI runs against the server (scripts/mcp_conformance_http.py).",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/conformance": "0.2.0-alpha.12"
+  }
+}
