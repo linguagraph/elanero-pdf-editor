@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -203,3 +204,78 @@ def test_events_reach_the_dispatcher_and_the_listener_only_when_it_delivers(
     for deliver in queued:
         deliver()
     assert heard
+
+
+def _lock_free_from_another_thread() -> bool:
+    """Whether a thread other than the caller can take ENGINE_LOCK right now."""
+    got: list[bool] = []
+
+    def probe() -> None:
+        free = engine_lock.ENGINE_LOCK.acquire(blocking=False)
+        got.append(free)
+        if free:
+            engine_lock.ENGINE_LOCK.release()
+
+    thread = threading.Thread(target=probe)
+    thread.start()
+    thread.join(timeout=10)
+    return got == [True]
+
+
+def test_stop_rejects_calls_queued_before_it_without_running_them(
+    shared: tuple[LiveHost, DocumentSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host, _session = shared
+    ran: list[str] = []
+
+    def probe(_context: object) -> ToolOutcome:
+        ran.append("probe")
+        return ToolOutcome({}, text="probe")
+
+    monkeypatch.setattr(core_module, "_resolve", lambda _dotted: probe)
+    gate = threading.Event()
+    blocker = host._core.submit_work(gate.wait)  # holds the worker until released
+    queued = host.call("get_metadata", {"doc": host.handle})  # waits behind the blocker
+    host.stop()  # pressed while the call is still queued
+    gate.set()
+    blocker.result(timeout=10)
+    with pytest.raises(LiveEnded):
+        queued.result(timeout=60)
+    assert ran == []  # the queued call never reached the pipeline
+
+
+def test_the_worker_never_holds_engine_lock_while_idle_or_waiting(
+    shared: tuple[LiveHost, DocumentSession],
+) -> None:
+    """Design 4.4 and R4: no wait for the GUI or a queue item happens under ENGINE_LOCK."""
+    host, _session = shared
+    # Idle, after a finished call: the worker thread does not own the lock.
+    assert host._core.submit_work(engine_lock.ENGINE_LOCK._is_owned).result(timeout=10) is False
+    assert _lock_free_from_another_thread()
+    # Waiting inside a queued job (stands in for a wait on the GUI): the lock is free.
+    gate = threading.Event()
+    waiting = host._core.submit_work(gate.wait)
+    try:
+        assert _lock_free_from_another_thread()
+    finally:
+        gate.set()
+    waiting.result(timeout=10)
+    assert _lock_free_from_another_thread()
+
+
+def test_an_agent_command_then_a_mergeable_user_command_make_two_undo_steps(
+    shared: tuple[LiveHost, DocumentSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both seals matter here: the agent's command is mergeable, so without the seal after the
+    agent call the user's next command would merge into it and leave one undo step."""
+    host, session = shared
+
+    def agent_edit(_context: object) -> ToolOutcome:
+        session.execute(_Mergeable())  # a mergeable command pushed by the agent's call
+        return ToolOutcome({}, text="agent edit")
+
+    monkeypatch.setattr(core_module, "_resolve", lambda _dotted: agent_edit)
+    _run(host, "get_metadata", {"doc": host.handle})
+    assert len(session.undo_stack) == 1
+    session.execute(_Mergeable())  # the user's, mergeable, right after the agent's
+    assert len(session.undo_stack) == 2

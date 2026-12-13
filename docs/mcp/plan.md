@@ -108,7 +108,7 @@ _Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure"
 - [x] M0.1 Plan file (this file) and the AGENTS.md line naming Phase M.
 - [x] M0.2 Design note [design/m0.md](design/m0.md).
 - [ ] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note). _(partial: PASS in both builds; 1,000 round trips, 1 MiB line, stdout-only JSON-RPC, Node spawn, orphan kill and cold start now run on both frozen builds in CI (#963, `scripts/mcp_stdio_check.py`; green on a28a354f); stderr separation and the by-hand frozen runs carried to M3.1)_
-- [ ] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note). _(partial: size, version and core conformance recorded; Pyodide import check carried to M5.1, not a gate)_
+- [x] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note). _(size, version and core conformance recorded; the Pyodide import check, carried to M5.1, recorded there as FAIL and accepted, m5.md E22)_
 - [x] M0.5 Owner decisions recorded in the note (the six from the tracking issue, plus any the spikes raise).
 - [x] M0.6 Slice plan for M1 to M6.
 
@@ -137,23 +137,23 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M3: Transports, packaging and install · [#881](https://github.com/linguagraph/elanero-pdf-editor/issues/881) · depends on M1 and the M0.3/M0.4 results
 
-- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30). _(partial: desktop tests pass; the frozen-build runs of the carried checks (1,000 trips, 1 MiB line, Node, orphan kill, cold start) are by hand on both builds, pending)_
+- [x] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30). _(frozen checks automated in CI build job, run 48852768261)_
 - [x] M3.2 Self-test of the server in the frozen exe; size budget held.
 - [x] M3.3 MCPB bundle for Claude Desktop, from the same build. _(PR #967)_
 - [x] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`). _(PR #973)_
-- [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves.
+- [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves. _(draft in docs/mcp/registry/server.json; publish waits for owner approval)_
 - [ ] M3.6 Store (MSIX) and installer builds checked; limits recorded in the guide.
 
 ### M4: Desktop integration · [#882](https://github.com/linguagraph/elanero-pdf-editor/issues/882) · depends on M3
 
 - [x] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config). _(M4.1a #965, M4.1b PR #986)_
-- [ ] M4.2 Activity log (tool, file name, result code, time; no document text).
+- [x] M4.2 Activity log (tool, file name, result code, time; no document text). _(M4.2a #969, M4.2b PR #989)_
 - [ ] M4.3 Live document mode (design note first).
 - [ ] M4.4 Confirmation for destructive calls in live mode.
 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
 
-- [ ] M5.1 Design note `docs/mcp/design/m5.md`. Records the Pyodide import check of the `mcp` SDK carried from M0.4 (not a gate).
+- [x] M5.1 Design note `docs/mcp/design/m5.md`. Records the Pyodide import check of the `mcp` SDK carried from M0.4 (not a gate). _(FAIL recorded in m5.md section 11, accepted as the result, m5.md E22, 2026-12-13)_
 - [x] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`). _(M5.2a #958, M5.2b #964, M5.2c #968, M5.2d #971 with the gate workflow #974 merged; M5.2e origin-trial token pending the owner's token)_
 - [x] M5.3 Install section in the user guide. _(PR #970)_
 
@@ -162,7 +162,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
 - [ ] M6.2 Adversarial fixtures.
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
-- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency).
+- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget decided in [design/m6.4.md](design/m6.4.md), implementation slice M6.4a pending)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting.
 - [ ] M6.6 Release.
 

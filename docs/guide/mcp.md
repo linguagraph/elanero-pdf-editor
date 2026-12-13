@@ -30,6 +30,18 @@ you do not need Python.
 Choose the folders deliberately: anything in them is available to the assistant while Elanero is
 running.
 
+## Which copy of Elanero to use
+
+An assistant starts Elanero each time it connects to it. Use one of these copies:
+
+- the Claude Desktop bundle described above,
+- Elanero installed with the installer,
+- Elanero from the Microsoft Store.
+
+The portable one-file `Elanero.exe` is not supported for agent access. It unpacks itself on every
+start, which takes about 5 seconds, and when an assistant stops it, it can leave that unpacked copy
+(about 240 MB) in your `%TEMP%` folder. It still works, but use one of the copies above.
+
 ## Turning agent access on and choosing folders
 
 Agent access is off until you turn it on. Open **Edit ▸ Preferences…**, choose **Agent access**, and
@@ -141,6 +153,29 @@ Translation is the one outside request in the web version, and it is opt-in. Whe
 selected text goes to MyMemory (Translated.net), a third-party service at `api.mymemory.translated.net`.
 Elanero shows a notice before it sends anything. See [Translation](translation.md).
 
+## The activity log
+
+Elanero keeps a record of the tool calls an assistant makes, so you can see what it did. Open
+**Edit ▸ Preferences…**, choose **Agent access**, and click **Activity log…**. The table lists the
+newest calls first, with:
+
+- **Time**: when the call ended, in your local time.
+- **Tool**: the tool the assistant called, such as `pages_rotate`.
+- **File**: the name of the document the call worked on (only the name, never its folder).
+- **Result**: `ok`, or the code of the error the call returned, such as `DECLINED`.
+- **Host**: the name of the assistant's app that made the call.
+
+The log never holds a document's text, a search you ran, a page list or a full path. Elanero writes
+only the fields above. The log is kept on this computer and nothing sends it anywhere. It is kept for
+30 days and at most 5 MB in all; older records are removed. The dialog shows the newest 1,000.
+
+Click **Show folder** to open the folder that holds the log files. Click **Clear log…** to delete
+every record; Elanero asks first. Agents keep working after a clear, and new calls are recorded again.
+A file that a running assistant still has open can't be deleted; the dialog says how many.
+
+Every call an assistant makes is recorded, including a call Elanero refused. If the log cannot be
+written, Elanero stops writing it for that run; the assistant's calls still work.
+
 ## Troubleshooting
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
@@ -191,9 +226,9 @@ Two cases change the settings:
 - **Microsoft Store version:** Elanero prints its execution alias, `%LOCALAPPDATA%\Microsoft\WindowsApps\Elanero.exe`,
   because the Store's install folder changes with every update. If Elanero warns that the alias is
   missing, turn it on under Settings, then Apps, then Advanced app settings, then App execution aliases.
-- **One-file build:** Elanero warns that the one-file build starts more slowly and leaves files in
-  `%TEMP%`. The settings still work. The installer is the better choice for a host that starts Elanero
-  often.
+- **One-file build:** Elanero prints a warning with the settings, because the one-file build is not
+  supported for agent access (see [Which copy of Elanero to use](#which-copy-of-elanero-to-use)). The
+  settings still work, but use the installed Elanero or the bundle instead.
 
 Elanero itself makes no network calls. The settings only name the program and the folders; when the
 host runs Elanero, a tool result such as page text goes to the host and from there to the AI model you
