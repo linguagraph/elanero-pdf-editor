@@ -164,6 +164,28 @@ A file that a running assistant still has open can't be deleted; the dialog says
 Every call an assistant makes is recorded, including a call Elanero refused. If the log cannot be
 written, Elanero stops writing it for that run; the assistant's calls still work.
 
+## Which copy to use
+
+Elanero comes in three forms. They run the same server; they differ in where the program lives.
+
+- **The bundle** (`.mcpb`, for Claude Desktop) is its own copy of Elanero. Store updates do not change
+  it, and a new bundle does not change the Store app.
+- **The installer** puts Elanero in your user folder. The program path stays the same after an
+  upgrade, so the configuration you copied keeps working.
+- **The Microsoft Store version** runs with the same file access as the installer, but it is packaged.
+  Use the path that `--mcp-config` prints (the execution alias), not a path under
+  `C:\Program Files\WindowsApps`. Folders inside `%LOCALAPPDATA%` or `%APPDATA%` are refused, as
+  described above.
+
+Limits we know of:
+
+- The Store version refuses AppData folders, as above. The installer and the one-file build do not.
+- The one-file build starts more slowly than the installer, and a forced stop can leave files in
+  `%TEMP%`.
+- We have not yet run the Store version with Claude Desktop or VS Code on a Windows machine with the
+  package installed. Until that run is recorded, check that the assistant starts Elanero and that a
+  saved file appears in the folder you chose.
+
 ## Troubleshooting
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
@@ -214,6 +236,10 @@ Two cases change the settings:
 - **Microsoft Store version:** Elanero prints its execution alias, `%LOCALAPPDATA%\Microsoft\WindowsApps\Elanero.exe`,
   because the Store's install folder changes with every update. If Elanero warns that the alias is
   missing, turn it on under Settings, then Apps, then Advanced app settings, then App execution aliases.
+  The Store version refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`):
+  Windows sends a Store app's writes there to a private copy, so a saved file would not show up
+  where you and the assistant look. Pick a folder such as Documents instead. See
+  [Which copy to use](#which-copy-to-use).
 - **One-file build:** Elanero warns that the one-file build starts more slowly and leaves files in
   `%TEMP%`. The settings still work. The installer is the better choice for a host that starts Elanero
   often.

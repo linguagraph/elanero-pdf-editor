@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from pdfeditor import bundle
 from pdfeditor.core.paths import data_dir
 
 log = logging.getLogger(__name__)
@@ -56,7 +57,22 @@ def folder_problem(value: str) -> str | None:
         return "an unexpanded placeholder"
     if "\0" in value or value.startswith(NAMESPACE_PREFIXES) or not os.path.isabs(value):
         return "not an absolute local path"
+    if bundle.is_packaged() and _under_app_data(value):
+        return "inside AppData, which the Microsoft Store version redirects"
     return None
+
+
+def _under_app_data(value: str) -> bool:
+    """True when ``value`` lies under %LOCALAPPDATA% or %APPDATA%. The Store build redirects
+    writes there into the package's own folder (core/paths.py ``visible_path``), so a file saved
+    there would not appear where the host and the user look (m3.md 7.1, D52). %TEMP% lies under
+    %LOCALAPPDATA%, so it is refused with it."""
+    target = Path(os.path.normcase(os.path.abspath(value)))
+    for name in ("LOCALAPPDATA", "APPDATA"):
+        root = os.environ.get(name)
+        if root and target.is_relative_to(os.path.normcase(os.path.abspath(root))):
+            return True
+    return False
 
 
 def _parse(data: object) -> McpSettings:

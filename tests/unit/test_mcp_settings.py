@@ -112,6 +112,24 @@ def test_folder_rules(tmp_path: Path) -> None:
     assert mcp_settings.folder_problem("${DOCUMENTS}") == "an unexpanded placeholder"
 
 
+def test_packaged_build_refuses_appdata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Store build redirects AppData writes (m3.md 7.1, D52); a folder under it is refused,
+    and the same folder is fine in the installer or portable build."""
+    local = tmp_path / "Local"
+    roaming = tmp_path / "Roaming"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("APPDATA", str(roaming))
+    inside = str(local / "Temp" / "contracts")
+    monkeypatch.setattr(mcp_settings.bundle, "is_packaged", lambda: False)
+    assert mcp_settings.folder_problem(inside) is None
+    monkeypatch.setattr(mcp_settings.bundle, "is_packaged", lambda: True)
+    assert mcp_settings.folder_problem(inside) == (
+        "inside AppData, which the Microsoft Store version redirects"
+    )
+    assert mcp_settings.folder_problem(str(roaming / "x")) is not None
+    assert mcp_settings.folder_problem(str(tmp_path / "Documents")) is None
+
+
 def test_save_refuses_what_load_would_refuse(tmp_path: Path) -> None:
     target = tmp_path / "settings.json"
     with pytest.raises(ValueError):
