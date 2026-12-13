@@ -137,17 +137,17 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M3: Transports, packaging and install · [#881](https://github.com/linguagraph/elanero-pdf-editor/issues/881) · depends on M1 and the M0.3/M0.4 results
 
-- [ ] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30). _(partial: desktop tests pass; the frozen-build runs of the carried checks (1,000 trips, 1 MiB line, Node, orphan kill, cold start) are by hand on both builds, pending)_
+- [x] M3.1 stdio transport (`Elanero.exe --mcp`, or the console launcher if M0.3 requires it). Carries the open M0.3 checks (M0 closure, 2026-11-30). _(frozen checks automated in CI build job, run 48852768261)_
 - [x] M3.2 Self-test of the server in the frozen exe; size budget held.
 - [x] M3.3 MCPB bundle for Claude Desktop, from the same build. _(PR #967)_
 - [x] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`). _(PR #973)_
-- [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves.
+- [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves. _(draft in docs/mcp/registry/server.json; publish waits for owner approval)_
 - [ ] M3.6 Store (MSIX) and installer builds checked; limits recorded in the guide.
 
 ### M4: Desktop integration · [#882](https://github.com/linguagraph/elanero-pdf-editor/issues/882) · depends on M3
 
 - [x] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config). _(M4.1a #965, M4.1b PR #986)_
-- [ ] M4.2 Activity log (tool, file name, result code, time; no document text).
+- [x] M4.2 Activity log (tool, file name, result code, time; no document text). _(M4.2a #969, M4.2b PR #989)_
 - [ ] M4.3 Live document mode (design note first).
 - [ ] M4.4 Confirmation for destructive calls in live mode.
 
@@ -162,7 +162,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
 - [ ] M6.2 Adversarial fixtures.
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
-- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency).
+- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget pending the owner)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting.
 - [ ] M6.6 Release.
 

@@ -141,6 +141,29 @@ Translation is the one outside request in the web version, and it is opt-in. Whe
 selected text goes to MyMemory (Translated.net), a third-party service at `api.mymemory.translated.net`.
 Elanero shows a notice before it sends anything. See [Translation](translation.md).
 
+## The activity log
+
+Elanero keeps a record of the tool calls an assistant makes, so you can see what it did. Open
+**Edit ▸ Preferences…**, choose **Agent access**, and click **Activity log…**. The table lists the
+newest calls first, with:
+
+- **Time**: when the call ended, in your local time.
+- **Tool**: the tool the assistant called, such as `pages_rotate`.
+- **File**: the name of the document the call worked on (only the name, never its folder).
+- **Result**: `ok`, or the code of the error the call returned, such as `DECLINED`.
+- **Host**: the name of the assistant's app that made the call.
+
+The log never holds a document's text, a search you ran, a page list or a full path. Elanero writes
+only the fields above. The log is kept on this computer and nothing sends it anywhere. It is kept for
+30 days and at most 5 MB in all; older records are removed. The dialog shows the newest 1,000.
+
+Click **Show folder** to open the folder that holds the log files. Click **Clear log…** to delete
+every record; Elanero asks first. Agents keep working after a clear, and new calls are recorded again.
+A file that a running assistant still has open can't be deleted; the dialog says how many.
+
+Every call an assistant makes is recorded, including a call Elanero refused. If the log cannot be
+written, Elanero stops writing it for that run; the assistant's calls still work.
+
 ## Troubleshooting
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
