@@ -18,11 +18,11 @@ import binascii
 import logging
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
-from pdfeditor.core.jobs import CancelToken
+from pdfeditor.core.jobs import Cancelled, CancelToken
 from pdfeditor.mcp.activity import clean_client
 from pdfeditor.mcp.core import CallContext, ClientInfo, ToolOutcome
 from pdfeditor.mcp.errors import ALL_CODES, ProtocolFault, ToolError, map_exception
@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = 1
+# A window that does not answer the hello in this time is refused: the handshake runs on the
+# engine worker, so it must not wait without a bound (M4.3c review). Tests patch it.
+HELLO_TIMEOUT_S = 5.0
 _REASONS = frozenset({"not_shared", "busy", "refused", "platform"})
 _UNKNOWN = "unknown"  # the tool name logged for a call that was not admitted (core does the same)
 # The fields of the window's answer that open_live_document passes on, as open_document does (M1.1).
@@ -53,7 +56,9 @@ class Pipe(Protocol):
 
     def send(self, frame: dict[str, Any]) -> None: ...
 
-    def recv(self) -> dict[str, Any]: ...
+    def recv(self, stop: Callable[[], bool] | None = None) -> dict[str, Any]: ...
+
+    def alive(self) -> bool: ...
 
     def close(self) -> None: ...
 
@@ -76,6 +81,10 @@ class LiveRelay:
     @property
     def ended(self) -> bool:
         return self._ended
+
+    def alive(self) -> bool:
+        """False once the window has stopped sharing, even when no call has noticed yet."""
+        return not self._ended and self._conn.alive()
 
     def submit(
         self, name: str, arguments: Mapping[str, Any] | None, client: ClientInfo, token: CancelToken
@@ -100,7 +109,7 @@ class LiveRelay:
             _tool, args = self._core.admit(name, arguments, client)  # steps 1 to 3 (design 2.3)
             logged = name
             token.check()
-            outcome = self._exchange(name, args)
+            outcome = self._exchange(name, args, token)
             result = "ok"
             return outcome
         except ProtocolFault as fault:
@@ -115,7 +124,7 @@ class LiveRelay:
         finally:
             self._record(logged, result, started, client)
 
-    def _exchange(self, name: str, args: dict[str, Any]) -> ToolOutcome:
+    def _exchange(self, name: str, args: dict[str, Any], token: CancelToken) -> ToolOutcome:
         if self._ended:
             raise ToolError("LIVE_ENDED")
         self._next_id += 1
@@ -136,8 +145,12 @@ class LiveRelay:
         except PipeError:
             self._lost()
         try:
-            frame = self._conn.recv()
+            # A call may wait on the user, so it has no timeout; a cancel is what ends the wait.
+            frame = self._conn.recv(stop=lambda: token.cancelled)
         except PipeError:
+            if token.cancelled:  # the window never answered: drop the share, as Stop would
+                self._close()
+                raise Cancelled() from None
             self._lost()
         if frame.get("op") == "ended":  # the window stopped the share while the call waited
             self._lost()
@@ -241,7 +254,9 @@ def open_live_document(ctx: CallContext) -> ToolOutcome:
     core = ctx.core
     current = core.live
     if current is not None and not current.ended:
-        return _opened(current.info)
+        if current.alive():
+            return _opened(current.info)
+        current.close()  # the window stopped sharing since the last call: reconnect below
     if sys.platform != "win32":  # the pipe is Windows only (design 4.3)
         raise ToolError("LIVE_UNAVAILABLE", "platform")
     try:
@@ -252,6 +267,7 @@ def open_live_document(ctx: CallContext) -> ToolOutcome:
         raise ToolError("LIVE_UNAVAILABLE", "not_shared") from None
     except PipeError:
         raise ToolError("LIVE_UNAVAILABLE", "refused") from None
+    deadline = time.monotonic() + HELLO_TIMEOUT_S
     try:
         conn.send(
             {
@@ -260,10 +276,12 @@ def open_live_document(ctx: CallContext) -> ToolOutcome:
                 "client": clean_client(ctx.client.client_name) or "",
             }
         )
-        answer = conn.recv()
+        answer = conn.recv(stop=lambda: time.monotonic() >= deadline)
     except PipeError:
         conn.close()
-        raise ToolError("LIVE_UNAVAILABLE", "not_shared") from None
+        # A window that stays silent past the deadline is refused, not absent (design 4.3).
+        timed_out = time.monotonic() >= deadline
+        raise ToolError("LIVE_UNAVAILABLE", "refused" if timed_out else "not_shared") from None
     if "error" in answer:  # the window refused, with its reason (design 4.3)
         conn.close()
         reason = answer.get("reason")

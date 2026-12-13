@@ -133,6 +133,7 @@ def _kernel32() -> Any:
             "CreateFileW": (V, [W, D, D, V, D, D, V]),
             "CreateEventW": (V, [V, B, B, W]),
             "WaitForSingleObject": (D, [V, D]),
+            "PeekNamedPipe": (B, [V, V, D, PD, PD, PD]),
             "ReadFile": (B, [V, V, D, V, V]),
             "WriteFile": (B, [V, V, D, V, V]),
             "GetOverlappedResult": (B, [V, V, PD, B]),
@@ -242,13 +243,17 @@ class PipeConnection:
             raise FrameError("frame too large")
         self.write_bytes(_HEADER.pack(len(body)) + body)
 
-    def recv(self) -> dict[str, Any]:
-        """Read one frame. An oversize or malformed frame closes the connection (design 4.3)."""
-        (size,) = _HEADER.unpack(self._read_exact(_HEADER.size))
+    def recv(self, stop: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Read one frame. An oversize or malformed frame closes the connection (design 4.3).
+
+        ``stop`` is polled while the read waits (see :func:`_overlapped`). When it returns True the
+        read is cancelled and ``PipeClosed`` is raised; the caller decides whether to close.
+        """
+        (size,) = _HEADER.unpack(self._read_exact(_HEADER.size, stop))
         if size > MAX_FRAME:
             self.close()
             raise FrameError("frame too large")
-        body = self._read_exact(size)
+        body = self._read_exact(size, stop)
         try:
             frame = json.loads(body.decode("utf-8"))
         except (ValueError, RecursionError):  # bad UTF-8, bad JSON, or nested past the parser
@@ -270,11 +275,18 @@ class PipeConnection:
                     raise PipeClosed("pipe closed")
                 done += moved
 
-    def _read_exact(self, size: int) -> bytes:
+    def alive(self) -> bool:
+        """Whether the far end still has the pipe open. A peek fails once the window closes its
+        end (its Stop), so a share that has ended is seen without a call (M4.3c stale share)."""
+        if self._handle is None:
+            return False
+        return bool(_kernel32().PeekNamedPipe(self._handle, None, 0, None, None, None))
+
+    def _read_exact(self, size: int, stop: Callable[[], bool] | None = None) -> bytes:
         handle, buf = self._live_handle(), ctypes.create_string_buffer(size)
         base, read, done = ctypes.addressof(buf), _kernel32().ReadFile, 0
         while done < size:
-            moved = _overlapped(handle, read, handle, base + done, size - done, None)
+            moved = _overlapped(handle, read, handle, base + done, size - done, None, stop=stop)
             if moved == 0:
                 self.close()
                 raise PipeClosed("pipe closed")
