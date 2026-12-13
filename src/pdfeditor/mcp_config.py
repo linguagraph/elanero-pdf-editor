@@ -245,7 +245,7 @@ def _run(args: Sequence[str]) -> tuple[int, str | None]:
                 "No --allow-dir was given, so Elanero may use your Documents folder: %s",
                 documents,
             )
-            allowed = [str(documents)]
+            allowed = _checked("--allow-dir", [str(documents)])  # the same rules as a given folder
         overwrite = _checked("--allow-overwrite", options.allow_overwrite or [])
     except _UsageError as error:
         log.error("%s", error)
