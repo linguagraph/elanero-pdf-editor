@@ -126,6 +126,17 @@ def test_a_live_call_is_answered_by_the_host_on_the_relay_thread(
     )  # not the worker
 
 
+def test_a_relayed_read_and_undo_act_on_the_window_document(
+    live: tuple[McpCore, LiveHost, DocumentSession, LiveRelay, Scripted],
+) -> None:
+    core, host, session, _relay, _conn = live
+    info = _call(core, "get_page_info", {"doc": host.handle})
+    assert info.structured["pages"][0]["index"] == 0
+    _call(core, "pages_rotate", {"doc": host.handle, "pages": [0], "delta": 90})
+    _call(core, "undo", {"doc": host.handle})
+    assert len(session.undo_stack) == 0  # the agent's own edit is undone, nothing else
+
+
 def test_the_engine_lock_is_held_while_a_relayed_call_runs(
     live: tuple[McpCore, LiveHost, DocumentSession, LiveRelay, Scripted],
     monkeypatch: pytest.MonkeyPatch,

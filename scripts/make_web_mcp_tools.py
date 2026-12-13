@@ -95,6 +95,7 @@ WEB_EXCLUDED: dict[str, str] = {
     "export_page_images": "writes files to paths (rule 1)",
     "export_document": "writes files to paths (rule 1)",
     "ocr_document": "writes files to paths (rule 1), and ocr is off on the web",
+    "open_live_document": "live mode is desktop-only: it relays to a running Elanero window",
 }
 
 

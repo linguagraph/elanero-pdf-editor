@@ -80,8 +80,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "file_name": {
@@ -153,8 +153,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "refs": {
@@ -236,8 +236,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "note": {
@@ -356,8 +356,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "kind": {
@@ -420,8 +420,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "parent": {
@@ -528,8 +528,8 @@ export const WEB_TOOLS = [
           ]
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "field": {
@@ -596,8 +596,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "ref": {
@@ -632,8 +632,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "name": {
@@ -784,8 +784,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "page": {
@@ -953,8 +953,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "page": {
@@ -1019,8 +1019,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "objects": {
@@ -1183,8 +1183,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "object": {
@@ -1277,8 +1277,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "options": {
@@ -1340,8 +1340,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "metadata": {
@@ -1372,8 +1372,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         }
       },
@@ -1406,8 +1406,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         }
       },
@@ -1440,8 +1440,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -1483,8 +1483,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -1526,8 +1526,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -1569,8 +1569,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         }
       },
@@ -1622,8 +1622,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "page": {
@@ -1661,8 +1661,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         }
       },
@@ -1717,8 +1717,8 @@ export const WEB_TOOLS = [
           "$ref": "#/$defs/Color"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "opacity": {
@@ -1895,8 +1895,8 @@ export const WEB_TOOLS = [
           "type": "boolean"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "file_name": {
@@ -1953,8 +1953,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "kind": {
@@ -2083,8 +2083,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -2140,8 +2140,8 @@ export const WEB_TOOLS = [
           "type": "boolean"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "expect_after": {
@@ -2197,8 +2197,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "expect_title": {
@@ -2234,8 +2234,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "expect_title": {
@@ -2287,8 +2287,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "expect_title": {
@@ -2327,8 +2327,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "expect_title": {
@@ -2380,8 +2380,8 @@ export const WEB_TOOLS = [
           "type": "number"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "left": {
@@ -2454,8 +2454,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -2494,8 +2494,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -2529,8 +2529,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -2567,8 +2567,8 @@ export const WEB_TOOLS = [
           "type": "integer"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "like_page": {
@@ -2611,8 +2611,8 @@ export const WEB_TOOLS = [
           "type": "integer"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -2651,8 +2651,8 @@ export const WEB_TOOLS = [
           "type": "integer"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -2721,8 +2721,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "rules": {
@@ -2756,8 +2756,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "padding": {
@@ -2843,8 +2843,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "marks": {
@@ -3028,8 +3028,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "style": {
@@ -3078,8 +3078,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "marks": {
@@ -3154,8 +3154,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "fill": {
@@ -3219,8 +3219,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         }
       },
@@ -3257,8 +3257,8 @@ export const WEB_TOOLS = [
           "type": "string"
         },
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
         "pages": {
@@ -3304,8 +3304,8 @@ export const WEB_TOOLS = [
       "additionalProperties": false,
       "properties": {
         "doc": {
-          "description": "The doc handle that open_document returned.",
-          "pattern": "^doc_[A-Za-z0-9_-]+$",
+          "description": "The doc handle that open_document or open_live_document returned.",
+          "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         }
       },
