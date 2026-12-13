@@ -168,6 +168,7 @@ def test_frame_at_the_limit_is_read(open_pair: Any) -> None:
 
 
 @pytest.mark.parametrize("body", [b"{not json", b"[1, 2]", b"\xff\xfe", b"[" * 200000])
+@needs_windows
 def test_malformed_frame_closes_the_connection(open_pair: Any, body: bytes) -> None:
     _, client, window_end = open_pair
     # Written from a thread: a body bigger than the pipe buffer blocks until it is read.
