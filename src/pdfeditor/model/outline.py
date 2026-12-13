@@ -28,10 +28,18 @@ class OutlineItem:
     italic: bool = False
 
     def walk(self, level: int = 1) -> list[tuple[int, OutlineItem]]:
-        """Depth-first ``(level, item)`` pairs including self."""
-        out = [(level, self)]
-        for child in self.children:
-            out.extend(child.walk(level + 1))
+        """Depth-first ``(level, item)`` pairs including self.
+
+        Iterative on purpose: a hostile file can nest outline items thousands of levels deep, and
+        one recursive call per level would raise RecursionError (design m1.md 2.7, M6.2).
+        """
+        out: list[tuple[int, OutlineItem]] = []
+        stack: list[tuple[int, OutlineItem]] = [(level, self)]
+        while stack:
+            depth, item = stack.pop()
+            out.append((depth, item))
+            # Pushed in reverse so the first child is visited first, as the recursion did.
+            stack.extend((depth + 1, child) for child in reversed(item.children))
         return out
 
 

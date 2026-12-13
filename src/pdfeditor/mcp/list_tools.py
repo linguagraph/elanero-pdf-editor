@@ -16,6 +16,7 @@ from pdfeditor.mcp.core import CallContext, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.handles import Entry
 from pdfeditor.mcp.read_tools import (
+    _capped,
     _entry,
     _labelled,
     _next,
@@ -94,11 +95,11 @@ def list_annotations(ctx: CallContext) -> ToolOutcome:
 def _annotation_row(annot: AnnotationModel) -> dict[str, Any]:
     return {
         "page": annot.page_index,
-        "name": annot.name,
+        "name": _capped(annot.name),
         "type": annot.type.value,
         "rect": _rect(annot.rect),
-        "contents": annot.contents,
-        "author": annot.author,
+        "contents": _capped(annot.contents),
+        "author": _capped(annot.author),
     }
 
 
@@ -111,9 +112,9 @@ def list_redaction_marks(ctx: CallContext) -> ToolOutcome:
         return [
             {
                 "page": a.page_index,
-                "name": a.name,
+                "name": _capped(a.name),
                 "rects": [_rect(r) for r in mark_areas(a)],
-                "overlay_text": a.overlay_text,
+                "overlay_text": _capped(a.overlay_text),
             }
             for a in found
         ]
@@ -136,7 +137,9 @@ def list_page_objects(ctx: CallContext) -> ToolOutcome:
         for obj in engine_page(page).content_objects():
             row: dict[str, Any] = {"key": obj.key, "type": obj.type.value, "bbox": _rect(obj.bbox)}
             if obj.type is ObjectType.TEXT:
-                row["text"] = obj.text  # only text carries document words (DOCUMENT_FIELDS)
+                row["text"] = _capped(
+                    obj.text
+                )  # only text carries document words (DOCUMENT_FIELDS)
             rows.append(row)
         return rows
 
@@ -150,7 +153,9 @@ def list_attachments(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
     with entry.session.lock:
         files = entry.session.document.embedded_files()
-    rows = [{"name": f.name, "file_name": f.filename, "size": f.size} for f in files]
+    rows = [
+        {"name": _capped(f.name), "file_name": _capped(f.filename), "size": f.size} for f in files
+    ]
     chosen, more = _flat(ctx, entry, "list_attachments", rows)
     structured = _with_cursor({"attachments": chosen}, more)
     text = _labelled(f"{a['name']} ({a['file_name']}, {a['size']} bytes)" for a in chosen)
@@ -163,10 +168,10 @@ def list_form_fields(ctx: CallContext) -> ToolOutcome:
         widgets = entry.session.document.form_fields()  # read only: no Command, not dirty
     rows = [
         {
-            "name": w.name,
+            "name": _capped(w.name),
             "type": w.type.value,
             "page": w.page_index,
-            "value": w.value,
+            "value": _capped(w.value),
             "read_only": w.read_only,
         }
         for w in widgets

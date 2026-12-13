@@ -14,7 +14,13 @@ PLAIN = sorted(
     p
     for p in FIXTURES.glob("*.pdf")
     if p.stem
-    not in {"encrypted", "encrypted_long_password", "broken_xref", "damaged_pubsec_filter"}
+    not in {
+        "encrypted",
+        "encrypted_long_password",
+        "broken_xref",
+        "damaged_pubsec_filter",
+        "adversarial_malformed",
+    }
 )
 
 

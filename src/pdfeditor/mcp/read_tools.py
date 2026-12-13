@@ -31,6 +31,7 @@ TEXT_PAGE_LIMIT = 20  # pages per get_text call
 TEXT_CHAR_LIMIT = 50_000  # characters per get_text call
 HIT_LIMIT = 200  # search hits per call
 OUTLINE_LIMIT = 200  # outline entries per call
+TEXT_FIELD_LIMIT = 1024  # characters per title or metadata string (as open_document, lifecycle.py)
 MAX_RENDER_PIXELS = 4_000_000  # render_page refuses bigger pages before it renders (design 2.9)
 _POINTS_PER_INCH = 72
 RENDER_DPI_MIN = 36  # the render_page schema's bounds (catalogue.py), checked again here (908-5)
@@ -99,6 +100,13 @@ def _next(
 ) -> str:
     stamp = entry.session.undo_stack.version if version is None else version
     return cursor.encode(tool, entry.handle, stamp, scope=scope, i=item, o=offset)
+
+
+def _capped(value: str | None) -> str | None:
+    """A document string cut to TEXT_FIELD_LIMIT, so one hostile title cannot flood a result."""
+    if value is None:
+        return None
+    return value[:TEXT_FIELD_LIMIT]
 
 
 def _labelled(lines: Iterable[str]) -> str:
@@ -244,12 +252,12 @@ def get_metadata(ctx: CallContext) -> ToolOutcome:
         meta = document.metadata()
         info = document.info()
     fields = {
-        "title": meta.title,
-        "author": meta.author,
-        "subject": meta.subject,
-        "keywords": meta.keywords,
-        "creator": meta.creator,
-        "producer": meta.producer,
+        "title": _capped(meta.title),
+        "author": _capped(meta.author),
+        "subject": _capped(meta.subject),
+        "keywords": _capped(meta.keywords),
+        "creator": _capped(meta.creator),
+        "producer": _capped(meta.producer),
         "created": meta.creation_date,
         "modified": meta.mod_date,
     }
@@ -276,7 +284,7 @@ def get_outline(ctx: CallContext) -> ToolOutcome:
         {
             "index": start + offset,
             "level": level,
-            "title": item.title,
+            "title": _capped(item.title),
             "page": item.dest.page_index if item.dest is not None else None,
         }
         for offset, (level, item) in enumerate(chosen)
