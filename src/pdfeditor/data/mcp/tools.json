@@ -1718,7 +1718,7 @@
         "readOnlyHint": true,
         "title": "Document metadata"
       },
-      "description": "The document properties (title, author and dates), the PDF version and the form, signature and tagging flags.",
+      "description": "The document properties (title, author and dates), the PDF version and the form, signature and tagging flags. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1744,7 +1744,7 @@
         "readOnlyHint": true,
         "title": "Get bookmarks"
       },
-      "description": "The bookmarks in order, with their level and target page. Up to 200 per call; nextCursor resumes.",
+      "description": "The bookmarks in order, with their level and target page. Up to 200 per call; nextCursor resumes. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1776,7 +1776,7 @@
         "readOnlyHint": true,
         "title": "Page info"
       },
-      "description": "Each page's number, label, size in points and rotation. Up to 200 per call.",
+      "description": "Each page's number, label, size in points and rotation. Up to 200 per call. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1858,7 +1858,7 @@
         "readOnlyHint": true,
         "title": "List comments"
       },
-      "description": "The annotations of the pages (comments, marks, links), with their page, type, rectangle and text. Up to 200 per call; nextCursor resumes.",
+      "description": "The annotations of the pages (comments, marks, links), with their page, type, rectangle and text. Up to 200 per call; nextCursor resumes. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1899,7 +1899,7 @@
         "readOnlyHint": true,
         "title": "List attachments"
       },
-      "description": "The files embedded in the document, with their names and sizes. Up to 200 per call; nextCursor resumes.",
+      "description": "The files embedded in the document, with their names and sizes. Up to 200 per call; nextCursor resumes. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1948,7 +1948,7 @@
         "readOnlyHint": true,
         "title": "List form fields"
       },
-      "description": "The form fields with their names, types, values and pages. Read only. Up to 200 per call; nextCursor resumes.",
+      "description": "The form fields with their names, types, values and pages. Read only. Up to 200 per call; nextCursor resumes. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1980,7 +1980,7 @@
         "readOnlyHint": true,
         "title": "List page objects"
       },
-      "description": "The text, image, form and path objects of one page, with the key that content tools take and each bounding box. Up to 200 per call; nextCursor resumes.",
+      "description": "The text, image, form and path objects of one page, with the key that content tools take and each bounding box. Up to 200 per call; nextCursor resumes. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2017,7 +2017,7 @@
         "readOnlyHint": true,
         "title": "List redaction marks"
       },
-      "description": "The redaction marks that are not applied yet, with their page, rectangles and overlay text. Up to 200 per call; nextCursor resumes.",
+      "description": "The redaction marks that are not applied yet, with their page, rectangles and overlay text. Up to 200 per call; nextCursor resumes. A string over 1,024 characters is cut, and its field is named in truncated: that is not the full value, so do not write it back as if it were.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

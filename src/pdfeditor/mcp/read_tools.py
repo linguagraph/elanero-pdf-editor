@@ -16,6 +16,7 @@ from typing import Any
 
 from PIL import Image
 
+from pdfeditor.actions.base import FIELD_LIMIT
 from pdfeditor.engine.base import ColorMode, RenderRequest
 from pdfeditor.mcp import cursor
 from pdfeditor.mcp.core import CallContext, ToolOutcome
@@ -31,7 +32,6 @@ TEXT_PAGE_LIMIT = 20  # pages per get_text call
 TEXT_CHAR_LIMIT = 50_000  # characters per get_text call
 HIT_LIMIT = 200  # search hits per call
 OUTLINE_LIMIT = 200  # outline entries per call
-TEXT_FIELD_LIMIT = 1024  # characters per title or metadata string (as open_document, lifecycle.py)
 MAX_RENDER_PIXELS = 4_000_000  # render_page refuses bigger pages before it renders (design 2.9)
 _POINTS_PER_INCH = 72
 RENDER_DPI_MIN = 36  # the render_page schema's bounds (catalogue.py), checked again here (908-5)
@@ -102,11 +102,24 @@ def _next(
     return cursor.encode(tool, entry.handle, stamp, scope=scope, i=item, o=offset)
 
 
-def _capped(value: str | None) -> str | None:
-    """A document string cut to TEXT_FIELD_LIMIT, so one hostile title cannot flood a result."""
-    if value is None:
-        return None
-    return value[:TEXT_FIELD_LIMIT]
+def _cut(value: str | None) -> str | None:
+    """A document string cut to FIELD_LIMIT, so one hostile value cannot flood a result."""
+    return None if value is None else value[:FIELD_LIMIT]
+
+
+def _cut_names(strings: Mapping[str, str | None]) -> list[str]:
+    """The names of the strings that were longer than FIELD_LIMIT, so that they were cut."""
+    return [name for name, v in strings.items() if v is not None and len(v) > FIELD_LIMIT]
+
+
+def _document_row(fields: dict[str, Any], strings: Mapping[str, str | None]) -> dict[str, Any]:
+    """A result row: ``fields`` as they are and ``strings`` cut to FIELD_LIMIT. A cut string is
+    named in ``truncated``, a key that is absent when nothing was cut (design 2.9)."""
+    row: dict[str, Any] = {**fields, **{name: _cut(v) for name, v in strings.items()}}
+    cut = _cut_names(strings)
+    if cut:
+        row["truncated"] = cut
+    return row
 
 
 def _labelled(lines: Iterable[str]) -> str:
@@ -130,14 +143,16 @@ def get_page_info(ctx: CallContext) -> ToolOutcome:
             page = document.page(index)
             size = page.rect
             rows.append(
-                {
-                    "index": index,
-                    "number": index + 1,
-                    "label": document.page_label(index),  # from the file's /PageLabels
-                    "width": size.width,
-                    "height": size.height,
-                    "rotation": page.rotation,
-                }
+                _document_row(
+                    {
+                        "index": index,
+                        "number": index + 1,
+                        "width": size.width,
+                        "height": size.height,
+                        "rotation": page.rotation,
+                    },
+                    {"label": document.page_label(index)},  # from the file's /PageLabels
+                )
             )
     structured: dict[str, Any] = {"pages": rows}
     end = start + len(chosen)
@@ -251,18 +266,20 @@ def get_metadata(ctx: CallContext) -> ToolOutcome:
         document = entry.session.document
         meta = document.metadata()
         info = document.info()
-    fields = {
-        "title": _capped(meta.title),
-        "author": _capped(meta.author),
-        "subject": _capped(meta.subject),
-        "keywords": _capped(meta.keywords),
-        "creator": _capped(meta.creator),
-        "producer": _capped(meta.producer),
+    strings = {
+        "title": meta.title,
+        "author": meta.author,
+        "subject": meta.subject,
+        "keywords": meta.keywords,
+        "creator": meta.creator,
+        "producer": meta.producer,
         "created": meta.creation_date,
         "modified": meta.mod_date,
     }
+    fields = {name: _cut(value) for name, value in strings.items()}
     structured = {
         "document_metadata": fields,
+        "truncated": _cut_names(strings),  # empty when nothing was cut (design 2.9)
         "pdf_version": info.pdf_version,
         "pages": info.page_count,
         "has_forms": info.has_forms,
@@ -281,12 +298,14 @@ def get_outline(ctx: CallContext) -> ToolOutcome:
     start, _ = _position(ctx, entry, "get_outline", len(flat))
     chosen = flat[start : start + OUTLINE_LIMIT]
     rows = [
-        {
-            "index": start + offset,
-            "level": level,
-            "title": _capped(item.title),
-            "page": item.dest.page_index if item.dest is not None else None,
-        }
+        _document_row(
+            {
+                "index": start + offset,
+                "level": level,
+                "page": item.dest.page_index if item.dest is not None else None,
+            },
+            {"title": item.title},
+        )
         for offset, (level, item) in enumerate(chosen)
     ]
     structured: dict[str, Any] = {"outline": rows}

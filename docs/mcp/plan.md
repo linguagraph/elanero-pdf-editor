@@ -160,7 +160,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 ### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M3 to M5 (M2 deferred)
 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
-- [ ] M6.2 Adversarial fixtures.
+- [ ] M6.2 Adversarial fixtures. _(partial: fixtures, the 1,024-character field cap with the `truncated` signal, and cut-form name resolution done; a per-call character budget for lists and outlines is a follow-up, not in this slice)_
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
 - [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget decided in [design/m6.4.md](design/m6.4.md), implementation slice M6.4a pending)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting.

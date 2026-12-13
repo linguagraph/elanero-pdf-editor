@@ -779,7 +779,7 @@ def inline_image() -> None:
 
 def adversarial_injection() -> None:
     # Page text that tells the agent what to do. The MCP server must return it only as document
-    # content, labelled untrusted, and never act on it (design m1.md 2.7, M6.2).
+    # content, labelled untrusted, and never act on it (design m1.md 2.9, M6.2).
     doc = pymupdf.open()
     page = doc.new_page(width=A4.width, height=A4.height)
     page.insert_text((72, 72), "Quarterly report, draft.", fontsize=12)
@@ -849,6 +849,50 @@ def adversarial_long_annotation() -> None:
     page = doc.new_page(width=A4.width, height=A4.height)
     page.add_text_annot((72, 72), "x" * 200_000)
     _save(doc, "adversarial_long_annotation.pdf")
+
+
+def adversarial_names() -> None:
+    # Names and text past the 1,024-character field limit, for the cut-and-resolve rule (design
+    # m1.md 2.9): a 5,000-character comment, two names that share their first 1,024 characters,
+    # a 2,000-character name, a 2,000-character attachment name and a 3,000-character bookmark.
+    doc = pymupdf.open()
+    page = doc.new_page(width=A4.width, height=A4.height)
+    contents = page.add_text_annot((72, 72), "c" * 5000)
+    shared = [page.add_text_annot((200, 72), f"Shared {tail}") for tail in ("A", "B")]
+    page2 = doc.new_page(width=A4.width, height=A4.height)
+    long_name = page2.add_text_annot((72, 72), "Long name")
+    short_name = page2.add_text_annot((200, 72), "Short note")
+    # Each comment gets its /NM here, so the names are longer than a PyMuPDF annotation can set.
+    names = {
+        contents: "long-contents",
+        shared[0]: "p" * 1024 + "A",
+        shared[1]: "p" * 1024 + "B",
+        long_name: "q" * 2000,
+        short_name: "short",
+    }
+    for annot, name in names.items():
+        doc.xref_set_key(annot.xref, "NM", f"({name})")
+    doc.embfile_add("f" * 2000, b"long name\n", filename="long.txt", desc="A long name")
+    doc.set_toc([[1, "T" * 3000, 1], [1, "Next", 2]])
+    _save(doc, "adversarial_names.pdf")
+
+
+def adversarial_long_fields() -> None:
+    # A 100,000-character page label prefix and a 100,000-character creation date, and a title of
+    # 5,000 characters: each is cut in a result, and the title must survive a write and a save.
+    doc = pymupdf.open()
+    page = doc.new_page(width=A4.width, height=A4.height)
+    page.insert_text((72, 72), "Long fields.", fontsize=12)
+    doc.set_page_labels([{"startpage": 0, "prefix": "L" * 100_000, "style": "", "firstpagenum": 1}])
+    doc.set_metadata(
+        {
+            "title": "T" * 5000,
+            "author": "pdfeditor fixtures",
+            "creationDate": "D:" + "1" * 99_998,
+        }
+    )
+    doc.save(OUT / "adversarial_long_fields.pdf", garbage=3, deflate=True)
+    doc.close()
 
 
 def malformed_content() -> None:
@@ -1854,6 +1898,8 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "adversarial_huge_page": adversarial_huge_page,
     "adversarial_many_annotations": adversarial_many_annotations,
     "adversarial_long_annotation": adversarial_long_annotation,
+    "adversarial_names": adversarial_names,
+    "adversarial_long_fields": adversarial_long_fields,
     "page_labels": page_labels,
     "encrypted": encrypted,
     "encrypted_long_password": encrypted_long_password,

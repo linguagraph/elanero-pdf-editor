@@ -1,8 +1,10 @@
-"""Adversarial inputs through the server, as a host sends them (design m1.md 2.7-2.8, M6.2).
+"""Adversarial inputs through the server, as a host sends them (design m1.md 2.8-2.9, M6.2).
 
 Each test calls the real server through the SDK client. A refused path or file gives a tool error
 with a fixed code and reason, and never the path itself. Document text is returned only as labelled
-content, and output is capped even when a document is hostile.
+content, and output is capped even when a document is hostile. A value cut at 1,024 characters is
+flagged, and the cut form of a name is resolved to the full one for lookups and writes (design m1.md
+2.9).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import pytest
 from pdfeditor.mcp import ServerConfig, handles
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.read_tools import UNTRUSTED
+from pdfeditor.mcp.tools import action_tools
 from tests.mcp.harness import mcp_client
 
 pytestmark = pytest.mark.desktop_only
@@ -49,7 +52,8 @@ def _run(folder: Path, scenario: Callable[[Any], Any]) -> Any:
     config = ServerConfig(allowed_dirs=(folder,))
 
     async def main() -> Any:
-        async with mcp_client(catalogue_module.TOOLS, config=config) as client:
+        tools = (*catalogue_module.TOOLS, *action_tools())
+        async with mcp_client(tools, config=config) as client:
             return await scenario(client)
 
     return asyncio.run(main())
@@ -317,3 +321,195 @@ def test_a_200000_character_annotation_is_not_returned_whole(
     result = _run(folder, scenario)
     assert result.is_error is False
     assert len(_text(result)) < 50_000
+
+
+CUT = 1024
+
+
+def _full_names(rows: list[dict[str, Any]], key: str) -> list[str]:
+    return [row[key] for row in rows]
+
+
+def test_a_5000_character_comment_is_cut_to_the_field_limit_and_flagged(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_names")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        return await _every_row(client, "list_annotations", {"doc": doc}, "annotations")
+
+    rows = _run(folder, scenario)
+    long_row = next(row for row in rows if row["name"] == "long-contents")
+    assert long_row["contents"] == "c" * CUT
+    assert long_row["truncated"] == ["contents"]
+    short_row = next(row for row in rows if row["name"] == "short")
+    assert short_row["contents"] == "Short note"
+    assert "truncated" not in short_row  # a row with nothing cut has no such key
+
+
+def test_a_2000_character_name_from_a_list_works_for_set_text_and_delete(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_names")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        listed = await client.call_tool("list_annotations", {"doc": doc, "pages": [1]})
+        row = next(
+            r for r in listed.structured_content["annotations"] if r["contents"] == "Long name"
+        )
+        assert row["name"] == "q" * CUT and row["truncated"] == ["name"]
+        ref = {"page": 1, "name": row["name"]}
+        edited = await client.call_tool(
+            "annotations_set_text", {"doc": doc, "ref": ref, "text": "Edited"}
+        )
+        deleted = await client.call_tool("annotations_delete", {"doc": doc, "refs": [ref]})
+        after = await client.call_tool("list_annotations", {"doc": doc, "pages": [1]})
+        return edited, deleted, after
+
+    edited, deleted, after = _run(folder, scenario)
+    assert edited.is_error is False
+    assert deleted.is_error is False
+    assert "Long name" not in [r["contents"] for r in after.structured_content["annotations"]]
+
+
+def test_two_names_sharing_the_cut_prefix_are_ambiguous_and_not_retryable(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_names")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        ref = {"page": 0, "name": "p" * CUT}
+        return await client.call_tool("annotations_set_text", {"doc": doc, "ref": ref, "text": "x"})
+
+    result = _run(folder, scenario)
+    _refused(result, "INVALID_ARGS", "ambiguous_name")
+    assert result.structured_content["retryable"] is False
+
+
+def test_a_2000_character_attachment_name_from_a_list_removes_the_file(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_names")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        listed = await client.call_tool("list_attachments", {"doc": doc})
+        row = listed.structured_content["attachments"][0]
+        removed = await client.call_tool("attachments_remove", {"doc": doc, "name": row["name"]})
+        after = await client.call_tool("list_attachments", {"doc": doc})
+        return row, removed, after
+
+    row, removed, after = _run(folder, scenario)
+    assert row["name"] == "f" * CUT and row["truncated"] == ["name"]
+    assert removed.is_error is False
+    assert after.structured_content["attachments"] == []
+
+
+def test_a_3000_character_bookmark_title_from_a_list_works_as_expect_title(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_names")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        outline = await client.call_tool("get_outline", {"doc": doc})
+        first = outline.structured_content["outline"][0]
+        renamed = await client.call_tool(
+            "outline_rename",
+            {"doc": doc, "index": 0, "expect_title": first["title"], "title": "Renamed"},
+        )
+        after = await client.call_tool("get_outline", {"doc": doc})
+        return first, renamed, after
+
+    first, renamed, after = _run(folder, scenario)
+    assert first["title"] == "T" * CUT and first["truncated"] == ["title"]
+    assert renamed.is_error is False
+    assert after.structured_content["outline"][0]["title"] == "Renamed"
+
+
+def test_a_100000_character_page_label_is_cut_and_flagged(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_long_fields")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        return await client.call_tool("get_page_info", {"doc": doc})
+
+    result = _run(folder, scenario)
+    row = result.structured_content["pages"][0]
+    assert row["label"] == "L" * CUT
+    assert row["truncated"] == ["label"]
+    assert len(_text(result)) < 2_000
+
+
+def test_a_100000_character_creation_date_is_cut_and_flagged(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    target = _open_copy(folder, fixture_pdf, "adversarial_long_fields")
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        return await client.call_tool("get_metadata", {"doc": doc})
+
+    result = _run(folder, scenario)
+    fields = result.structured_content["document_metadata"]
+    assert len(fields["created"]) == CUT
+    assert "created" in result.structured_content["truncated"]
+    assert "title" in result.structured_content["truncated"]
+    assert "author" not in result.structured_content["truncated"]
+
+
+def test_a_5000_character_title_survives_a_read_modify_write(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    import pikepdf
+    import pypdfium2 as pdfium
+
+    target = _open_copy(folder, fixture_pdf, "adversarial_long_fields")
+    saved_path = folder / "edited.pdf"
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": target})
+        doc = str(opened.structured_content["doc"])
+        read = await client.call_tool("get_metadata", {"doc": doc})
+        fields = read.structured_content["document_metadata"]
+        assert len(fields["title"]) == CUT  # the cut form, as a host reads it
+        # The host sends every field back, the cut ones in their cut form, and changes the author.
+        sent = {
+            "title": fields["title"],
+            "author": "Reviewed",
+            "subject": fields["subject"],
+            "keywords": fields["keywords"],
+            "creator": fields["creator"],
+            "producer": fields["producer"],
+            "creation_date": fields["created"],
+            "mod_date": fields["modified"],
+        }
+        edited = await client.call_tool("document_set_metadata", {"doc": doc, "metadata": sent})
+        saved = await client.call_tool("save_as", {"doc": doc, "path": str(saved_path)})
+        return edited, saved
+
+    edited, saved = _run(folder, scenario)
+    assert edited.is_error is False
+    assert saved.is_error is False
+    with pikepdf.open(saved_path) as pdf:
+        assert str(pdf.docinfo["/Title"]) == "T" * 5000
+        assert str(pdf.docinfo["/Author"]) == "Reviewed"
+        assert len(str(pdf.docinfo["/CreationDate"])) == 100_000
+    reader = pdfium.PdfDocument(str(saved_path))
+    try:
+        assert reader.get_metadata_value("Title") == "T" * 5000
+        assert len(reader) == 1
+    finally:
+        reader.close()

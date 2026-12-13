@@ -7,11 +7,19 @@ document slices own separate modules (W1.3 §2).
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pdfeditor.actions import action
-from pdfeditor.actions.base import ActionResult, current_name, ensure_idle, execute_all, snapshot
+from pdfeditor.actions.base import (
+    ActionResult,
+    current_name,
+    ensure_idle,
+    execute_all,
+    resolve_cut,
+    snapshot,
+)
 from pdfeditor.core.commands import SetMetadataCommand, SetOutlineCommand
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.base import Document
@@ -63,9 +71,18 @@ def _resolve(doc: Document, refs: Sequence[AnnotRef]) -> dict[int, list[int]]:
 @action("document.set_metadata", SetMetadata, requires=("metadata_write",))
 def set_metadata(session: DocumentSession, args: SetMetadata) -> ActionResult[None]:
     ensure_idle(session)
-    command = SetMetadataCommand(args.metadata)
     with session.lock:
-        unchanged = args.metadata == session.document.metadata()
+        current = session.document.metadata()
+    # A field sent back in the cut form a read result carries keeps its full value (design 2.9).
+    metadata = Metadata(
+        **{
+            f.name: resolve_cut(getattr(args.metadata, f.name), [getattr(current, f.name)])
+            for f in dataclasses.fields(Metadata)
+        }
+    )
+    command = SetMetadataCommand(metadata)
+    with session.lock:
+        unchanged = metadata == session.document.metadata()
     if unchanged:
         return ActionResult(command.label, None, executed=False)
     executed = execute_all(session, [command], command.label)

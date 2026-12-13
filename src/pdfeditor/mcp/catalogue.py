@@ -98,6 +98,12 @@ MAX_MERGE_SOURCES = 100
 # Fields that hold text from the document, not from the server (design 2.9). A result puts them
 # only here, and its text block starts with ``read_tools.UNTRUSTED``. A dotted name covers the
 # fields below it; ``[]`` marks a list. The test in test_untrusted walks every result against this.
+# Added to the descriptions of the tools whose rows can carry a cut string (design m1.md 2.9).
+CUT_NOTE = (
+    " A string over 1,024 characters is cut, and its field is named in truncated: that is not the"
+    " full value, so do not write it back as if it were."
+)
+
 DOCUMENT_FIELDS: frozenset[str] = frozenset(
     {
         "title",  # open_document
@@ -165,7 +171,8 @@ TOOLS: tuple[ToolDef, ...] = (
     ToolDef(
         name="get_page_info",
         title="Page info",
-        description="Each page's number, label, size in points and rotation. Up to 200 per call.",
+        description="Each page's number, label, size in points and rotation. Up to 200 per call."
+        + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_page_info",
         input_schema=_read_schema(pages=True),
@@ -222,7 +229,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="get_metadata",
         title="Document metadata",
         description="The document properties (title, author and dates), the PDF version and the "
-        "form, signature and tagging flags.",
+        "form, signature and tagging flags." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_metadata",
         input_schema=_read_schema(),
@@ -231,7 +238,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="get_outline",
         title="Get bookmarks",
         description="The bookmarks in order, with their level and target page. Up to 200 per "
-        "call; nextCursor resumes.",
+        "call; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_outline",
         input_schema=_read_schema(cursor_only=True),
@@ -240,7 +247,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_annotations",
         title="List comments",
         description="The annotations of the pages (comments, marks, links), with their page, "
-        "type, rectangle and text. Up to 200 per call; nextCursor resumes.",
+        "type, rectangle and text. Up to 200 per call; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_annotations",
         input_schema=_read_schema(pages=True),
@@ -249,7 +256,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_redaction_marks",
         title="List redaction marks",
         description="The redaction marks that are not applied yet, with their page, rectangles "
-        "and overlay text. Up to 200 per call; nextCursor resumes.",
+        "and overlay text. Up to 200 per call; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_redaction_marks",
         input_schema=_read_schema(cursor_only=True),
@@ -258,7 +265,8 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_page_objects",
         title="List page objects",
         description="The text, image, form and path objects of one page, with the key that "
-        "content tools take and each bounding box. Up to 200 per call; nextCursor resumes.",
+        "content tools take and each bounding box. Up to 200 per call; nextCursor resumes."
+        + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_page_objects",
         input_schema={
@@ -276,7 +284,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_attachments",
         title="List attachments",
         description="The files embedded in the document, with their names and sizes. Up to 200 "
-        "per call; nextCursor resumes.",
+        "per call; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_attachments",
         input_schema=_read_schema(cursor_only=True),
@@ -285,7 +293,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_form_fields",
         title="List form fields",
         description="The form fields with their names, types, values and pages. Read only. Up "
-        "to 200 per call; nextCursor resumes.",
+        "to 200 per call; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_form_fields",
         input_schema=_read_schema(cursor_only=True),
