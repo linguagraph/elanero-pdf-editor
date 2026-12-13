@@ -276,11 +276,14 @@ class PipeConnection:
                 done += moved
 
     def alive(self) -> bool:
-        """Whether the far end still has the pipe open. A peek fails once the window closes its
-        end (its Stop), so a share that has ended is seen without a call (M4.3c stale share)."""
+        """Whether the far end still has the pipe open and sent nothing. A peek fails once the
+        window closes its end. Unread data means the window said something unasked: its ``ended``
+        frame (design 4.5, sent before the close), so the share is over either way."""
         if self._handle is None:
             return False
-        return bool(_kernel32().PeekNamedPipe(self._handle, None, 0, None, None, None))
+        avail = D(0)
+        ok = _kernel32().PeekNamedPipe(self._handle, None, 0, None, ctypes.byref(avail), None)
+        return bool(ok) and avail.value == 0
 
     def _read_exact(self, size: int, stop: Callable[[], bool] | None = None) -> bytes:
         handle, buf = self._live_handle(), ctypes.create_string_buffer(size)

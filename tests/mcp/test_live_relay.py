@@ -681,6 +681,46 @@ def test_a_bad_hello_answer_is_refused(unique_pipe: str, bad_hello: dict[str, An
 
 
 @needs_windows
+def test_an_ended_frame_then_close_is_a_dead_share_on_the_next_open(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], unique_pipe: str
+) -> None:
+    """Design 4.5: Stop sends ``ended`` and then closes the pipe. The unread frame keeps
+    PeekNamedPipe succeeding, so the open must treat unread data as a dead share (M4.3c review)."""
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    path = folder / "a.pdf"
+    shutil.copyfile(fixture_pdf("text_multipage"), path)
+    session = DocumentSession.open(path)
+    host = LiveHost(session, ServerConfig(allowed_dirs=(folder,)))
+    info = session_info(session)
+
+    def stop_frame(conn: PipeConnection) -> None:
+        conn.recv()  # the hello
+        conn.send({"v": 1, "doc": "live_old", "file_name": "a.pdf"})
+        conn.send({"op": "ended", "reason": "stopped"})  # Stop: the frame, then the close
+
+    server = LivePipeServer(unique_pipe)
+    server.create()
+    first = _window(server, stop_frame)
+    core = build_core(ServerConfig(allowed_dirs=(folder,)))
+    second: threading.Thread | None = None
+    try:
+        assert _call(core, "open_live_document", {}).structured["doc"] == "live_old"
+        first.join(10)
+        server.create()
+        second = _window(server, _serve_live(host, info))
+        reopened = _call(core, "open_live_document", {})
+        assert reopened.structured["doc"] == host.handle  # not the dead "live_old"
+    finally:
+        core.close()
+        server.close()
+        if second is not None:
+            second.join(10)
+        host.close()
+        session.close()
+
+
+@needs_windows
 def test_a_share_stopped_by_the_window_is_reopened_over_the_real_pipe(
     tmp_path: Path, fixture_pdf: Callable[[str], Path], unique_pipe: str
 ) -> None:
