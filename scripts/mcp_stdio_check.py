@@ -166,17 +166,24 @@ class StdioServer:
         return self.proc.wait(timeout=timeout)
 
 
-def cold_start_median(
+def cold_start_samples(
     args: Sequence[str] = (), runs: int = 5, command: Sequence[str] | None = None
-) -> float:
-    """Median seconds from spawn to the first ``server/discover`` answer (printed, not gated)."""
+) -> list[float]:
+    """Seconds from spawn to the first ``server/discover`` answer, one per process (M6.4)."""
     samples: list[float] = []
     for _ in range(runs):
         began = time.perf_counter()
         with StdioServer(args, command) as server:
             server.discover()
             samples.append(time.perf_counter() - began)
-    return statistics.median(samples)
+    return samples
+
+
+def cold_start_median(
+    args: Sequence[str] = (), runs: int = 5, command: Sequence[str] | None = None
+) -> float:
+    """Median seconds from spawn to the first ``server/discover`` answer (printed, not gated)."""
+    return statistics.median(cold_start_samples(args, runs, command))
 
 
 def _require(condition: bool, message: str) -> None:

@@ -20,7 +20,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-TREND_METRICS = ("D1", "D2", "D3", "D4", "D5", "W1", "W2", "W3", "W7", "W8")  # budget ids read
+TREND_METRICS = (
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "M1",
+    "M2",
+    "M3",
+    "W1",
+    "W2",
+    "W3",
+    "W7",
+    "W8",
+)  # budget ids read
 WINDOW = 14  # earlier scheduled runs beside tonight's
 MIN_POINTS = 10  # fewer points: "collecting", no drift check
 DRIFT_NIGHTS, DRIFT_PCT, DRIFT_MS = 7, 10.0, 1.0  # 1 ms: the web's whole-ms rounding

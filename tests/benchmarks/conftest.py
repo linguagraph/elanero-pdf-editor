@@ -30,6 +30,8 @@ RESULTS_ENV = "PDFEDITOR_PERF_RESULTS"
 RESULTS_DIR = ROOT / ".perf"
 
 _RESULTS: list[dict[str, Any]] = []
+# Wall-clock budget files: skipped under xdist (the other workers load the CPU).
+_BUDGET_FILES = frozenset({"test_ui_budgets.py", "test_mcp_budgets.py"})
 
 
 @functools.cache
@@ -100,5 +102,5 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     skip = pytest.mark.skip(reason="timing budgets need an idle machine: run serially")
     for item in items:
-        if item.path.name == "test_ui_budgets.py":
+        if item.path.name in _BUDGET_FILES:
             item.add_marker(skip)
