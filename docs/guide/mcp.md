@@ -30,6 +30,39 @@ you do not need Python.
 Choose the folders deliberately: anything in them is available to the assistant while Elanero is
 running.
 
+## Which copy of Elanero to use
+
+An assistant starts Elanero each time it connects to it. Use one of these copies:
+
+- the Claude Desktop bundle described above,
+- Elanero installed with the installer,
+- Elanero from the Microsoft Store.
+
+The portable one-file `Elanero.exe` is not supported for agent access. It unpacks itself on every
+start, which takes about 5 seconds, and when an assistant stops it, it can leave that unpacked copy
+(about 240 MB) in your `%TEMP%` folder. It still works, but use one of the copies above.
+
+Each copy differs in where the program lives:
+
+- **The bundle** (`.mcpb`, for Claude Desktop) is its own copy of Elanero. Store updates do not change
+  it, and a new bundle does not change the Store app.
+- **The installer** puts Elanero in the folder its dialog offers: your user folder by default, or a
+  folder for all users if you choose that. The program path stays the same after an upgrade, so the
+  configuration you copied keeps working.
+- **The Microsoft Store version** runs with the same file access as the installer, but it is packaged.
+  Use the path that `--mcp-config` prints (the execution alias), not a path under
+  `C:\Program Files\WindowsApps`.
+
+Limits we know of:
+
+- The Store version refuses folders inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and
+  folders that contain them, such as your user profile. This is a precaution: Windows may send a Store
+  app's writes there to a private copy. We have not verified whether that happens for `%TEMP%`. The
+  installer and the one-file build do not refuse them.
+- We have not yet run the Store version with Claude Desktop or VS Code on a Windows machine with the
+  package installed. Until that run is recorded, check that the assistant starts Elanero and that a
+  saved file appears in the folder you chose.
+
 ## Turning agent access on and choosing folders
 
 Agent access is off until you turn it on. Open **Edit ▸ Preferences…**, choose **Agent access**, and
@@ -164,34 +197,6 @@ A file that a running assistant still has open can't be deleted; the dialog says
 Every call an assistant makes is recorded, including a call Elanero refused. If the log cannot be
 written, Elanero stops writing it for that run; the assistant's calls still work.
 
-## Which copy to use
-
-Elanero comes in four forms. They run the same server; they differ in where the program lives.
-
-- **The bundle** (`.mcpb`, for Claude Desktop) is its own copy of Elanero. Store updates do not change
-  it, and a new bundle does not change the Store app.
-- **The installer** puts Elanero in the folder its dialog offers: your user folder by default, or a
-  folder for all users if you choose that. The program path stays the same after an upgrade, so the
-  configuration you copied keeps working.
-- **The Microsoft Store version** runs with the same file access as the installer, but it is packaged.
-  Use the path that `--mcp-config` prints (the execution alias), not a path under
-  `C:\Program Files\WindowsApps`. Folders inside `%LOCALAPPDATA%` or `%APPDATA%` are refused (see
-  the first limit below).
-- **The one-file build** (`Elanero.exe` with no installer) runs the same server. It starts more slowly,
-  and a forced stop can leave files in `%TEMP%`.
-
-Limits we know of:
-
-- The Store version refuses folders inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and
-  folders that contain them, such as your user profile. This is a precaution: Windows may send a Store
-  app's writes there to a private copy. We have not verified whether that happens for `%TEMP%`. The
-  installer and the one-file build do not refuse them.
-- The one-file build starts more slowly than the installer, and a forced stop can leave files in
-  `%TEMP%`.
-- We have not yet run the Store version with Claude Desktop or VS Code on a Windows machine with the
-  package installed. Until that run is recorded, check that the assistant starts Elanero and that a
-  saved file appears in the folder you chose.
-
 ## Troubleshooting
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
@@ -246,10 +251,10 @@ Two cases change the settings:
   and a folder that contains them, such as your user profile. This is a precaution: Windows may send
   a Store app's writes there to a private copy, so a saved file might not show up where you and the
   assistant look. Pick a folder such as Documents instead. See
-  [Which copy to use](#which-copy-to-use).
-- **One-file build:** Elanero warns that the one-file build starts more slowly and leaves files in
-  `%TEMP%`. The settings still work. The installer is the better choice for a host that starts Elanero
-  often.
+  [Which copy of Elanero to use](#which-copy-of-elanero-to-use).
+- **One-file build:** Elanero prints a warning with the settings, because the one-file build is not
+  supported for agent access (see [Which copy of Elanero to use](#which-copy-of-elanero-to-use)). The
+  settings still work, but use the installed Elanero or the bundle instead.
 
 Elanero itself makes no network calls. The settings only name the program and the folders; when the
 host runs Elanero, a tool result such as page text goes to the host and from there to the AI model you

@@ -185,7 +185,7 @@ def test_packaged_refuses_parent_of_appdata(
     agent could write into AppData below it."""
     _packaged_with_app_data(tmp_path, monkeypatch)
     assert mcp_settings.folder_problem(str(tmp_path)) == (
-        "a folder that contains AppData, which the Microsoft Store version redirects"
+        "a parent of AppData, which the Microsoft Store version redirects"
     )
     assert mcp_settings.folder_problem(str(tmp_path.parent)) is not None
 

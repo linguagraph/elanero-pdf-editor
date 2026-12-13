@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from pdfeditor import mcp_settings
+from pdfeditor import bundle, mcp_settings
 from pdfeditor.mcp import stdio
 from pdfeditor.mcp_settings import Folder, McpSettings
 
@@ -105,6 +105,33 @@ def test_switch_on_with_no_folders_warns_once(
     assert [r.getMessage() for r in caplog.records].count(
         "No allowed folder: every path tool will refuse its path."
     ) == 1
+
+
+def test_packaged_build_skips_a_stored_appdata_folder(
+    data_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The Store build refuses a folder inside AppData (m3.md D52). The settings file keeps such a
+    folder, so the server must skip it at start while still serving the other folders."""
+    local, roaming = tmp_path / "Local", tmp_path / "Roaming"
+    stored = local / "Temp" / "contracts"
+    documents = tmp_path / "Documents"
+    for folder in (stored, roaming, documents):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("APPDATA", str(roaming))
+    monkeypatch.setattr(bundle, "is_packaged", lambda: True)
+    mcp_settings.save(
+        McpSettings(enabled=True, folders=(Folder(path=str(stored)), Folder(path=str(documents)))),
+    )
+    with caplog.at_level(logging.WARNING):
+        config = _config([])
+    assert config is not None
+    assert config.allowed_dirs == (documents,)
+    assert "inside AppData" in caplog.text
+    assert "contracts" not in caplog.text
 
 
 def test_missing_settings_file_is_switch_off(data_root: Path) -> None:

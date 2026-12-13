@@ -108,7 +108,7 @@ _Complete under its acceptance criteria (owner decision 2026-11-30, "M0 closure"
 - [x] M0.1 Plan file (this file) and the AGENTS.md line naming Phase M.
 - [x] M0.2 Design note [design/m0.md](design/m0.md).
 - [ ] M0.3 Spike: stdio from the frozen `console=False` exe (Haiku, after the design is approved; result recorded in the note). _(partial: PASS in both builds; 1,000 round trips, 1 MiB line, stdout-only JSON-RPC, Node spawn, orphan kill and cold start now run on both frozen builds in CI (#963, `scripts/mcp_stdio_check.py`; green on a28a354f); stderr separation and the by-hand frozen runs carried to M3.1)_
-- [ ] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note). _(partial: size, version and core conformance recorded; Pyodide import check carried to M5.1, not a gate)_
+- [x] M0.4 Spike: `mcp` SDK footprint, conformance and Pyodide import (Haiku, after the design is approved; result recorded in the note). _(size, version and core conformance recorded; the Pyodide import check, carried to M5.1, recorded there as FAIL and accepted, m5.md E22)_
 - [x] M0.5 Owner decisions recorded in the note (the six from the tracking issue, plus any the spikes raise).
 - [x] M0.6 Slice plan for M1 to M6.
 
@@ -153,7 +153,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
 
-- [ ] M5.1 Design note `docs/mcp/design/m5.md`. Records the Pyodide import check of the `mcp` SDK carried from M0.4 (not a gate).
+- [x] M5.1 Design note `docs/mcp/design/m5.md`. Records the Pyodide import check of the `mcp` SDK carried from M0.4 (not a gate). _(FAIL recorded in m5.md section 11, accepted as the result, m5.md E22, 2026-12-13)_
 - [x] M5.2 WebMCP tools in the web app (feature-detected; definitions generated from `tools.json`). _(M5.2a #958, M5.2b #964, M5.2c #968, M5.2d #971 with the gate workflow #974 merged; M5.2e origin-trial token pending the owner's token)_
 - [x] M5.3 Install section in the user guide. _(PR #970)_
 
@@ -162,7 +162,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
 - [ ] M6.2 Adversarial fixtures.
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
-- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget pending the owner)_
+- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget decided in [design/m6.4.md](design/m6.4.md), implementation slice M6.4a pending)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting.
 - [ ] M6.6 Release.
 

@@ -59,7 +59,7 @@ def folder_problem(value: str) -> str | None:
     if _under_app_data(value):
         return "inside AppData, which the Microsoft Store version redirects"
     if _contains_app_data(value):
-        return "a folder that contains AppData, which the Microsoft Store version redirects"
+        return "a parent of AppData, which the Microsoft Store version redirects"
     return None
 
 
