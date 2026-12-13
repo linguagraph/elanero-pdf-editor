@@ -166,20 +166,26 @@ written, Elanero stops writing it for that run; the assistant's calls still work
 
 ## Which copy to use
 
-Elanero comes in three forms. They run the same server; they differ in where the program lives.
+Elanero comes in four forms. They run the same server; they differ in where the program lives.
 
 - **The bundle** (`.mcpb`, for Claude Desktop) is its own copy of Elanero. Store updates do not change
   it, and a new bundle does not change the Store app.
-- **The installer** puts Elanero in your user folder. The program path stays the same after an
-  upgrade, so the configuration you copied keeps working.
+- **The installer** puts Elanero in the folder its dialog offers: your user folder by default, or a
+  folder for all users if you choose that. The program path stays the same after an upgrade, so the
+  configuration you copied keeps working.
 - **The Microsoft Store version** runs with the same file access as the installer, but it is packaged.
   Use the path that `--mcp-config` prints (the execution alias), not a path under
-  `C:\Program Files\WindowsApps`. Folders inside `%LOCALAPPDATA%` or `%APPDATA%` are refused, as
-  described above.
+  `C:\Program Files\WindowsApps`. Folders inside `%LOCALAPPDATA%` or `%APPDATA%` are refused (see
+  the first limit below).
+- **The one-file build** (`Elanero.exe` with no installer) runs the same server. It starts more slowly,
+  and a forced stop can leave files in `%TEMP%`.
 
 Limits we know of:
 
-- The Store version refuses AppData folders, as above. The installer and the one-file build do not.
+- The Store version refuses folders inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and
+  folders that contain them, such as your user profile. This is a precaution: Windows may send a Store
+  app's writes there to a private copy. We have not verified whether that happens for `%TEMP%`. The
+  installer and the one-file build do not refuse them.
 - The one-file build starts more slowly than the installer, and a forced stop can leave files in
   `%TEMP%`.
 - We have not yet run the Store version with Claude Desktop or VS Code on a Windows machine with the
@@ -236,9 +242,10 @@ Two cases change the settings:
 - **Microsoft Store version:** Elanero prints its execution alias, `%LOCALAPPDATA%\Microsoft\WindowsApps\Elanero.exe`,
   because the Store's install folder changes with every update. If Elanero warns that the alias is
   missing, turn it on under Settings, then Apps, then Advanced app settings, then App execution aliases.
-  The Store version refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`):
-  Windows sends a Store app's writes there to a private copy, so a saved file would not show up
-  where you and the assistant look. Pick a folder such as Documents instead. See
+  The Store version refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`),
+  and a folder that contains them, such as your user profile. This is a precaution: Windows may send
+  a Store app's writes there to a private copy, so a saved file might not show up where you and the
+  assistant look. Pick a folder such as Documents instead. See
   [Which copy to use](#which-copy-to-use).
 - **One-file build:** Elanero warns that the one-file build starts more slowly and leaves files in
   `%TEMP%`. The settings still work. The installer is the better choice for a host that starts Elanero
