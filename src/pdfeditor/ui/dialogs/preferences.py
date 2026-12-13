@@ -306,8 +306,11 @@ class PreferencesDialog(FormDialog):
         saved = self._agent_saved
         self._agent_file_unreadable = checked is None
         self.agent_switch = QCheckBox(self.tr("Let AI agents use Elanero (MCP)"))
+        # Set only by the user's edits (below), never by comparing with the defaults: an unreadable
+        # file must be replaced when the user switches agent access on and then off again.
+        self._agent_dirty = False
         self.agent_switch.setChecked(saved.enabled)
-        self.agent_switch.toggled.connect(self._set_agent_enabled)
+        self.agent_switch.toggled.connect(self._agent_switch_toggled)
         add_row(
             form,
             "",
@@ -328,6 +331,7 @@ class PreferencesDialog(FormDialog):
         self.folder_table.setAccessibleName(self.tr("Agent folders"))
         for folder in saved.folders:
             self._append_folder(folder)
+        self.folder_table.itemChanged.connect(self._agent_table_changed)
         self.add_folder_button = QPushButton(self.tr("Add…"))
         self.add_folder_button.clicked.connect(self._add_folder)
         self.remove_folder_button = QPushButton(self.tr("Remove"))
@@ -399,6 +403,13 @@ class PreferencesDialog(FormDialog):
         for widget in self._agent_widgets:
             widget.setEnabled(on)
 
+    def _agent_switch_toggled(self, on: bool) -> None:
+        self._agent_dirty = True
+        self._set_agent_enabled(on)
+
+    def _agent_table_changed(self, _item: QTableWidgetItem) -> None:
+        self._agent_dirty = True
+
     def _append_folder(self, folder: mcp_settings.Folder) -> None:
         row = self.folder_table.rowCount()
         self.folder_table.insertRow(row)
@@ -441,6 +452,7 @@ class PreferencesDialog(FormDialog):
         # spelling stays in the table.
         if not any(_same_folder(path, existing) for existing in self._folder_paths()):
             self._append_folder(mcp_settings.Folder(path=path))
+            self._agent_dirty = True
         self.folder_message.setText("")
 
     def _folder_text(self, row: int) -> str:
@@ -451,42 +463,50 @@ class PreferencesDialog(FormDialog):
         return [self._folder_text(row) for row in range(self.folder_table.rowCount())]
 
     def _remove_folder(self) -> None:
-        row = self.folder_table.currentRow()
-        if row < 0:
+        # The highlight is the selection, not the current row: a Ctrl-click can clear the
+        # highlight and leave the current row where it was.
+        selected = self.folder_table.selectedIndexes()
+        if not selected:
             self.folder_message.setText(self.tr("Select a folder to remove."))
             return
-        self.folder_table.removeRow(row)
+        self.folder_table.removeRow(selected[0].row())
+        self._agent_dirty = True
         self.folder_message.setText("")
 
     def _save_agent_access(self) -> None:
-        """Save the agent settings. A stored folder that can no longer be used is dropped first,
-        with a notice, so it cannot make every OK fail; a folder the user adds was checked when it
-        was added, so a failure here is a real save error. An unreadable settings file is replaced
-        only when the user changed an agent setting."""
-        dropped = False
+        """Save the agent settings. A stored folder that can no longer be used is dropped first;
+        if the save then succeeds, the notice names the folders that were removed, so a failed save
+        never claims a removal. A folder the user adds was checked when it was added, so a failure
+        here is a real save error. An unreadable settings file is replaced only when the user
+        changed an agent setting (the dirty flag, not a comparison with the defaults)."""
+        dropped: list[str] = []
         for row in reversed(range(self.folder_table.rowCount())):
-            if mcp_settings.folder_problem(self._folder_text(row)) is not None:
+            path = self._folder_text(row)
+            if mcp_settings.folder_problem(path) is not None:
                 self.folder_table.removeRow(row)
-                dropped = True
+                dropped.insert(0, path)
         current = mcp_settings.McpSettings(
             enabled=self.agent_switch.isChecked(), folders=self._agent_folders()
         )
-        if not (self._agent_file_unreadable and current == self._agent_saved):
-            try:
-                mcp_settings.save(current)
-            except (OSError, ValueError):
-                QMessageBox.warning(
-                    self,
-                    self.tr("Agent access"),
-                    self.tr(
-                        "The agent access settings couldn't be saved. The old settings are kept."
-                    ),
-                )
+        if self._agent_file_unreadable and not self._agent_dirty:
+            return  # the unreadable file is kept untouched
+        try:
+            mcp_settings.save(current)
+        except (OSError, ValueError):
+            QMessageBox.warning(
+                self,
+                self.tr("Agent access"),
+                self.tr("The agent access settings couldn't be saved. The old settings are kept."),
+            )
+            return
         if dropped:
             QMessageBox.information(
                 self,
                 self.tr("Agent access"),
-                self.tr("Folders that can no longer be used were removed from the agent folders."),
+                self.tr(
+                    "These folders can no longer be used, so they were removed from the agent "
+                    "folders:\n{folders}"
+                ).format(folders="\n".join(f"- {path}" for path in dropped)),
             )
 
     def copy_configuration(self, host: str) -> None:

@@ -213,7 +213,43 @@ def test_an_invalid_stored_folder_is_removed_on_ok(
     dialog.accept()
     assert warnings == []
     assert len(notices) == 1
+    assert "relative\\dir" in notices[0]  # the notice names the folder it removed
     assert mcp_settings.load() == McpSettings(enabled=True, folders=())
+
+
+def test_switching_agent_access_on_and_off_replaces_an_unreadable_file(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The file says enabled, but it could not be read when Preferences opened.
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"version": 1, "enabled": True, "folders": []}), encoding="utf-8")
+    monkeypatch.setattr(mcp_settings, "load_checked", lambda *_a, **_kw: None)
+    dialog = _open(qtbot, settings)
+    dialog.agent_switch.setChecked(True)
+    dialog.agent_switch.setChecked(False)  # back to the defaults, but a change was made
+    dialog.accept()
+    # Read the file itself: load() goes through the patched load_checked and would hide the result.
+    assert json.loads(path.read_text(encoding="utf-8"))["enabled"] is False
+
+
+def test_an_unreadable_file_with_no_change_is_kept(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    original = json.dumps({"version": 1, "enabled": True, "folders": []})
+    path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(mcp_settings, "load_checked", lambda *_a, **_kw: None)
+    dialog = _open(qtbot, settings)
+    dialog.accept()
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_a_failed_save_shows_the_warning_and_keeps_the_old_file(
@@ -223,6 +259,10 @@ def test_a_failed_save_shows_the_warning_and_keeps_the_old_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    old = json.dumps({"version": 1, "enabled": False, "folders": []})
+    path.write_text(old, encoding="utf-8")
     dialog = _open(qtbot, settings)
     dialog.agent_switch.setChecked(True)
 
@@ -237,6 +277,37 @@ def test_a_failed_save_shows_the_warning_and_keeps_the_old_file(
     dialog.accept()
     assert len(warnings) == 1
     assert "couldn't be saved" in warnings[0]
+    assert path.read_text(encoding="utf-8") == old
+
+
+def test_a_failed_save_does_not_claim_that_folders_were_removed(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    old = json.dumps({"version": 1, "enabled": True, "folders": [{"path": "relative\\dir"}]})
+    path.write_text(old, encoding="utf-8")
+
+    def refuse(*_args: object, **_kw: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mcp_settings, "save", refuse)
+    warnings: list[str] = []
+    notices: list[str] = []
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "warning", lambda *a, **_kw: warnings.append(str(a[2]))
+    )
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "information", lambda *a, **_kw: notices.append(str(a[2]))
+    )
+    dialog = _open(qtbot, settings)
+    dialog.accept()
+    assert len(warnings) == 1
+    assert notices == []
+    assert path.read_text(encoding="utf-8") == old
 
 
 def test_the_folder_limit_refuses_a_33rd_folder(
@@ -258,6 +329,18 @@ def test_the_folder_limit_refuses_a_33rd_folder(
     dialog._add_folder()
     assert dialog.folder_table.rowCount() == mcp_settings.MAX_FOLDERS
     assert str(mcp_settings.MAX_FOLDERS) in dialog.folder_message.text()
+
+
+def test_remove_ignores_a_current_row_that_is_not_highlighted(
+    qtbot: object, settings: AppSettings, agent_dir: Path, tmp_path: Path
+) -> None:
+    dialog = _open(qtbot, settings)
+    dialog._append_folder(Folder(path=str(tmp_path / "kept")))
+    dialog.folder_table.setCurrentCell(0, 0)
+    dialog.folder_table.clearSelection()  # the current row stays, the highlight goes
+    dialog._remove_folder()
+    assert dialog.folder_message.text() == "Select a folder to remove."
+    assert _folder_paths(dialog) == [str(tmp_path / "kept")]
 
 
 def test_remove_with_no_selection_shows_a_hint(
