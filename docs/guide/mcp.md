@@ -102,6 +102,8 @@ result. Each tool's name and description are visible in Claude Desktop.
   list.
 - Elanero works on the files you name. It does not browse other folders. Anything a tool returns,
   such as page text or search hits, goes to Claude Desktop and from there to the AI model you use.
+- A list that holds long entries, such as comments or bookmarks with long names, comes back in
+  smaller pages. The assistant gets the next page with the `nextCursor` the result returns.
 
 ## Agents in the web app (WebMCP)
 

@@ -16,6 +16,7 @@ from pdfeditor.mcp.core import CallContext, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.handles import Entry
 from pdfeditor.mcp.read_tools import (
+    _Budget,
     _document_row,
     _entry,
     _labelled,
@@ -46,10 +47,11 @@ def _walk[T](
     """
     item, offset = _position(ctx, entry, tool, len(pages))
     rows: list[T] = []
+    budget = _Budget()
     with entry.session.lock:
         while item < len(pages) and len(rows) < LIST_LIMIT:
             found = fetch(pages[item])[offset:]
-            taken = found[: LIST_LIMIT - len(rows)]
+            taken = budget.take(found[: LIST_LIMIT - len(rows)])
             rows.extend(taken)
             if len(found) > len(taken):  # this page has more rows than this call can carry
                 offset += len(taken)
@@ -64,7 +66,7 @@ def _flat[T](
 ) -> tuple[list[T], str | None]:
     """One slice of a list that is not split by page, capped and resumable (as get_outline)."""
     start, _ = _position(ctx, entry, tool, len(rows))
-    chosen = rows[start : start + LIST_LIMIT]
+    chosen = _Budget().take(rows[start : start + LIST_LIMIT])
     end = start + len(chosen)
     return chosen, (_next(tool, entry, end, scope=_scope(ctx)) if end < len(rows) else None)
 

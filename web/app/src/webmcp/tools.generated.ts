@@ -1394,7 +1394,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "The bookmarks in order, with their level and target page. Up to 200 per call; nextCursor resumes.",
+    "description": "The bookmarks in order, with their level and target page. Up to 200 per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -1428,7 +1428,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "Each page's number, label, size in points and rotation. Up to 200 per call.",
+    "description": "Each page's number, label, size in points and rotation. Up to 200 per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -1514,7 +1514,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "The annotations of the pages (comments, marks, links), with their page, type, rectangle and text. Up to 200 per call; nextCursor resumes.",
+    "description": "The annotations of the pages (comments, marks, links), with their page, type, rectangle and text. Up to 200 per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -1557,7 +1557,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "The files embedded in the document, with their names and sizes. Up to 200 per call; nextCursor resumes.",
+    "description": "The files embedded in the document, with their names and sizes. Up to 200 per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -1610,7 +1610,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "The text, image, form and path objects of one page, with the key that content tools take and each bounding box. Up to 200 per call; nextCursor resumes.",
+    "description": "The text, image, form and path objects of one page, with the key that content tools take and each bounding box. Up to 200 per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -1649,7 +1649,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "The redaction marks that are not applied yet, with their page, rectangles and overlay text. Up to 200 per call; nextCursor resumes.",
+    "description": "The redaction marks that are not applied yet, with their page, rectangles and overlay text. Up to 200 per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -3241,7 +3241,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "Find text in the document. The query is literal, not a pattern. Up to 200 hits per call; nextCursor resumes.",
+    "description": "Find text in the document. The query is literal, not a pattern. Up to 200 hits per call, fewer when entries are long; nextCursor resumes.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,

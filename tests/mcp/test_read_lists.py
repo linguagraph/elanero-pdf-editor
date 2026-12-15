@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +15,7 @@ from typing import Any
 import pytest
 
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
-from pdfeditor.mcp import ServerConfig, list_tools
+from pdfeditor.mcp import ServerConfig, list_tools, read_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.read_tools import UNTRUSTED
 from pdfeditor.model.annotations import AnnotationModel, AnnotationType
@@ -364,3 +365,107 @@ def test_a_page_objects_cursor_is_bound_to_its_page(
     assert len(first["objects"]) == 5 and "nextCursor" in first
     assert other == {"code": "INVALID_ARGS", "reason": "cursor", "retryable": False}
     assert "code" not in same and len(same["objects"]) == 5  # the same page resumes
+
+
+# The rows each list tool puts under its own key in the structured result.
+ROW_KEYS = {
+    "get_page_info": "pages",
+    "get_outline": "outline",
+    "list_annotations": "annotations",
+    "list_redaction_marks": "marks",
+    "list_page_objects": "objects",
+    "list_form_fields": "fields",
+}
+
+
+def _row_chars(row: dict) -> int:
+    return len(json.dumps(row, ensure_ascii=False, separators=(",", ":")))
+
+
+def _walk_calls(config: ServerConfig, target: Path, tool: str, extra: dict[str, Any]) -> list[dict]:
+    """Every call of one list tool, following nextCursor, as their structured results in order."""
+
+    async def scenario(client: Any) -> list[dict]:
+        doc = await _open(client, target)
+        calls: list[dict] = []
+        args: dict[str, Any] = {"doc": doc, **extra}
+        while True:
+            result = await client.call_tool(tool, args)
+            calls.append(result.structured_content or {})
+            token = calls[-1].get("nextCursor")
+            if token is None:
+                return calls
+            args = {"doc": doc, **extra, "cursor": token}
+
+    return _run(config, scenario)
+
+
+def _rows(calls: list[dict], tool: str) -> list[dict]:
+    return [row for call in calls for row in call[ROW_KEYS[tool]]]
+
+
+def test_long_rows_stop_at_the_char_budget_and_the_cursor_resumes(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    # 300 notes of 2,000 characters each, and a 2,000-character page label on 300 pages: a call
+    # carries about 20 long rows, never 200 (design m6-followups 3.3).
+    config, target = _open_folder(tmp_path, fixture_pdf, "adversarial_wide_rows")
+    budget = read_tools.RESULT_CHAR_BUDGET
+
+    notes = _walk_calls(config, target, "list_annotations", {"pages": [0]})
+    for call in notes:
+        rows = call["annotations"]
+        assert len(rows) == 1 or sum(_row_chars(r) for r in rows) <= budget
+    assert len(notes[0]["annotations"]) < 200 and "nextCursor" in notes[0]
+    contents = [a["contents"] for a in _rows(notes, "list_annotations")]
+    assert [c[:4] for c in contents] == [f"{n:04d}" for n in range(300)]  # once each, in order
+
+    pages = _walk_calls(config, target, "get_page_info", {})
+    for call in pages:
+        rows = call["pages"]
+        assert len(rows) == 1 or sum(_row_chars(r) for r in rows) <= budget
+    assert len(pages[0]["pages"]) < 200 and "nextCursor" in pages[0]
+    listed = _rows(pages, "get_page_info")
+    assert [p["number"] for p in listed] == list(range(1, 301))
+    assert all(p["label"].startswith("L" * 1024) for p in listed)
+
+
+@pytest.mark.parametrize(
+    ("tool", "fixture", "extra"),
+    [
+        ("get_page_info", "many_pages", {}),
+        ("get_outline", "outline", {}),
+        ("list_annotations", "adversarial_many_annotations", {}),
+        ("list_redaction_marks", "redact_marks_preexisting", {}),
+        ("list_page_objects", "report", {"page": 0}),
+        ("list_form_fields", "form_fields", {}),
+    ],
+)
+def test_a_budget_of_one_row_still_walks_every_row_in_order(
+    tmp_path: Path,
+    fixture_pdf: Callable[[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    fixture: str,
+    extra: dict[str, Any],
+) -> None:
+    # With a budget below one row, each call takes its first row and nothing more: the walk
+    # still ends, and it returns the same rows as the walk with the real budget.
+    config, target = _open_folder(tmp_path, fixture_pdf, fixture)
+    whole = _rows(_walk_calls(config, target, tool, extra), tool)
+    assert len(whole) >= 2  # the fixture must have more than one row to walk
+
+    monkeypatch.setattr(read_tools, "RESULT_CHAR_BUDGET", 1)
+    calls = _walk_calls(config, target, tool, extra)
+
+    assert all(len(call[ROW_KEYS[tool]]) == 1 for call in calls[:-1])
+    assert _rows(calls, tool) == whole
+
+
+def test_500_short_notes_still_come_back_in_200_200_100_rows(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    # Ordinary rows are far below the budget, so only the row cap of 200 applies.
+    config, target = _open_folder(tmp_path, fixture_pdf, "adversarial_many_annotations")
+    calls = _walk_calls(config, target, "list_annotations", {})
+    assert [len(call["annotations"]) for call in calls] == [200, 200, 100]

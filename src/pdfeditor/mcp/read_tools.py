@@ -11,8 +11,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from collections.abc import Iterable, Mapping
-from typing import Any
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, TypeVar
 
 from PIL import Image
 
@@ -31,6 +31,7 @@ PAGE_INFO_LIMIT = 200  # pages per get_page_info call (design 2.5)
 TEXT_PAGE_LIMIT = 20  # pages per get_text call
 TEXT_CHAR_LIMIT = 50_000  # characters per get_text call
 HIT_LIMIT = 200  # search hits per call
+RESULT_CHAR_BUDGET = 50_000  # JSON characters of rows per call (design m6-followups 3.1)
 OUTLINE_LIMIT = 200  # outline entries per call
 MAX_RENDER_PIXELS = 4_000_000  # render_page refuses bigger pages before it renders (design 2.9)
 _POINTS_PER_INCH = 72
@@ -122,6 +123,34 @@ def _document_row(fields: dict[str, Any], strings: Mapping[str, str | None]) -> 
     return row
 
 
+_Row = TypeVar("_Row")
+
+
+class _Budget:
+    """The rows one call returns, held to RESULT_CHAR_BUDGET characters of JSON.
+
+    A row costs its serialised size, so escapes count as written. The first row of a call is always
+    taken, whatever it costs, so every call makes progress. A row that does not fit ends the call,
+    and its cursor resumes at that row.
+    """
+
+    def __init__(self) -> None:
+        self._used = 0
+        self._taken = 0
+
+    def take(self, rows: Sequence[_Row]) -> list[_Row]:
+        """The longest prefix of ``rows`` that fits what is left of the budget."""
+        taken: list[_Row] = []
+        for row in rows:
+            size = len(json.dumps(row, ensure_ascii=False, separators=(",", ":")))
+            if self._taken and self._used + size > RESULT_CHAR_BUDGET:
+                break
+            self._used += size
+            self._taken += 1
+            taken.append(row)
+        return taken
+
+
 def _labelled(lines: Iterable[str]) -> str:
     """The text block for a result with document content: the label line, then the content."""
     return "\n".join([UNTRUSTED, *lines])
@@ -154,8 +183,9 @@ def get_page_info(ctx: CallContext) -> ToolOutcome:
                     {"label": document.page_label(index)},  # from the file's /PageLabels
                 )
             )
+    rows = _Budget().take(rows)
     structured: dict[str, Any] = {"pages": rows}
-    end = start + len(chosen)
+    end = start + len(rows)
     if end < len(base):
         structured["nextCursor"] = _next("get_page_info", entry, end, scope=_scope(ctx))
     text = _labelled(f"{row['number']}: {row['label']}" for row in rows)
@@ -198,22 +228,24 @@ def search(ctx: CallContext) -> ToolOutcome:
     base = _pages(ctx, entry)
     item, offset = _position(ctx, entry, "search", len(base), version)
     hits: list[dict[str, Any]] = []
+    budget = _Budget()
     while item < len(base) and len(hits) < HIT_LIMIT:
         # One lock window per page, so another thread can take the engine between pages (908-1).
         with entry.session.lock:
             if entry.session.undo_stack.version != version:
                 raise ToolError("STALE_CURSOR")  # no partial hits from an older version (908-2)
             found = search_index(entry.text_cache.get(base[item]), pattern)[offset:]
-        taken = found[: HIT_LIMIT - len(hits)]
-        hits.extend(
+        rows = [
             {
                 "index": hit.page_index,
                 "text": hit.text,
                 "context": hit.context,
                 "rects": [_rect(quad.rect) for quad in hit.quads],
             }
-            for hit in taken
-        )
+            for hit in found[: HIT_LIMIT - len(hits)]
+        ]
+        taken = budget.take(rows)
+        hits.extend(taken)
         if len(found) > len(taken):  # the page has more hits than this call can carry
             offset += len(taken)
             break
@@ -308,8 +340,9 @@ def get_outline(ctx: CallContext) -> ToolOutcome:
         )
         for offset, (level, item) in enumerate(chosen)
     ]
+    rows = _Budget().take(rows)
     structured: dict[str, Any] = {"outline": rows}
-    end = start + len(chosen)
+    end = start + len(rows)
     if end < len(flat):
         structured["nextCursor"] = _next("get_outline", entry, end, scope=_scope(ctx))
     text = _labelled(f"{row['level']} {row['title']}" for row in rows)

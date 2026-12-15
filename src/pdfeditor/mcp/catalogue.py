@@ -180,8 +180,8 @@ TOOLS: tuple[ToolDef, ...] = (
     ToolDef(
         name="get_page_info",
         title="Page info",
-        description="Each page's number, label, size in points and rotation. Up to 200 per call."
-        + CUT_NOTE,
+        description="Each page's number, label, size in points and rotation. Up to 200 per call, "
+        "fewer when entries are long; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_page_info",
         input_schema=_read_schema(pages=True),
@@ -199,7 +199,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="search",
         title="Search text",
         description="Find text in the document. The query is literal, not a pattern. Up to 200 "
-        "hits per call; nextCursor resumes.",
+        "hits per call, fewer when entries are long; nextCursor resumes.",
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:search",
         input_schema={
@@ -247,7 +247,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="get_outline",
         title="Get bookmarks",
         description="The bookmarks in order, with their level and target page. Up to 200 per "
-        "call; nextCursor resumes." + CUT_NOTE,
+        "call, fewer when entries are long; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_outline",
         input_schema=_read_schema(cursor_only=True),
@@ -256,7 +256,8 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_annotations",
         title="List comments",
         description="The annotations of the pages (comments, marks, links), with their page, "
-        "type, rectangle and text. Up to 200 per call; nextCursor resumes." + CUT_NOTE,
+        "type, rectangle and text. Up to 200 per call, fewer when entries are long; nextCursor "
+        "resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_annotations",
         input_schema=_read_schema(pages=True),
@@ -265,7 +266,8 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_redaction_marks",
         title="List redaction marks",
         description="The redaction marks that are not applied yet, with their page, rectangles "
-        "and overlay text. Up to 200 per call; nextCursor resumes." + CUT_NOTE,
+        "and overlay text. Up to 200 per call, fewer when entries are long; nextCursor resumes."
+        + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_redaction_marks",
         input_schema=_read_schema(cursor_only=True),
@@ -274,8 +276,8 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_page_objects",
         title="List page objects",
         description="The text, image, form and path objects of one page, with the key that "
-        "content tools take and each bounding box. Up to 200 per call; nextCursor resumes."
-        + CUT_NOTE,
+        "content tools take and each bounding box. Up to 200 per call, fewer when entries are "
+        "long; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_page_objects",
         input_schema={
@@ -293,7 +295,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_attachments",
         title="List attachments",
         description="The files embedded in the document, with their names and sizes. Up to 200 "
-        "per call; nextCursor resumes." + CUT_NOTE,
+        "per call, fewer when entries are long; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_attachments",
         input_schema=_read_schema(cursor_only=True),
@@ -302,7 +304,7 @@ TOOLS: tuple[ToolDef, ...] = (
         name="list_form_fields",
         title="List form fields",
         description="The form fields with their names, types, values and pages. Read only. Up "
-        "to 200 per call; nextCursor resumes." + CUT_NOTE,
+        "to 200 per call, fewer when entries are long; nextCursor resumes." + CUT_NOTE,
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.list_tools:list_form_fields",
         input_schema=_read_schema(cursor_only=True),
