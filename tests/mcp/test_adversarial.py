@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp_stdio_check import StdioServer
 
 from pdfeditor.mcp import ServerConfig, handles
 from pdfeditor.mcp import catalogue as catalogue_module
@@ -268,7 +269,27 @@ def test_a_deep_outline_is_paged_and_walked_without_recursion(
         return await _every_row(client, "get_outline", {"doc": doc}, "outline")
 
     rows = _run(folder, scenario)
-    assert [row["level"] for row in rows] == list(range(1, 1201))
+    assert [row["level"] for row in rows] == list(range(1, 1001))
+
+
+def test_a_15000_level_outline_is_refused_over_stdio(
+    folder: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    # Through the real stdio server, in its own process: MuPDF's stack overflow on this file would
+    # end that process, and the test fails on its result instead of ending pytest (design
+    # m6-followups 2.3). The refusal is OPEN_FAILED with a reason and is not retryable, and the
+    # server keeps serving the next file.
+    target = _open_copy(folder, fixture_pdf, "adversarial_too_deep_outline")
+    other = _open_copy(folder, fixture_pdf, "text_multipage")
+    with StdioServer(["--allow-dir", str(folder)]) as server:
+        refused = server.call("open_document", {"path": target})["result"]
+        assert refused["isError"] is True
+        assert refused["structuredContent"]["code"] == "OPEN_FAILED"
+        assert refused["structuredContent"]["reason"] == "outline_too_deep"
+        assert refused["structuredContent"]["retryable"] is False
+        assert target not in str(refused)
+        opened = server.call("open_document", {"path": other})["result"]
+        assert opened["isError"] is False
 
 
 def test_a_huge_page_is_refused_for_render_and_its_text_is_capped(

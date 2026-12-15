@@ -13,7 +13,13 @@ from pdfeditor.actions.base import (
     StaleObject,
 )
 from pdfeditor.core.jobs import Cancelled
-from pdfeditor.engine.base import OpenError, PasswordRequired, SaveError, UnsupportedFeature
+from pdfeditor.engine.base import (
+    OpenError,
+    OutlineSetTooDeep,
+    PasswordRequired,
+    SaveError,
+    UnsupportedFeature,
+)
 from pdfeditor.mcp.errors import ALL_CODES, RESERVED, ToolError, map_exception
 
 pytestmark = pytest.mark.desktop_only
@@ -59,6 +65,7 @@ PRODUCED_IN_M1_1 = frozenset(
         (OpenError("x"), "OPEN_FAILED"),
         (SaveError("x"), "SAVE_FAILED"),
         (ValueError("bad query"), "INVALID_ARGS"),
+        (OutlineSetTooDeep("x"), "INVALID_ARGS"),
         (Cancelled(), "CANCELLED"),
         (MemoryError(), "OUT_OF_MEMORY"),
         (RuntimeError("C:/private/file.pdf"), "INTERNAL"),
@@ -70,6 +77,14 @@ def test_each_exception_maps_to_its_code(exc: BaseException, code: str) -> None:
     assert error.code == code
     assert error.message  # a fixed message, never the exception's own text
     assert "private" not in error.message
+
+
+def test_a_too_deep_outline_to_write_is_invalid_args_with_a_fixed_reason() -> None:
+    error = map_exception(OutlineSetTooDeep("the file's bookmarks are at C:/private"))
+
+    assert error.code == "INVALID_ARGS"
+    assert error.reason == "outline_too_deep"
+    assert error.retryable is False
 
 
 def test_action_error_keeps_its_reason_and_retry_flag() -> None:

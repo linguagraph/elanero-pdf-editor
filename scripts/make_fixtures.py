@@ -813,12 +813,77 @@ def adversarial_malformed() -> None:
 
 
 def adversarial_deep_outline() -> None:
-    # 1,200 outline levels, each one nested in the one before: a walk of the tree must not
-    # recurse once per level, and the outline tool must still page through it.
+    # 1,000 outline levels, each one nested in the one before: the deepest outline that opens
+    # (OUTLINE_MAX_DEPTH). A walk of the tree must not recurse once per level, and the outline
+    # tool must still page through it.
     doc = pymupdf.open()
     doc.new_page(width=A4.width, height=A4.height).insert_text((72, 72), "Deep", fontsize=12)
-    doc.set_toc([[level, f"Level {level}", 1] for level in range(1, 1201)])
+    doc.set_toc([[level, f"Level {level}", 1] for level in range(1, 1001)])
     _save(doc, "adversarial_deep_outline.pdf")
+
+
+def _raw_pdf(objects: dict[int, bytes]) -> bytes:
+    """A PDF from object bodies keyed by object number (object 1 is the catalog). Written by hand
+    so a fixture can hold a structure PyMuPDF refuses to write (see the outline fixtures)."""
+    body = bytearray(b"%PDF-1.7\n")
+    offsets: dict[int, int] = {}
+    for num in sorted(objects):
+        offsets[num] = len(body)
+        body += b"%d 0 obj\n" % num + objects[num] + b"\nendobj\n"
+    size = max(objects) + 1
+    xref_at = len(body)
+    body += b"xref\n0 %d\n0000000000 65535 f \n" % size
+    for num in range(1, size):
+        body += (b"%010d 00000 n \n" % offsets[num]) if num in offsets else b"0000000000 65535 f \n"
+    body += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref_at)
+    return bytes(body)
+
+
+def _nested_outline_bytes(levels: int) -> bytes:
+    """A one-page PDF whose outline is a chain of ``levels`` items, each the only child of the
+    one before."""
+    objects: dict[int, bytes] = {
+        1: b"<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Dest [3 0 R] >>",
+        5: b"<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count %d >>" % levels,
+    }
+    for k in range(levels):
+        num = 6 + k
+        parent = 5 if k == 0 else num - 1
+        child = f" /First {num + 1} 0 R /Last {num + 1} 0 R" if k < levels - 1 else ""
+        title = f"Level {k + 1}"
+        objects[num] = (
+            f"<< /Title ({title}) /Parent {parent} 0 R{child} /Dest [3 0 R /Fit] >>".encode()
+        )
+    return _raw_pdf(objects)
+
+
+def adversarial_outline_cycle() -> None:
+    # Two outline items that name each other as /Next. The walk must end and the file must open.
+    objects: dict[int, bytes] = {
+        1: b"<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+        5: b"<< /Type /Outlines /First 6 0 R /Last 7 0 R /Count 2 >>",
+        6: b"<< /Title (A) /Parent 5 0 R /Next 7 0 R /Dest [3 0 R /Fit] >>",
+        7: b"<< /Title (B) /Parent 5 0 R /Next 6 0 R /Dest [3 0 R /Fit] >>",
+    }
+    (OUT / "adversarial_outline_cycle.pdf").write_bytes(_raw_pdf(objects))
+
+
+def adversarial_too_deep_outline() -> None:
+    # 15,000 outline levels: past the depth that crashes MuPDF's outline loader (about 10,500 on
+    # Windows). The engine must refuse it before MuPDF loads it (design m6-followups 2.1).
+    (OUT / "adversarial_too_deep_outline.pdf").write_bytes(_nested_outline_bytes(15_000))
+
+
+def adversarial_limit_outline() -> None:
+    # 1,001 levels: one past OUTLINE_MAX_DEPTH, and small enough to load safely.
+    doc = pymupdf.open()
+    doc.new_page(width=A4.width, height=A4.height).insert_text((72, 72), "Limit", fontsize=12)
+    doc.set_toc([[level, f"Level {level}", 1] for level in range(1, 1002)])
+    _save(doc, "adversarial_limit_outline.pdf")
 
 
 def adversarial_huge_page() -> None:
@@ -1895,6 +1960,9 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "adversarial_long_outline": adversarial_long_outline,
     "adversarial_malformed": adversarial_malformed,
     "adversarial_deep_outline": adversarial_deep_outline,
+    "adversarial_too_deep_outline": adversarial_too_deep_outline,
+    "adversarial_limit_outline": adversarial_limit_outline,
+    "adversarial_outline_cycle": adversarial_outline_cycle,
     "adversarial_huge_page": adversarial_huge_page,
     "adversarial_many_annotations": adversarial_many_annotations,
     "adversarial_long_annotation": adversarial_long_annotation,

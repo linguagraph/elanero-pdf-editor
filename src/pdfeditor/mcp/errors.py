@@ -14,7 +14,14 @@ from typing import Any
 
 from pdfeditor.actions.base import ActionError
 from pdfeditor.core.jobs import Cancelled
-from pdfeditor.engine.base import OpenError, PasswordRequired, SaveError, UnsupportedFeature
+from pdfeditor.engine.base import (
+    OpenError,
+    OutlineSetTooDeep,
+    OutlineTooDeep,
+    PasswordRequired,
+    SaveError,
+    UnsupportedFeature,
+)
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +128,13 @@ def map_exception(exc: BaseException) -> ToolError:
     # SourceLockedError is a PasswordRequired too, so this check comes before OpenError (D21).
     if isinstance(exc, PasswordRequired):
         return ToolError("ENCRYPTED_NOT_SUPPORTED")
+    # Refused before MuPDF loads the outline (design m6-followups 2.1). A retry or a copy gets the
+    # same refusal, so the reason says so, and the code is not retryable.
+    if isinstance(exc, OutlineTooDeep):
+        return ToolError("OPEN_FAILED", "outline_too_deep")
+    # set_outline refuses an outline the caller sent too deep: bad input, so INVALID_ARGS.
+    if isinstance(exc, OutlineSetTooDeep):
+        return ToolError("INVALID_ARGS", "outline_too_deep")
     if isinstance(exc, OpenError):
         return ToolError("OPEN_FAILED")
     if isinstance(exc, SaveError):

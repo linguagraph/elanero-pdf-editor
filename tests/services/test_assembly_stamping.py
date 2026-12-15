@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from pdfeditor.engine.base import OutlineSetTooDeep
+from pdfeditor.engine.mupdf.document import MuDocument
 from pdfeditor.engine.registry import get_engine
 from pdfeditor.model.color import Color
 from pdfeditor.model.geometry import Rect
@@ -126,6 +128,33 @@ def test_merge_pdfs_images_and_bookmarks(fixture_pdf, png: Path) -> None:
     data = doc.to_bytes()
     doc.close()
     record("page_count_pikepdf", data, pages=4)
+
+
+def test_merge_refuses_a_source_at_the_outline_limit_before_copying_pages(
+    fixture_pdf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A 1,000-level source gets the stem item above it, so its merged outline would be 1,001 levels.
+    # The refusal comes before any page of that source is copied, so the output is never built.
+    copied: list[int] = []
+    real_insert = MuDocument.insert_pages
+
+    def spy_insert(self: MuDocument, source: Any, pages: Any, at: int) -> None:
+        copied.append(at)
+        real_insert(self, source, pages, at)
+
+    monkeypatch.setattr(MuDocument, "insert_pages", spy_insert)
+    source = MergeSource(fixture_pdf("adversarial_deep_outline"))
+    with pytest.raises(OutlineSetTooDeep):
+        merge(ENGINE, [source], bookmarks=True)
+    assert copied == []
+
+    # The same source without bookmarks nests nothing, so it merges, and the pages are copied.
+    doc = merge(ENGINE, [source], bookmarks=False)
+    data = doc.to_bytes()
+    pages = doc.page_count
+    doc.close()
+    assert copied == [0]
+    record("page_count_pikepdf", data, pages=pages)
 
 
 def test_split_plans(fixture_pdf) -> None:

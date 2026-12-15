@@ -38,6 +38,7 @@ from pdfeditor.engine.base import (
     Engine,
     EngineError,
     OptimizeOptions,
+    OutlineSetTooDeep,
     PasswordRequired,
 )
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
@@ -755,6 +756,12 @@ def _run_merge(session: DocumentSession | None, args: dto.MergeArgs, ctx: JobCon
                 INVALID_ARGS,
                 f"{field}: no such page",
                 {"path": field, "page_count": exc.page_count},
+            ) from exc
+        except OutlineSetTooDeep as exc:
+            raise RpcFailure(
+                INVALID_ARGS,
+                "a source's bookmarks are nested too deep",
+                {"reason": "outline_too_deep"},
             ) from exc
         try:
             data = merged.to_bytes()
