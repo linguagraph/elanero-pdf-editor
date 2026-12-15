@@ -15,7 +15,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from pdfeditor.engine.base import OpenError, OutlineTooDeep, PasswordRequired
+from pdfeditor.engine.base import OpenError, OutlineSetTooDeep, OutlineTooDeep, PasswordRequired
 from pdfeditor.engine.mupdf import document, pages
 from pdfeditor.engine.mupdf.document import OUTLINE_MAX_DEPTH, open_document
 from pdfeditor.model.outline import OutlineItem
@@ -198,7 +198,7 @@ def test_set_outline_refuses_one_level_past_the_limit(fixture_pdf: Callable[[str
     document = open_document(fixture_pdf("text_multipage"), None)
     try:
         before = document.outline()
-        with pytest.raises(ValueError):
+        with pytest.raises(OutlineSetTooDeep):
             document.set_outline(_chain(OUTLINE_MAX_DEPTH + 1))
         assert document.outline() == before
     finally:

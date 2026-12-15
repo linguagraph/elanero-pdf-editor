@@ -48,11 +48,26 @@ class PasswordRequired(OpenError):
     """The document is encrypted and no (or a wrong) password was supplied."""
 
 
+# The deepest outline a file may have. MuPDF loads an outline recursively in C, and a deep enough
+# one overflows the stack and ends the process, which takes every open document with it (design
+# m6-followups 2.1). The crash starts near 10,500 levels on Windows; real outlines are a few deep.
+# Services read it too: a merge that nests a source under its own item must stay within it.
+OUTLINE_MAX_DEPTH = 1000
+
+
 class OutlineTooDeep(OpenError):
     """The outline is nested deeper than the engine will open (design m6-followups 2.1).
 
     MuPDF loads an outline recursively, and a deep enough one ends the process with a stack
     overflow that no exception can catch, so the file is refused before it is loaded.
+    """
+
+
+class OutlineSetTooDeep(EngineError):
+    """An outline to write is nested deeper than OutlineTooDeep lets a saved file keep.
+
+    Raised before any change, so the document is unchanged. It is not an OpenError: nothing was
+    opened, and the caller's outline is what is too deep.
     """
 
 

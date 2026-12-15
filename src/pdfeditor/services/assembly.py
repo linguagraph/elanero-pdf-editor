@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
 from pdfeditor.core.jobs import CancelToken, ProgressFn, no_progress
 from pdfeditor.engine.base import (
+    OUTLINE_MAX_DEPTH,
     Document,
     Engine,
     EngineError,
+    OutlineSetTooDeep,
     PasswordCallback,
     PasswordRequired,
     RenderResult,
@@ -114,22 +116,32 @@ def describe_source(
 
 def _shift(items: list[OutlineItem], offset: int, keep: dict[int, int]) -> list[OutlineItem]:
     """Outline copy with destinations remapped (``keep``: old page -> new page); items whose
-    page was left out are dropped, their children kept."""
+    page was left out are dropped, their children kept.
+
+    Iterative: a source can nest OUTLINE_MAX_DEPTH levels, which one recursive call per level
+    would not survive on top of the caller's stack.
+    """
     out: list[OutlineItem] = []
-    for item in items:
-        children = _shift(item.children, offset, keep)
+    # Each frame copies one list of siblings into its target list, in order.
+    stack: list[tuple[Iterator[OutlineItem], list[OutlineItem]]] = [(iter(items), out)]
+    while stack:
+        siblings, target = stack[-1]
+        item = next(siblings, None)
+        if item is None:
+            stack.pop()
+            continue
+        if item.dest is not None and item.dest.page_index not in keep:
+            # Dropped: its children take its place in the target list.
+            stack.append((iter(item.children), target))
+            continue
+        new = copy.copy(item)
         if item.dest is not None:
-            if item.dest.page_index not in keep:
-                out.extend(children)
-                continue
-            new = copy.copy(item)
             new.dest = Destination(
                 keep[item.dest.page_index] + offset, item.dest.point, item.dest.zoom
             )
-        else:
-            new = copy.copy(item)
-        new.children = children
-        out.append(new)
+        new.children = []
+        target.append(new)
+        stack.append((iter(item.children), new.children))
     return out
 
 
@@ -182,15 +194,22 @@ def merge(
                         not pages or any(not 0 <= p < doc.page_count for p in pages)
                     ):
                         raise SourcePagesError(n, doc.page_count)
-                    out.insert_pages(doc, pages, start)
+                    # The bookmarks are built before any page is copied: the stem item adds a level
+                    # above the source's own, so a source at the limit cannot be nested under it.
+                    # The refusal comes before insert_pages, and the merge closes out on it.
                     if bookmarks:
                         keep = {p: i for i, p in reversed(list(enumerate(pages)))}
-                        children = _shift(doc.outline(), start, keep)
-                        outline.append(
-                            OutlineItem(
-                                source.path.stem, dest=Destination(start), children=children
-                            )
+                        stem = OutlineItem(
+                            source.path.stem,
+                            dest=Destination(start),
+                            children=_shift(doc.outline(), start, keep),
                         )
+                        if max(level for level, _ in stem.walk()) > OUTLINE_MAX_DEPTH:
+                            raise OutlineSetTooDeep(
+                                f"source {n + 1} has bookmarks nested too deep to merge with them"
+                            )
+                        outline.append(stem)
+                    out.insert_pages(doc, pages, start)
                 finally:
                     doc.close()
             progress(n + 1, len(sources))

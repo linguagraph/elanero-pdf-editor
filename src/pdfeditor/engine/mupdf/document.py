@@ -19,10 +19,12 @@ from typing import Any
 import pymupdf
 
 from pdfeditor.engine.base import (
+    OUTLINE_MAX_DEPTH,
     Document,
     EngineError,
     OpenError,
     OptimizeOptions,
+    OutlineSetTooDeep,
     OutlineTooDeep,
     PasswordCallback,
     PasswordRequired,
@@ -166,12 +168,6 @@ _MUPDF_OPEN_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-# The deepest outline a file may have. MuPDF loads an outline recursively in C, and a deep enough
-# one overflows the stack and ends the process, which takes every open document with it (design
-# m6-followups 2.1). The crash starts near 10,500 levels on Windows; real outlines are a few deep.
-OUTLINE_MAX_DEPTH = 1000
-
-
 def _low_level_open(source: Path | bytes) -> Any:
     """The file as MuPDF's PDF layer opens it. That reads the trailer and the cross-reference
     table, not the outline, so it is safe for a file that would crash pymupdf.open."""
@@ -195,8 +191,9 @@ def _low_level_handler(doc: Any) -> str | None:
 
 # A visit budget for the outline walk. A /Next tail shared by many branches is reached at each
 # depth it can be reached at, so the work is not bounded by the object count alone. A 1,000-level
-# outline with 50 siblings per level is 50,000 visits; the budget is ten times that.
-MAX_OUTLINE_VISITS = 500_000
+# outline with 50 siblings per level is 50,000 visits; the budget is twice that. A walk of the
+# budget's size holds ENGINE_LOCK for about 0.4 s (about 3.7 us a visit, measured), not 2 s.
+MAX_OUTLINE_VISITS = 100_000
 
 
 def _ask_for_password(doc: Any, ask: PasswordCallback) -> str | None:
@@ -299,8 +296,10 @@ def _low_level_check(
     """
     try:
         doc = _low_level_open(source)
-    except Exception:
-        # pymupdf.open reads the file the same way and reports the error through _open_fz.
+    except Exception as exc:
+        # pymupdf.open reads the file the same way and reports the error through _open_fz. Only the
+        # exception type is logged: its text can hold the path.
+        log.debug("the low-level open failed with %s; the open below decides", type(exc).__name__)
         return None, password
     try:
         return _low_level_verdict(doc, password)
@@ -645,7 +644,7 @@ class MuDocument:
         flat = flatten(list(items))
         # Refused before any change: a saved file must always open (see _check_outline_depth).
         if any(level > OUTLINE_MAX_DEPTH for level, _ in flat):
-            raise ValueError(f"an outline can be at most {OUTLINE_MAX_DEPTH} levels deep")
+            raise OutlineSetTooDeep(f"an outline can be at most {OUTLINE_MAX_DEPTH:,} levels deep")
         self._edits += 1  # any change; see incremental_bytes
         toc: list[list[Any]] = []
         for level, item in flat:

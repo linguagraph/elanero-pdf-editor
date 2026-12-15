@@ -16,6 +16,7 @@ from pdfeditor.actions.base import ActionError
 from pdfeditor.core.jobs import Cancelled
 from pdfeditor.engine.base import (
     OpenError,
+    OutlineSetTooDeep,
     OutlineTooDeep,
     PasswordRequired,
     SaveError,
@@ -131,6 +132,9 @@ def map_exception(exc: BaseException) -> ToolError:
     # same refusal, so the reason says so, and the code is not retryable.
     if isinstance(exc, OutlineTooDeep):
         return ToolError("OPEN_FAILED", "outline_too_deep")
+    # set_outline refuses an outline the caller sent too deep: bad input, so INVALID_ARGS.
+    if isinstance(exc, OutlineSetTooDeep):
+        return ToolError("INVALID_ARGS", "outline_too_deep")
     if isinstance(exc, OpenError):
         return ToolError("OPEN_FAILED")
     if isinstance(exc, SaveError):
