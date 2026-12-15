@@ -18,11 +18,13 @@ import json
 import os
 import statistics
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.renderer_threads import leaked_renderer_threads, live_renderer_threads
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS_ENV = "PDFEDITOR_PERF_RESULTS"
@@ -104,3 +106,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if item.path.name in _BUDGET_FILES:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_tile_renderer(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Fail the test that leaves a TileRenderer worker running (see tests/renderer_threads.py)."""
+    before = live_renderer_threads()
+    yield
+    leaked = leaked_renderer_threads(before)
+    if leaked:
+        pytest.fail(
+            f"{request.node.nodeid} left a tile-renderer thread running: "
+            "a TileRenderer was not shut down",
+            pytrace=False,
+        )
