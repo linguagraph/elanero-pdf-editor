@@ -353,3 +353,21 @@ def test_remove_with_no_selection_shows_a_hint(
     dialog._remove_folder()
     assert dialog.folder_message.text() == "Select a folder to remove."
     assert _folder_paths(dialog) == [str(tmp_path / "kept")]
+
+
+def test_the_one_file_caption_shows_only_when_there_is_a_notice(
+    qtbot: object, settings: AppSettings, agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prefs_module.mcp_config, "one_file_notice", lambda: "one-file note")
+    dialog = _open(qtbot, settings)
+    assert not dialog.one_file_caption.isHidden()
+    dialog.copy_configuration("vscode")  # copying still works on the one-file build
+    assert json.loads(QGuiApplication.clipboard().text())["servers"]["elanero"]
+
+
+def test_the_one_file_caption_is_hidden_without_a_notice(
+    qtbot: object, settings: AppSettings, agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prefs_module.mcp_config, "one_file_notice", lambda: None)
+    dialog = _open(qtbot, settings)
+    assert dialog.one_file_caption.isHidden()

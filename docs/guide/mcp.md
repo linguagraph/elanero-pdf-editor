@@ -90,7 +90,7 @@ cannot be saved, the file is left as it was, and the page says so without naming
 **Copy configuration for…** on the same page copies the setting for Claude Desktop, Claude Code or
 VS Code. Paste it into that host's MCP settings. The copied setting starts Elanero with agent access
 only, and it lists no folders, so the folders you chose on this page are the ones that apply. Elanero
-never copies a document, a file name or a password into it.
+never copies a document, a file name or a password into it. On the one-file `Elanero.exe` build, this page shows a note that this copy is not supported for agent access; copying still works.
 
 ## What Elanero does for the assistant
 

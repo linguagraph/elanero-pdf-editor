@@ -139,8 +139,26 @@ def test_one_file_build_gets_a_note(
     with caplog.at_level(logging.WARNING):
         code, out = _run(capsys, "--mcp-config", "claude-code", "--allow-dir", str(tmp_path))
     assert code == 0
-    assert "one-file build" in caplog.text
+    assert mcp_config.one_file_notice() in caplog.text
+    assert "not supported for agent access" in caplog.text
     assert json.loads(out)["mcpServers"]["elanero"]["command"] == str(app_dir / "Elanero.exe")
+
+
+@pytest.mark.parametrize("channel", ["Installer", "Microsoft Store"])
+def test_installed_copies_have_no_notice(
+    monkeypatch: pytest.MonkeyPatch, frozen: None, tmp_path: Path, channel: str
+) -> None:
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    monkeypatch.setattr(sys, "executable", str(app_dir / "Elanero.exe"))
+    monkeypatch.setattr(bundle, "channel", lambda: channel)
+    monkeypatch.setattr(sys, "_MEIPASS", str(app_dir / "_internal"), raising=False)
+    assert mcp_config.one_file_notice() is None
+
+
+def test_source_run_has_no_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    _source_run(monkeypatch)
+    assert mcp_config.one_file_notice() is None
 
 
 def test_folder_build_gets_no_note(

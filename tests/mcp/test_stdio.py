@@ -211,3 +211,26 @@ def test_round_trip_over_stdio(tmp_path: Path, fixture_pdf: Callable[[str], Path
     rendered = pdfium.PdfDocument(str(copy))
     assert len(rendered) >= 1
     assert rendered[0].render(scale=0.5).to_pil().size[0] > 0
+
+
+@pytest.mark.parametrize("one_file", [True, False], ids=["one-file", "folder"])
+def test_one_file_child_warns_once_on_stderr_only(tmp_path: Path, one_file: bool) -> None:
+    # The child patches the watcher's check: a test run is never a one-file child (m3.md 11.1).
+    code = (
+        "import sys\n"
+        "from pdfeditor.mcp import parent_watch\n"
+        f"parent_watch.is_one_file_child = lambda: {one_file!r}\n"
+        "from pdfeditor.app import run\n"
+        "sys.exit(run(['pdfeditor', '--mcp', '--allow-dir', sys.argv[1]]))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        input=b"",  # EOF at once: the server exits 0 with nothing on the wire
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout == b""
+    warning = b"one-file build, which is not supported for agent access"
+    assert result.stderr.count(warning) == (1 if one_file else 0)

@@ -75,7 +75,7 @@ Agent access lets an AI assistant, such as Claude Desktop, use Elanero's PDF too
 you choose. It is **off** by default. Turn on **Let AI agents use Elanero (MCP)**, add the folders
 the agent may use, and see [Agent access (MCP)](mcp.md#turning-agent-access-on-and-choosing-folders)
 for what that means. **Copy configuration for…** copies the setting an assistant needs, and the
-guide link opens that page.
+guide link opens that page. On the one-file `Elanero.exe` build, this page shows a note that this copy is not supported for agent access, and copying still works.
 
 ## Shortcuts
 
