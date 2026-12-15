@@ -57,27 +57,36 @@ async def _open(client: Any, path: Path) -> str:
     return str(result.structured_content["doc"])
 
 
-def _many_annotations(folder: Path, fixture_pdf: Callable[[str], Path], count: int) -> Path:
-    """A copy of many_pages with ``count`` sticky notes on page 1, written through the engine
-    (the tests never import PyMuPDF). Each note's text is its number, so pages can be checked."""
+def _notes(
+    folder: Path, fixture_pdf: Callable[[str], Path], contents: list[str], name: str
+) -> Path:
+    """A copy of many_pages with one sticky note on page 1 per entry of ``contents``, written
+    through the engine (the tests never import PyMuPDF)."""
     source = folder.parent / "source.pdf"
     shutil.copyfile(fixture_pdf("many_pages"), source)
     engine = get_engine(DEFAULT_ENGINE)
     document = engine.open(source, None)
     page = document.page(0)
-    for number in range(count):
+    for text in contents:
         page.add_annotation(
             AnnotationModel(
                 type=AnnotationType.TEXT,
                 page_index=0,
                 rect=Rect(72, 72, 90, 90),
-                contents=f"note {number}",
+                contents=text,
             )
         )
-    target = folder / "many_annotations.pdf"
+    target = folder / name
     document.save(target)
     document.close()
     return target
+
+
+def _many_annotations(folder: Path, fixture_pdf: Callable[[str], Path], count: int) -> Path:
+    """``count`` sticky notes on page 1 whose text is their number, so pages can be checked."""
+    return _notes(
+        folder, fixture_pdf, [f"note {number}" for number in range(count)], "many_annotations.pdf"
+    )
 
 
 def _digest(path: Path) -> str:
@@ -375,11 +384,18 @@ ROW_KEYS = {
     "list_redaction_marks": "marks",
     "list_page_objects": "objects",
     "list_form_fields": "fields",
+    "list_attachments": "attachments",
+    "search": "hits",
 }
 
 
 def _row_chars(row: dict) -> int:
     return len(json.dumps(row, ensure_ascii=False, separators=(",", ":")))
+
+
+# A walk of any fixture here takes a handful of calls. A progress bug that never reaches the end
+# fails at this count with a message, instead of hanging the run.
+MAX_WALK_CALLS = 1_000
 
 
 def _walk_calls(config: ServerConfig, target: Path, tool: str, extra: dict[str, Any]) -> list[dict]:
@@ -389,13 +405,14 @@ def _walk_calls(config: ServerConfig, target: Path, tool: str, extra: dict[str, 
         doc = await _open(client, target)
         calls: list[dict] = []
         args: dict[str, Any] = {"doc": doc, **extra}
-        while True:
+        for _ in range(MAX_WALK_CALLS):
             result = await client.call_tool(tool, args)
             calls.append(result.structured_content or {})
             token = calls[-1].get("nextCursor")
             if token is None:
                 return calls
             args = {"doc": doc, **extra, "cursor": token}
+        raise AssertionError(f"{tool}: no end to the walk after {MAX_WALK_CALLS} calls")
 
     return _run(config, scenario)
 
@@ -460,6 +477,68 @@ def test_a_budget_of_one_row_still_walks_every_row_in_order(
 
     assert all(len(call[ROW_KEYS[tool]]) == 1 for call in calls[:-1])
     assert _rows(calls, tool) == whole
+
+
+def test_control_characters_are_counted_at_their_escaped_size(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A control character is written as \u00XX in JSON, six characters, so 1,024 of them cost
+    # about 6,100 of the budget: a call holds fewer of them than the same length of letters.
+    folder = tmp_path / "controls" / "allowed"
+    folder.mkdir(parents=True)
+    controls = _notes(folder, fixture_pdf, ["\x01" * 1024] * 12, "controls.pdf")
+    letters = _notes(folder, fixture_pdf, ["a" * 1024] * 12, "letters.pdf")
+    config = ServerConfig(allowed_dirs=(folder,))
+    budget = read_tools.RESULT_CHAR_BUDGET
+
+    control_calls = _walk_calls(config, controls, "list_annotations", {})
+    letter_calls = _walk_calls(config, letters, "list_annotations", {})
+
+    assert len(letter_calls) == 1  # 12 plain kilobytes fit one call
+    assert 1 <= len(control_calls[0]["annotations"]) < len(letter_calls[0]["annotations"])
+    for call in control_calls:
+        rows = call["annotations"]
+        assert len(rows) == 1 or sum(_row_chars(r) for r in rows) <= budget
+    assert sum(_row_chars(r) for r in control_calls[0]["annotations"]) > 5 * 1024
+    assert len(_rows(control_calls, "list_annotations")) == 12
+
+    # A budget below one escaped note: each call still returns exactly one row, and the walk ends.
+    monkeypatch.setattr(read_tools, "RESULT_CHAR_BUDGET", 6_000)
+    one_each = _walk_calls(config, controls, "list_annotations", {})
+    assert [len(call["annotations"]) for call in one_each] == [1] * 12
+
+
+def test_list_attachments_walk_with_a_budget_of_one_row_matches_the_whole(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, target = _open_folder(tmp_path, fixture_pdf, "attachments")
+    whole = _rows(_walk_calls(config, target, "list_attachments", {}), "list_attachments")
+    assert len(whole) == 2
+
+    # The budget fits the larger of the two rows and not both, so the walk splits between them.
+    monkeypatch.setattr(read_tools, "RESULT_CHAR_BUDGET", max(_row_chars(r) for r in whole))
+    calls = _walk_calls(config, target, "list_attachments", {})
+
+    assert [len(call["attachments"]) for call in calls] == [1, 1]
+    assert _rows(calls, "list_attachments") == whole
+
+
+def test_search_walk_with_a_small_budget_matches_the_whole_walk(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # many_pages holds more than 200 "needle" hits, so the unbudgeted walk takes several calls.
+    config, target = _open_folder(tmp_path, fixture_pdf, "many_pages")
+    whole = _rows(_walk_calls(config, target, "search", {"query": "needle"}), "search")
+    assert len(whole) > 200
+
+    monkeypatch.setattr(read_tools, "RESULT_CHAR_BUDGET", 1_500)
+    calls = _walk_calls(config, target, "search", {"query": "needle"})
+
+    assert len(calls) > 2
+    for call in calls:
+        rows = call["hits"]
+        assert len(rows) == 1 or sum(_row_chars(r) for r in rows) <= 1_500
+    assert _rows(calls, "search") == whole
 
 
 def test_500_short_notes_still_come_back_in_200_200_100_rows(
