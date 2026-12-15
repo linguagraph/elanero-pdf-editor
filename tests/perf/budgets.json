@@ -78,6 +78,48 @@
       "note": "PROVISIONAL, trend only (enforce false): the 8000 ms limit is a placeholder, not measured, so the test records samples but does not assert. Record a Windows dev baseline, set the limit to about 2.5x it, then set enforce to true."
     },
     {
+      "id": "M1",
+      "name": "MCP cold start, source tree (spawn to server/discover)",
+      "unit": "ms",
+      "kind": "absolute",
+      "stat": "median of 5",
+      "fixture": null,
+      "limit_ms": 3000,
+      "enforce": true,
+      "baseline_ms": 1160,
+      "baseline_date": "2026-12-12",
+      "baseline_machine": "Ryzen 9 9950X, Windows 11, source tree (docs/mcp/perf.md)",
+      "note": "python -m pdfeditor --mcp to the first server/discover answer, one new process per run (design m6.4.md D91). Limit 2.6x the baseline; the Linux runner factor 1.5 applies."
+    },
+    {
+      "id": "M2",
+      "name": "MCP render_page, page 1 at 150 dpi (perf_mixed_1000)",
+      "unit": "ms",
+      "kind": "absolute",
+      "stat": "median of 5",
+      "fixture": "perf_mixed_1000",
+      "limit_ms": 175,
+      "enforce": true,
+      "baseline_ms": 69,
+      "baseline_date": "2026-12-12",
+      "baseline_machine": "Ryzen 9 9950X, Windows 11, source tree (docs/mcp/perf.md)",
+      "note": "Server started once; one warm-up call, then the median of 5 timed calls (design m6.4.md section 2). Limit 2.5x the baseline; the Linux runner factor 1.5 applies."
+    },
+    {
+      "id": "M3",
+      "name": "MCP get_text, page 1 (perf_mixed_1000)",
+      "unit": "ms",
+      "kind": "absolute",
+      "stat": "median of 5",
+      "fixture": "perf_mixed_1000",
+      "limit_ms": 10,
+      "enforce": true,
+      "baseline_ms": 1.4,
+      "baseline_date": "2026-12-12",
+      "baseline_machine": "Ryzen 9 9950X, Windows 11, source tree (docs/mcp/perf.md)",
+      "note": "Same connection as M2; one warm-up call, then the median of 5 timed calls. Limit is a 7x floor, not 2.5x (design m6.4.md section 3: 2.5x of 1.4 ms is inside runner jitter). The Linux runner factor 1.5 applies."
+    },
+    {
       "id": "W1",
       "name": "First-load gzip bytes (web build)",
       "unit": "bytes",

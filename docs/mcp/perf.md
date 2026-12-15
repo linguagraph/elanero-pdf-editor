@@ -53,7 +53,21 @@ rule (`docs/mcp/design/m3.md` D53) compares with 5 s. The build job prints it th
 
 ## Budget
 
-Decided on 2026-12-13 in [design/m6.4.md](design/m6.4.md): cold start 3000 ms, `render_page`
-175 ms, `get_text` 10 ms (rows M1 to M3 of `tests/perf/budgets.json`, Linux runner x1.5), run
-nightly and on release, never on pull requests. They are not enforced until slice M6.4a adds them;
-M6.4 stays unticked in `docs/mcp/plan.md` until then.
+Decided on 2026-12-13 in [design/m6.4.md](design/m6.4.md) and enforced by rows M1 to M3 of
+`tests/perf/budgets.json` (slice M6.4a):
+
+| Row | Measurement | Limit | Linux runner limit (x1.5) |
+| --- | --- | ---: | ---: |
+| M1 | cold start, spawn to `server/discover` | 3000 ms | 4500 ms |
+| M2 | `render_page`, page 1, 150 dpi | 175 ms | 262 ms |
+| M3 | `get_text`, page 1 | 10 ms | 15 ms |
+
+The limits are about 2.5x the dev baseline above, with a 10 ms floor for `get_text` (design
+section 3). `PDFEDITOR_PERF_FACTOR` scales them; the Linux job sets it to 1.5. The test is
+`tests/benchmarks/test_mcp_budgets.py`, which uses the same driver and timing helper as this script.
+
+They run nightly, on `workflow_dispatch` and on release, on Windows and Linux, never on pull
+requests (the same rule as D1 to D5, design D90). The frozen builds are not budgeted (design D89).
+
+## CI runners
+

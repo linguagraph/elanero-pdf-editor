@@ -27,7 +27,7 @@ from tests.perf.table import (
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = ROOT / "tests" / "benchmarks"
-ID_PATTERN = re.compile(r"^[DW]\d+$")
+ID_PATTERN = re.compile(r"^[DWM]\d+$")
 # Calls that record a metric: name -> index of the positional argument holding the id.
 EMITTERS = {"_check": 1, "perf": 0}
 # Metrics measured by a script, not a Python budget test: W1 is the web build's gzip size, checked
