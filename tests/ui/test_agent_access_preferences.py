@@ -5,6 +5,7 @@ puts valid JSON on the clipboard for each host, and the guide link opens the MCP
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -147,3 +148,208 @@ def test_the_guide_link_opens_the_mcp_page(
     dialog.guide_button.click()
     assert opened == ["mcp/"]
     assert help_module.docs_url("mcp/").endswith("/guide/mcp/")
+
+
+@pytest.mark.skipif(os.path.normcase("A") == "A", reason="folder names compare by case on Windows")
+def test_the_same_folder_with_other_case_is_added_once(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docs = tmp_path / "Docs"
+    docs.mkdir()
+    dialog = _open(qtbot, settings)
+    dialog.agent_switch.setChecked(True)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_args, **_kw: str(docs))
+    dialog._add_folder()
+    monkeypatch.setattr(
+        QFileDialog, "getExistingDirectory", lambda *_args, **_kw: str(docs).swapcase()
+    )
+    dialog._add_folder()
+    assert _folder_paths(dialog) == [str(docs)]  # the first spelling stays
+
+
+def test_a_malformed_settings_file_is_kept_unless_an_agent_setting_changes(
+    qtbot: object, settings: AppSettings, agent_dir: Path
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    path.write_text("{not json", encoding="utf-8")
+    dialog = _open(qtbot, settings)
+    assert "could not be read" in dialog.folder_message.text()
+    dialog.accept()  # a plain OK with no change
+    assert path.read_text(encoding="utf-8") == "{not json"
+
+    dialog = _open(qtbot, settings)
+    dialog.agent_switch.setChecked(True)
+    dialog.accept()  # a changed setting replaces the file
+    assert mcp_settings.load() == McpSettings(enabled=True, folders=())
+
+
+def test_an_invalid_stored_folder_is_removed_on_ok(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({"version": 1, "enabled": True, "folders": [{"path": "relative\\dir"}]}),
+        encoding="utf-8",
+    )
+    warnings: list[str] = []
+    notices: list[str] = []
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "warning", lambda *a, **_kw: warnings.append(str(a[2]))
+    )
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "information", lambda *a, **_kw: notices.append(str(a[2]))
+    )
+    dialog = _open(qtbot, settings)
+    assert _folder_paths(dialog) == ["relative\\dir"]
+    dialog.accept()
+    assert warnings == []
+    assert len(notices) == 1
+    assert "relative\\dir" in notices[0]  # the notice names the folder it removed
+    assert mcp_settings.load() == McpSettings(enabled=True, folders=())
+
+
+def test_switching_agent_access_on_and_off_replaces_an_unreadable_file(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The file says enabled, but it could not be read when Preferences opened.
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"version": 1, "enabled": True, "folders": []}), encoding="utf-8")
+    monkeypatch.setattr(mcp_settings, "load_checked", lambda *_a, **_kw: None)
+    dialog = _open(qtbot, settings)
+    dialog.agent_switch.setChecked(True)
+    dialog.agent_switch.setChecked(False)  # back to the defaults, but a change was made
+    dialog.accept()
+    # Read the file itself: load() goes through the patched load_checked and would hide the result.
+    assert json.loads(path.read_text(encoding="utf-8"))["enabled"] is False
+
+
+def test_an_unreadable_file_with_no_change_is_kept(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    original = json.dumps({"version": 1, "enabled": True, "folders": []})
+    path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(mcp_settings, "load_checked", lambda *_a, **_kw: None)
+    dialog = _open(qtbot, settings)
+    dialog.accept()
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_a_failed_save_shows_the_warning_and_keeps_the_old_file(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    old = json.dumps({"version": 1, "enabled": False, "folders": []})
+    path.write_text(old, encoding="utf-8")
+    dialog = _open(qtbot, settings)
+    dialog.agent_switch.setChecked(True)
+
+    def refuse(*_args: object, **_kw: object) -> None:
+        raise OSError("disk full")
+
+    warnings: list[str] = []
+    monkeypatch.setattr(mcp_settings, "save", refuse)
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "warning", lambda *a, **_kw: warnings.append(str(a[2]))
+    )
+    dialog.accept()
+    assert len(warnings) == 1
+    assert "couldn't be saved" in warnings[0]
+    assert path.read_text(encoding="utf-8") == old
+
+
+def test_a_failed_save_does_not_claim_that_folders_were_removed(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = mcp_settings.settings_path()
+    path.parent.mkdir(parents=True)
+    old = json.dumps({"version": 1, "enabled": True, "folders": [{"path": "relative\\dir"}]})
+    path.write_text(old, encoding="utf-8")
+
+    def refuse(*_args: object, **_kw: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mcp_settings, "save", refuse)
+    warnings: list[str] = []
+    notices: list[str] = []
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "warning", lambda *a, **_kw: warnings.append(str(a[2]))
+    )
+    monkeypatch.setattr(
+        prefs_module.QMessageBox, "information", lambda *a, **_kw: notices.append(str(a[2]))
+    )
+    dialog = _open(qtbot, settings)
+    dialog.accept()
+    assert len(warnings) == 1
+    assert notices == []
+    assert path.read_text(encoding="utf-8") == old
+
+
+def test_the_folder_limit_refuses_a_33rd_folder(
+    qtbot: object,
+    settings: AppSettings,
+    agent_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dialog = _open(qtbot, settings)
+    dialog.agent_switch.setChecked(True)
+    for index in range(mcp_settings.MAX_FOLDERS):
+        dialog._append_folder(Folder(path=str(tmp_path / f"f{index}")))
+
+    def must_not_open(*_args: object, **_kw: object) -> str:
+        raise AssertionError("the dialog must not open at the limit")
+
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", must_not_open)
+    dialog._add_folder()
+    assert dialog.folder_table.rowCount() == mcp_settings.MAX_FOLDERS
+    assert str(mcp_settings.MAX_FOLDERS) in dialog.folder_message.text()
+
+
+def test_remove_ignores_a_current_row_that_is_not_highlighted(
+    qtbot: object, settings: AppSettings, agent_dir: Path, tmp_path: Path
+) -> None:
+    dialog = _open(qtbot, settings)
+    dialog._append_folder(Folder(path=str(tmp_path / "kept")))
+    dialog.folder_table.setCurrentCell(0, 0)
+    dialog.folder_table.clearSelection()  # the current row stays, the highlight goes
+    dialog._remove_folder()
+    assert dialog.folder_message.text() == "Select a folder to remove."
+    assert _folder_paths(dialog) == [str(tmp_path / "kept")]
+
+
+def test_remove_with_no_selection_shows_a_hint(
+    qtbot: object, settings: AppSettings, agent_dir: Path, tmp_path: Path
+) -> None:
+    dialog = _open(qtbot, settings)
+    dialog._append_folder(Folder(path=str(tmp_path / "kept")))
+    dialog.folder_table.clearSelection()
+    dialog.folder_table.setCurrentCell(-1, -1)
+    dialog._remove_folder()
+    assert dialog.folder_message.text() == "Select a folder to remove."
+    assert _folder_paths(dialog) == [str(tmp_path / "kept")]

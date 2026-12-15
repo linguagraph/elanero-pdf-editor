@@ -58,6 +58,12 @@ paths (those starting with `\\`) are refused, and the page says why.
 Elanero keeps the list in its own settings file. The list is read when the assistant starts Elanero,
 so a change applies the next time that assistant starts it.
 
+If the settings file cannot be read, the page says so and shows the defaults (agent access off, no
+folders). The file is kept until you change an agent setting. When you click **OK**, a folder that
+can no longer be used (for example, one that was edited by hand into a network or relative path) is
+removed from the list. When the save succeeds, the page names each folder it removed. If the settings
+cannot be saved, the file is left as it was, and the page says so without naming any removal.
+
 ## Copying the configuration
 
 **Copy configuration for…** on the same page copies the setting for Claude Desktop, Claude Code or
