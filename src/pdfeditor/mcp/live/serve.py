@@ -24,7 +24,13 @@ from pdfeditor.mcp.activity import clean_client
 from pdfeditor.mcp.core import ClientInfo, ToolOutcome
 from pdfeditor.mcp.errors import ProtocolFault, ToolError
 from pdfeditor.mcp.live.host import LiveHost
-from pdfeditor.mcp.live.pipe import FrameError, LivePipeServer, PeerCheck, PipeError
+from pdfeditor.mcp.live.pipe import (
+    FrameError,
+    LivePipeServer,
+    PeerCheck,
+    PipeClosed,
+    PipeError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -168,7 +174,13 @@ class LiveServe:
                 # A refused hello: the agent was told, and the window waits for the next agent.
                 conn.close()
                 conn = None
-                self._server.create()  # the pipe instance is spent once its connection closes
+                try:
+                    self._server.create()  # the pipe instance is spent once its connection closes
+                except PipeError as exc:
+                    log.warning(
+                        "live serve: the pipe could not listen again (%s)", type(exc).__name__
+                    )
+                    raise
         except PipeError:  # Stop closed the pipe, or the agent went away: the share is over
             pass
         except Exception as exc:  # a bug or a frame the host cannot take: end, with no detail
@@ -184,6 +196,12 @@ class LiveServe:
             # Not a JSON object. The pipe has already closed this connection, so the agent sees
             # the close, not a refusal frame; the window still listens for the next agent.
             log.warning("live serve: the agent's first frame is not a JSON object")
+            return None
+        except PipeClosed:
+            if self._stopping.is_set():  # Stop closed the wait: the share is over
+                raise
+            # The agent connected and left before its hello: the window keeps listening.
+            log.warning("live serve: the agent left before its hello")
             return None
         version = frame.get("v")
         # ``True == 1`` in Python, so a boolean version is refused explicitly.

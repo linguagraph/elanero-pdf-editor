@@ -264,6 +264,22 @@ class FakeServer:
         return None
 
 
+class QueueServer:
+    """Hands out the given connections one after another, like agents arriving in turn."""
+
+    def __init__(self, conns: list[FakeConn]) -> None:
+        self._conns = list(conns)
+
+    def create(self) -> None:
+        return None
+
+    def accept(self) -> FakeConn:
+        return self._conns.pop(0)
+
+    def close(self) -> None:
+        return None
+
+
 def _wait_until(predicate: Callable[[], bool]) -> None:
     deadline = time.monotonic() + 10
     while not predicate():
@@ -305,6 +321,28 @@ def test_stop_lets_the_running_call_answer_then_sends_ended_and_closes(
     assert ends == ["stopped"]
     with pytest.raises(LiveEnded):
         host.call("get_metadata", {"doc": host.handle}).result(timeout=10)
+
+
+def test_an_agent_that_leaves_before_its_hello_does_not_end_the_share(
+    shared: tuple[LiveHost, DocumentSession, Path],
+) -> None:
+    host, session, _folder = shared
+    silent = FakeConn()
+    silent.leave()  # connects, then goes away before sending any frame
+    agent = FakeConn()
+    ends: list[str] = []
+    serve = LiveServe(
+        host, session, pipe_name="unused", server=QueueServer([silent, agent]), on_end=ends.append
+    )
+    serve.start()
+    agent.push({"op": "hello", "v": 1, "client": "Test host"})
+    _wait_until(lambda: len(agent.sent) == 1)
+    assert agent.sent[0]["doc"] == host.handle  # the next agent is served
+    assert ends == []  # the share has not ended
+    serve.stop()
+    serve.join(10)
+    assert agent.sent[-1] == {"op": "ended", "reason": "stopped"}
+    assert ends == ["stopped"]
 
 
 def test_the_gate_applies_inside_the_frame_loop(
@@ -446,6 +484,8 @@ def test_a_first_frame_that_is_not_an_object_does_not_end_the_share(
     first = connect_pipe(real_pipe)
     body = b"[1, 2, 3]"  # valid JSON, but an array: the framing closes the connection
     first.write_bytes(struct.pack(">I", len(body)) + body)
+    # Not racy: the server still reads the buffered frame after the client has closed, so the
+    # framing error is what the serve thread sees, whichever side closes first.
     first.close()
     second = _connect_when_listening(real_pipe)
     try:
