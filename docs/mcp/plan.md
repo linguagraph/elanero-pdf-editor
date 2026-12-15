@@ -148,7 +148,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 - [x] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config). _(M4.1a #965, M4.1b PR #986)_
 - [x] M4.2 Activity log (tool, file name, result code, time; no document text). _(M4.2a #969, M4.2b PR #989)_
-- [ ] M4.3 Live document mode (design note first).
+- [ ] M4.3 Live document mode (design note first). _(partial: M4.3a #972 pipe, M4.3b #984 and #991 app-side host, and M4.3c #998 relay merged; M4.3d window integration and M4.4 pending)_
 - [ ] M4.4 Confirmation for destructive calls in live mode.
 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
@@ -160,11 +160,17 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 ### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M3 to M5 (M2 deferred)
 
 - [ ] M6.1 Security review `docs/mcp/security-review.md`.
-- [ ] M6.2 Adversarial fixtures. _(partial: fixtures, the 1,024-character field cap with the `truncated` signal, and cut-form name resolution done; a per-call character budget for lists and outlines is a follow-up, not in this slice)_
-- [ ] M6.3 Conformance suite in CI (nightly and release). _(v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
-- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: measured in docs/mcp/perf.md; budget decided in [design/m6.4.md](design/m6.4.md), implementation slice M6.4a pending)_
+- [x] M6.2 Adversarial fixtures. _(#997: fixtures, the 1,024-character field cap with the `truncated` signal, and cut-form name resolution; the per-call budget is a follow-up, see "M6 follow-ups")_
+- [ ] M6.3 Conformance suite in CI (nightly and release). _(partial: suite and workflow merged in #992; the workflow has not yet run on GitHub. v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
+- [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: budgets M1 to M3 merged in #999 (M6.4a), decided in [design/m6.4.md](design/m6.4.md) (#993); the Linux run on main has not passed yet: the last `test-linux` runs on main failed, on a8b6634a, and none has run since the #995 skip fix)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting.
 - [ ] M6.6 Release.
+
+M6 follow-ups (recorded, not planned as slices yet):
+
+- Web tool descriptions say a cut string is named in `truncated` (`get_metadata`, `get_outline`, `get_page_info`, `list_attachments`, and the list tools), but the web handler in `web/app/src/webmcp/readTools.ts` sends `truncated` only for document text, annotations, marks and page objects (#997).
+- MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document`. This is pre-existing and not fixed (#997).
+- A per-call size budget for list results is open: a list or outline call can still carry 200 rows of 1,024-character strings (about 600 KB for `list_annotations`). A budget changes the cursor walk (#997 residual risk; design/m0.md section 4).
 
 ## Decisions
 
