@@ -22,6 +22,7 @@ from pdfeditor.actions.base import (
     StaleObject,
     ensure_idle,
     execute_all,
+    resolve_cut,
 )
 from pdfeditor.core.commands import SetOutlineCommand
 from pdfeditor.core.session import DocumentSession
@@ -116,7 +117,8 @@ def _entry(
     tree: list[OutlineItem], index: int, expect_title: str
 ) -> tuple[OutlinePath, OutlineItem]:
     path, item = _path_at(tree, index)
-    if item.title != expect_title:
+    # A title over FIELD_LIMIT is sent back cut, as get_outline shows it (design 2.9).
+    if item.title != resolve_cut(expect_title, [item.title]):
         raise StaleObject("The bookmarks changed since they were read. Reload them.")
     return path, item
 

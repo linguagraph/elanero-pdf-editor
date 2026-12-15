@@ -6,7 +6,7 @@ carry a stable ``code`` that the web maps to a message (W1.3 §2).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -16,6 +16,11 @@ from pdfeditor.engine.base import Document
 
 T = TypeVar("T")
 R = TypeVar("R")
+
+# The longest document string (a title, a name, a comment's text) that a tool result carries. A
+# longer one is cut to this many characters and flagged; a name sent back in that cut form still
+# finds the full value (``resolve_cut``). The MCP server imports it from here (design m1.md 2.9).
+FIELD_LIMIT = 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,16 +115,41 @@ def snapshot[R](session: DocumentSession, label: str, op: Callable[[Document], R
     return results[-1]
 
 
+def resolve_cut(given: str, names: Iterable[str]) -> str:
+    """The full value of ``given`` when it is the cut form of one of ``names``, else ``given``.
+
+    A result cuts a document string to ``FIELD_LIMIT`` characters and flags it, so a host that
+    reads a name and sends it back sends the cut form. A value of exactly that length is taken
+    as the full value when a name equals it, or when exactly one longer name starts with it. Two
+    or more such names are ``InvalidArgs``: the caller cannot say which one it meant.
+    """
+    if len(given) != FIELD_LIMIT:
+        return given
+    matches: set[str] = set()
+    for name in names:
+        if name == given:
+            return given
+        if len(name) > FIELD_LIMIT and name.startswith(given):
+            matches.add(name)
+    if len(matches) > 1:
+        raise InvalidArgs("ambiguous name", reason="ambiguous_name")
+    return matches.pop() if matches else given
+
+
 def current_name(doc: Document, page: int, name: str) -> str:
     """The name a comment known by ``name`` has now on ``page``.
 
     A full save gives every unnamed comment a real /NM (issue #168), so a ref made before the
-    save still names the comment through the engine's rename map. Call with the session lock
-    held; a page index that is out of range is left for the caller's own check.
+    save still names the comment through the engine's rename map. A name sent back in the cut
+    form that a list result carries is resolved against the page's names first. Call with the
+    session lock held; a page index that is out of range is left for the caller's own check.
     """
     if not name or not 0 <= page < doc.page_count:
         return name
-    return doc.page(page).current_annotation_name(name)
+    engine_page = doc.page(page)
+    if len(name) == FIELD_LIMIT:  # only a cut-length name can be a cut form
+        name = resolve_cut(name, [a.name for a in engine_page.annotations()])
+    return engine_page.current_annotation_name(name)
 
 
 def plural(n: int, word: str = "Page") -> str:

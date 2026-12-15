@@ -6,9 +6,8 @@ Handlers are named by dotted path in the catalogue and resolved on the first cal
 
 from __future__ import annotations
 
+from pdfeditor.actions.base import FIELD_LIMIT
 from pdfeditor.mcp.core import CallContext, ToolOutcome
-
-TITLE_LIMIT = 1024  # characters; a longer title is cut and title_truncated is set
 
 
 def open_document(ctx: CallContext) -> ToolOutcome:
@@ -20,8 +19,8 @@ def open_document(ctx: CallContext) -> ToolOutcome:
         "doc": entry.handle,
         "file_name": entry.source.name,
         "pages": info.page_count,
-        "title": title[:TITLE_LIMIT],  # document content: labelled untrusted in M1.3a
-        "title_truncated": len(title) > TITLE_LIMIT,
+        "title": title[:FIELD_LIMIT],  # document content: labelled untrusted in M1.3a
+        "title_truncated": len(title) > FIELD_LIMIT,
         "encrypted": False,
         "has_forms": info.has_forms,
         "has_signatures": info.has_signatures,

@@ -194,6 +194,10 @@ def open_document(source: Path | bytes, password: str | PasswordCallback | None)
 PAGE_OBJECT_LIMIT = 64
 
 
+# The deepest outline level whose style flags are read through PyMuPDF (see _outline_entries).
+OUTLINE_EXTEND_DEPTH = 1000
+
+
 class MuDocument:
     def __init__(
         self,
@@ -398,12 +402,45 @@ class MuDocument:
         else:
             self._fz.del_xml_metadata()
 
+    def _outline_entries(self) -> list[tuple[int, str, int, dict[str, Any]]]:
+        """The outline as ``get_toc(simple=False)`` gives it, depth first, without recursion.
+
+        PyMuPDF's get_toc recurses once per level, so a hostile file with a deep outline makes it
+        raise RecursionError. The same items are walked here with an explicit stack (design m1.md
+        2.7, M6.2). The bold, italic, colour and collapse flags come from PyMuPDF's own
+        ``_extend_toc_items``, which get_toc calls on the same list in the same order. Past
+        OUTLINE_EXTEND_DEPTH levels that helper is skipped (its own walk is not iterative either),
+        so a very deep outline keeps its titles and destinations but not those flags.
+        """
+        fz = self._fz
+        fz.init_doc()
+
+        def live(item: Any) -> bool:
+            return item is not None and bool(item.this.m_internal)
+
+        entries: list[list[Any]] = []  # [level, title, page, link]; PyMuPDF extends them in place
+        stack: list[tuple[int, Any]] = [(1, fz.outline)]
+        while stack:
+            level, item = stack.pop()
+            if not live(item):
+                continue
+            title = item.title or " "
+            page = -1
+            if not item.is_external and item.uri:
+                page = item.page + 1 if item.page != -1 else fz.resolve_link(item.uri)[0] + 1
+            info = pymupdf.utils.getLinkDict(item, fz)
+            entries.append([level, title, page, info])
+            stack.append((level, item.next))  # siblings after this item's subtree
+            stack.append((level + 1, item.down))  # its children first
+        deepest = max((entry[0] for entry in entries), default=0)
+        if fz.is_pdf and deepest <= OUTLINE_EXTEND_DEPTH:  # its own walk is recursive in C too
+            fz._extend_toc_items(entries)
+        return [(e[0], e[1], e[2], e[3]) for e in entries]
+
     def outline(self) -> list[OutlineItem]:
         roots: list[OutlineItem] = []
         stack: list[tuple[int, OutlineItem]] = []
-        for entry in self._fz.get_toc(simple=False):
-            level, title, page_no = int(entry[0]), str(entry[1]), int(entry[2])
-            info: dict[str, Any] = entry[3] if len(entry) > 3 else {}
+        for level, title, page_no, info in self._outline_entries():
             item = OutlineItem(title=title)
             if info.get("kind") == pymupdf.LINK_URI:
                 item.uri = info.get("uri")

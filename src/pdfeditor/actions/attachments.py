@@ -22,6 +22,7 @@ from pdfeditor.actions.base import (
     StaleObject,
     ensure_idle,
     execute_command,
+    resolve_cut,
     snapshot,
 )
 from pdfeditor.actions.security import SIGNED
@@ -134,7 +135,10 @@ def remove(session: DocumentSession, args: RemoveAttachment) -> ActionResult[Non
     ensure_idle(session)
     with session.lock:
         _refuse_signed(session.document, REMOVE_SIGNED_REFUSED)
-        if args.name not in {f.name for f in session.document.embedded_files()}:
+        names = [f.name for f in session.document.embedded_files()]
+        # A name sent back in the cut form a list result carries is the full name (design 2.9).
+        name = resolve_cut(args.name, names)
+        if name not in names:
             raise StaleObject(MISSING)
-    snapshot(session, LABEL_REMOVE, lambda doc: doc.remove_embedded_file(args.name))
+    snapshot(session, LABEL_REMOVE, lambda doc: doc.remove_embedded_file(name))
     return ActionResult(LABEL_REMOVE, None)
