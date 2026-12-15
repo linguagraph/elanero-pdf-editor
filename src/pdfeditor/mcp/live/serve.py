@@ -68,12 +68,30 @@ def session_info(session: DocumentSession) -> dict[str, Any]:
     }
 
 
+def _malformed(frame: dict[str, Any]) -> dict[str, Any] | None:
+    """The error frame for a frame that is not a well-formed call, or None. Fixed text only:
+    nothing from the frame is echoed back, and the share goes on after it."""
+    call_id = frame.get("id")
+    if isinstance(call_id, bool) or not isinstance(call_id, int):
+        call_id = None
+    if (
+        frame.get("op") == "call"
+        and call_id is not None
+        and isinstance(frame.get("tool"), str)
+        and isinstance(frame.get("args"), dict)
+    ):
+        return None
+    return {"id": call_id, "error": {"code": "INVALID_ARGS", "reason": "frame", "data": {}}}
+
+
 def answer(
     host: LiveHost, info: dict[str, Any], frame: dict[str, Any], client: ClientInfo | None = None
 ) -> dict[str, Any]:
     """The window's answer to one frame: the hello answer, or the result of one call."""
-    if frame["op"] == "hello":
+    if frame.get("op") == "hello":
         return {**info, "doc": host.handle}
+    if (malformed := _malformed(frame)) is not None:
+        return malformed
     try:
         # No timeout: a call may run a long action, and Stop lets it finish (design 4.5).
         outcome: ToolOutcome = host.call(frame["tool"], frame["args"], client).result()
@@ -141,9 +159,16 @@ class LiveServe:
     def _run(self) -> None:
         conn: _Conn | None = None
         try:
-            conn = self._server.accept()
-            info, client = self._hello(conn)
-            self._frames(conn, info, client)
+            while not self._stopping.is_set():
+                conn = self._server.accept()
+                hello = self._hello(conn)
+                if hello is not None:
+                    self._frames(conn, *hello)
+                    break
+                # A refused hello: the agent was told, and the window waits for the next agent.
+                conn.close()
+                conn = None
+                self._server.create()  # the pipe instance is spent once its connection closes
         except PipeError:  # Stop closed the pipe, or the agent went away: the share is over
             pass
         except Exception as exc:  # a bug or a frame the host cannot take: end, with no detail
@@ -151,12 +176,14 @@ class LiveServe:
         finally:
             self._end(conn)
 
-    def _hello(self, conn: _Conn) -> tuple[dict[str, Any], ClientInfo]:
+    def _hello(self, conn: _Conn) -> tuple[dict[str, Any], ClientInfo] | None:
+        """The hello answer and the agent's client name, or None when the hello is refused."""
         frame = conn.recv(stop=self._stopping.is_set)
         if frame.get("op") != "hello" or frame.get("v") != PROTOCOL_VERSION:
             log.warning("live serve: the agent's hello is not valid")
-            conn.send({"error": "LIVE_UNAVAILABLE", "reason": "refused"})
-            raise PipeError("hello refused")
+            with contextlib.suppress(PipeError):
+                conn.send({"error": "LIVE_UNAVAILABLE", "reason": "refused"})
+            return None
         info = session_info(self._session)  # on this thread: the GUI never reads the document
         conn.send(answer(self._host, info, {"op": "hello"}))
         return info, ClientInfo(client_name=clean_client(frame.get("client")))

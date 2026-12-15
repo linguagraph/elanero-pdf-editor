@@ -8,7 +8,9 @@ the wire shape the agent sees. The Windows pipe itself is exercised by the round
 from __future__ import annotations
 
 import shutil
+import sys
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -20,10 +22,17 @@ from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp.core import ToolOutcome
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.live.host import LiveEnded, LiveHost
-from pdfeditor.mcp.live.pipe import PipeClosed
+from pdfeditor.mcp.live.pipe import (
+    PIPE_PREFIX,
+    PipeClosed,
+    PipeConnection,
+    PipeUnavailable,
+    connect_pipe,
+)
 from pdfeditor.mcp.live.serve import LiveServe, answer, session_info
 
 pytestmark = pytest.mark.desktop_only
+needs_windows = pytest.mark.skipif(sys.platform != "win32", reason="named pipes are Windows only")
 
 
 @pytest.fixture
@@ -105,6 +114,23 @@ def test_a_replacing_save_as_is_refused_and_the_file_is_unchanged(
     assert error["code"] == "NOT_SUPPORTED"
     assert error["reason"] == "needs_confirmation"
     assert other.read_bytes() == before
+    assert session.undo_stack.version == version
+
+
+def test_save_as_onto_the_shared_documents_own_file_is_refused(
+    shared: tuple[LiveHost, DocumentSession, Path],
+) -> None:
+    host, session, _folder = shared
+    _rotate(host)  # an unsaved edit: a save over the source would overwrite it
+    assert session.path is not None
+    before = session.path.read_bytes()
+    version = session.undo_stack.version
+
+    error = _refusal(host, "save_as", {"doc": host.handle, "path": str(session.path)})
+
+    assert error["code"] == "NOT_SUPPORTED"
+    assert error["reason"] == "needs_confirmation"
+    assert session.path.read_bytes() == before
     assert session.undo_stack.version == version
 
 
@@ -317,6 +343,85 @@ def test_an_agent_that_leaves_ends_the_share_without_ended(
     assert all(frame.get("op") != "ended" for frame in conn.sent)
     assert conn.closed
     assert ends == ["closed"]
+
+
+@pytest.fixture
+def real_pipe() -> str:
+    """A pipe name no other process uses, so parallel tests never share one."""
+    return f"{PIPE_PREFIX}serve-{uuid.uuid4().hex}"
+
+
+def _ask(conn: PipeConnection, frame: dict[str, Any]) -> dict[str, Any]:
+    conn.send(frame)
+    return conn.recv()
+
+
+def _connect_when_listening(name: str) -> PipeConnection:
+    """Connect, retrying while the window is between two pipe instances (a refused hello)."""
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            return connect_pipe(name)
+        except PipeUnavailable:
+            assert time.monotonic() < deadline, "the window did not listen again"
+            time.sleep(0.01)
+
+
+@needs_windows
+def test_a_share_over_a_real_pipe_reads_survives_a_bad_frame_refuses_a_gate_and_stops(
+    shared: tuple[LiveHost, DocumentSession, Path], real_pipe: str
+) -> None:
+    host, session, _folder = shared
+    ends: list[str] = []
+    serve = LiveServe(host, session, pipe_name=real_pipe, on_end=ends.append)
+    serve.start()
+    agent = connect_pipe(real_pipe)
+    try:
+        agent.send({"op": "hello", "v": 1, "client": "Test host"})
+        assert agent.recv()["doc"] == host.handle
+        read = {"doc": host.handle}
+        ok = _ask(agent, {"id": 1, "op": "call", "tool": "get_metadata", "args": read})
+        assert ok["id"] == 1 and "ok" in ok
+        bad = _ask(agent, {"id": 2, "op": "call", "tool": 5, "args": {}})
+        assert bad == {"id": 2, "error": {"code": "INVALID_ARGS", "reason": "frame", "data": {}}}
+        again = _ask(agent, {"id": 3, "op": "call", "tool": "get_metadata", "args": read})
+        assert "ok" in again, "the share survives a malformed frame"
+        gated = _ask(
+            agent,
+            {"id": 4, "op": "call", "tool": "redaction_apply", "args": {**read, "marks": []}},
+        )
+        assert gated["error"]["code"] == "NOT_SUPPORTED"
+        assert gated["error"]["reason"] == "needs_confirmation"
+        serve.stop()
+        assert agent.recv() == {"op": "ended", "reason": "stopped"}
+    finally:
+        agent.close()
+        serve.join(10)
+    assert ends == ["stopped"]
+
+
+@needs_windows
+def test_a_refused_hello_is_answered_and_the_window_listens_again(
+    shared: tuple[LiveHost, DocumentSession, Path], real_pipe: str
+) -> None:
+    host, session, _folder = shared
+    ends: list[str] = []
+    serve = LiveServe(host, session, pipe_name=real_pipe, on_end=ends.append)
+    serve.start()
+    first = connect_pipe(real_pipe)
+    first.send({"op": "hello", "v": 2, "client": "Test host"})
+    assert first.recv() == {"error": "LIVE_UNAVAILABLE", "reason": "refused"}
+    first.close()
+    second = _connect_when_listening(real_pipe)
+    try:
+        second.send({"op": "hello", "v": 1, "client": "Test host"})
+        assert second.recv()["doc"] == host.handle
+        serve.stop()
+        assert second.recv() == {"op": "ended", "reason": "stopped"}
+    finally:
+        second.close()
+        serve.join(10)
+    assert ends == ["stopped"]
 
 
 def test_session_info_is_the_hello_answer_fields(
