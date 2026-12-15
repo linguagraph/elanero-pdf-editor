@@ -42,6 +42,27 @@ The portable one-file `Elanero.exe` is not supported for agent access. It unpack
 start, which takes about 5 seconds, and when an assistant stops it, it can leave that unpacked copy
 (about 240 MB) in your `%TEMP%` folder. It still works, but use one of the copies above.
 
+Each copy differs in where the program lives:
+
+- **The bundle** (`.mcpb`, for Claude Desktop) is its own copy of Elanero. Store updates do not change
+  it, and a new bundle does not change the Store app.
+- **The installer** puts Elanero in the folder its dialog offers: your user folder by default, or a
+  folder for all users if you choose that. The program path stays the same after an upgrade, so the
+  configuration you copied keeps working.
+- **The Microsoft Store version** runs with the same file access as the installer, but it is packaged.
+  Use the path that `--mcp-config` prints (the execution alias), not a path under
+  `C:\Program Files\WindowsApps`.
+
+Limits we know of:
+
+- The Store version refuses folders inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and
+  folders that contain them, such as your user profile. This is a precaution: Windows may send a Store
+  app's writes there to a private copy. We have not verified whether that happens for `%TEMP%`. The
+  installer and the one-file build do not refuse them.
+- We have not yet run the Store version with Claude Desktop or VS Code on a Windows machine with the
+  package installed. Until that run is recorded, check that the assistant starts Elanero and that a
+  saved file appears in the folder you chose.
+
 ## Turning agent access on and choosing folders
 
 Agent access is off until you turn it on. Open **Edit ▸ Preferences…**, choose **Agent access**, and
@@ -232,6 +253,11 @@ Two cases change the settings:
 - **Microsoft Store version:** Elanero prints its execution alias, `%LOCALAPPDATA%\Microsoft\WindowsApps\Elanero.exe`,
   because the Store's install folder changes with every update. If Elanero warns that the alias is
   missing, turn it on under Settings, then Apps, then Advanced app settings, then App execution aliases.
+  The Store version refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`),
+  and a folder that contains them, such as your user profile. This is a precaution: Windows may send
+  a Store app's writes there to a private copy, so a saved file might not show up where you and the
+  assistant look. Pick a folder such as Documents instead. See
+  [Which copy of Elanero to use](#which-copy-of-elanero-to-use).
 - **One-file build:** Elanero prints a warning with the settings, because the one-file build is not
   supported for agent access (see [Which copy of Elanero to use](#which-copy-of-elanero-to-use)). The
   settings still work, but use the installed Elanero or the bundle instead.

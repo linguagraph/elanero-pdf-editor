@@ -173,6 +173,22 @@ def test_no_folder_means_the_documents_folder(
     assert args[-2:] == ["--allow-dir", str(documents)]
 
 
+def test_packaged_default_documents_folder_in_appdata_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The default folder gets the same packaged AppData rule as a given one (D52): a snippet must
+    not name a folder the server would refuse at start."""
+    _source_run(monkeypatch)
+    local = tmp_path / "Local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setattr(bundle, "is_packaged", lambda: True)
+    monkeypatch.setattr(mcp_config, "_documents_folder", lambda: local / "Temp" / "docs")
+    code, out = _run(capsys, "--mcp-config", "claude-desktop")
+    assert code == 2
+    assert out == ""
+
+
 def test_relative_folder_is_a_usage_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

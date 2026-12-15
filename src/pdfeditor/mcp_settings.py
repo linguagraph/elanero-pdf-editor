@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from pdfeditor import bundle
 from pdfeditor.core.paths import data_dir
 
 log = logging.getLogger(__name__)
@@ -52,11 +53,73 @@ def settings_path() -> Path:
 def folder_problem(value: str) -> str | None:
     """Why ``value`` cannot be a shared folder, or None when it can. The reason is a fixed phrase,
     never the value: the path can be a user's private folder name (m4.md 2.1)."""
+    problem = shape_problem(value)
+    if problem is not None or not bundle.is_packaged():
+        return problem
+    if _under_app_data(value):
+        return "inside AppData, which the Microsoft Store version redirects"
+    if _contains_app_data(value):
+        return "a parent of AppData, which the Microsoft Store version redirects"
+    return None
+
+
+def shape_problem(value: str) -> str | None:
+    """The rules every build applies: a plain absolute local path, not a placeholder. A stored value
+    that fails only the packaged AppData rule is kept by :func:`save`, and the server skips it."""
     if value.startswith(_PLACEHOLDER_PREFIX):
         return "an unexpanded placeholder"
     if "\0" in value or value.startswith(NAMESPACE_PREFIXES) or not os.path.isabs(value):
         return "not an absolute local path"
     return None
+
+
+def _forms(path: str) -> set[str]:
+    """Both spellings of a folder, normcased: the text as given and the real folder, with junctions,
+    symbolic links and 8.3 short names resolved. A junction or ``PROGRA~1`` names the same folder
+    without its text, so both are compared (m3.md D52)."""
+    return {os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))}
+
+
+def _app_data_roots() -> list[str]:
+    """%LOCALAPPDATA% and %APPDATA%. When one is unset the user profile's default stands in, so the
+    check never passes silently for want of a variable."""
+    try:
+        home = Path.home()
+    except RuntimeError:  # no profile to fall back on: only the variables can answer
+        home = None
+    roots: list[str] = []
+    for name, sub in (("LOCALAPPDATA", ("Local",)), ("APPDATA", ("Roaming",))):
+        value = os.environ.get(name)
+        if value:
+            roots.append(value)
+        elif home is not None:
+            roots.append(str(home.joinpath("AppData", *sub)))
+    return roots
+
+
+def _under_app_data(value: str) -> bool:
+    """True when ``value`` lies under %LOCALAPPDATA% or %APPDATA%, by text or by real location. The
+    Store build redirects writes there into the package's own folder (core/paths.py
+    ``visible_path``), so a file saved there would not appear where the host and the user look
+    (m3.md 7.1, D52). %TEMP% lies under %LOCALAPPDATA%, so it is refused with it; whether Windows
+    redirects Temp for packaged apps is not verified, and refusing it is the safe side."""
+    targets = _forms(value)
+    for root in _app_data_roots():
+        for root_form in _forms(root):
+            if any(Path(target).is_relative_to(root_form) for target in targets):
+                return True
+    return False
+
+
+def _contains_app_data(value: str) -> bool:
+    """True when ``value`` is a parent of AppData, such as the user profile. Sharing it would let an
+    agent write into AppData below it, so it is refused too."""
+    targets = _forms(value)
+    for root in _app_data_roots():
+        for root_form in _forms(root):
+            if any(Path(root_form).is_relative_to(target) for target in targets):
+                return True
+    return False
 
 
 def _parse(data: object) -> McpSettings:
@@ -111,11 +174,13 @@ def load_checked(path: Path | None = None) -> McpSettings | None:
 def save(settings: McpSettings, path: Path | None = None) -> None:
     """Write ``settings`` with a temporary file in the same folder, then replace the old file, so a
     crash leaves either the old or the new file (m4.md 2.1). Refuses what :func:`load` would
-    refuse, so a saved file always loads."""
+    refuse, so a saved file always loads. A stored folder that is only refused by the packaged
+    AppData rule is still written: turning the switch off must always persist, and the server skips
+    that folder at start (mcp/stdio.py) with the same rule."""
     if len(settings.folders) > MAX_FOLDERS:
         raise ValueError("too many folders")
     for folder in settings.folders:
-        if folder_problem(folder.path) is not None:
+        if shape_problem(folder.path) is not None:
             raise ValueError("a folder is not an absolute local path")
     target = settings_path() if path is None else path
     payload = {
