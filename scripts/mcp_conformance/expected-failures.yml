@@ -1,0 +1,68 @@
+# Expected failures of the Elanero MCP server against the official conformance suite (M6.3).
+#
+# Read by `conformance server --expected-failures` in .github/workflows/mcp-conformance.yml. Each
+# entry is one check, written `scenario:check-id`, with its reason. A whole-scenario entry would also
+# excuse that scenario's other checks (its MUST checks included), so every entry names one check.
+# A failing or warning check that is not listed fails the run (a regression). For a scenario in the
+# 2026-07-28 requirement set, a listed check that now passes also fails the run (a stale entry:
+# remove it). Scenarios outside that set are never evaluated; their entries are for visibility only.
+#
+# The suite's fixtures are not part of Elanero and are not faked: its test tools (test_*), test://
+# resources and x-mcp-header tools exist only in the reference fixture, so every scenario that needs
+# them fails here by design. The features below are not offered by the server (m1.md 2.1: "No
+# prompts, logging, completions, sampling, roots or skills"; the tasks extension is not offered).
+# A check that is not in this file is a real requirement the server meets.
+
+server:
+  # --- Fixture tools and resources of the suite (not Elanero features) ---
+  - tools-call-simple-text:tools-call-simple-text # needs the fixture tool test_simple_text
+  - tools-call-image:tools-call-image # needs the fixture tool test_image_content
+  - tools-call-audio:tools-call-audio # needs the fixture tool test_audio_content
+  - tools-call-embedded-resource:tools-call-embedded-resource # needs the fixture tool test_embedded_resource
+  - tools-call-mixed-content:tools-call-mixed-content # needs the fixture tool test_multiple_content_types
+  - tools-call-error:tools-call-error # needs the fixture tool test_error_handling
+  - tools-call-with-progress:tools-call-with-progress # needs the fixture tool test_tool_with_progress
+  - resources-read-text:resources-read-text # needs the fixture resource test:// URIs
+  - resources-read-binary:resources-read-binary # needs the fixture resource test:// URIs
+  - resources-templates-read:resources-templates-read # needs the fixture resource template
+  - json-schema-2020-12:json-schema-2020-12-tool-found # not scored (pending): needs the fixture tool json_schema_2020_12_tool
+  - input-required-result-basic-elicitation:sep-2322-elicitation-incomplete # needs the fixture tool test_input_required_result_elicitation
+  - input-required-result-basic-sampling:sep-2322-sampling-incomplete # needs the fixture tool test_input_required_result_sampling
+  - input-required-result-basic-list-roots:sep-2322-list-roots-incomplete # needs the fixture tool test_input_required_result_list_roots
+  - input-required-result-request-state:sep-2322-request-state-incomplete # needs the fixture tool test_input_required_result_request_state
+  - input-required-result-multiple-input-requests:sep-2322-multiple-inputs-incomplete # needs the fixture tool test_input_required_result_multiple_inputs
+  - input-required-result-multi-round:sep-2322-multi-round-r1 # needs the fixture tool that returns an InputRequiredResult
+  - input-required-result-non-tool-request:sep-2322-non-tool-incomplete # needs a non-tool request the fixture server answers
+  - input-required-result-result-type:sep-2322-result-type-included # needs the fixture tool test_input_required_result_elicitation
+  - input-required-result-tampered-state:sep-2322-reject-tampered-state # needs the InputRequiredResult prerequisite above
+  - input-required-result-capability-check:sep-2322-respect-client-capabilities # needs the fixture tool test_input_required_result_capabilities
+  - input-required-result-missing-input-response:sep-2322-missing-response-rerequests # needs the fixture tool test_input_required_result_elicitation (the server answers a wrong inputResponses key with a normal result, so this is not a server gap)
+  - input-required-result-ignore-extra-params:sep-2322-ignore-unexpected-params # needs the fixture tool test_input_required_result_elicitation (the server ignores unknown extra params, so this is not a server gap)
+  - server-stateless:sep-2575-server-rejects-undeclared-capability # needs the fixture tool test_missing_capability
+  - server-stateless:sep-2575-missing-capability-http-400 # needs the fixture tool test_missing_capability
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream # needs the fixture tool test_streaming_elicitation
+  - server-stateless:sep-2575-server-no-log-without-loglevel # needs the fixture tool test_logging_tool
+  - http-custom-header-server-validation:sep-2243-server-no-xmcp-tool # not scored (pending): needs a tool with x-mcp-header annotations (none in Elanero)
+
+  # --- SHOULD requirements the server misses (a WARNING, not a failure, but the baseline counts it) ---
+  - sep-2164-resource-not-found:sep-2164-data-uri # SHOULD: the error for an unknown resource has no data.uri (resources.py)
+
+  # --- Features the server does not offer (m1.md 2.1: no prompts, completions, logging) ---
+  - prompts-list:prompts-list # prompts are not offered in v1
+  - prompts-get-simple:prompts-get-simple # prompts are not offered in v1
+  - prompts-get-with-args:prompts-get-with-args # prompts are not offered in v1
+  - prompts-get-embedded-resource:prompts-get-embedded-resource # prompts are not offered in v1
+  - prompts-get-with-image:prompts-get-with-image # prompts are not offered in v1
+  - caching:sep-2549-prompts-list-caching-hints # prompts are not offered in v1
+  - completion-complete:completion-complete # completions are not offered in v1
+
+  # --- Tasks extension (SEP-2663), not offered; run for visibility, not scored ---
+  - tasks-lifecycle # not offered: tasks extension
+  - tasks-capability-negotiation # not offered: tasks extension
+  - tasks-wire-fields # not offered: tasks extension
+  - tasks-request-state-removal # not offered: tasks extension
+  - tasks-mrtr-input # not offered: tasks extension
+  - tasks-request-headers # not offered: tasks extension
+  - tasks-dispatch-and-envelope # not offered: tasks extension
+  - tasks-required-task-error # not offered: tasks extension
+  - tasks-mrtr-composition # not offered: tasks extension

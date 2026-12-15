@@ -1,0 +1,100 @@
+name: MCP conformance (nightly and release, not required)
+
+# The official MCP conformance suite (@modelcontextprotocol/conformance, pinned in
+# scripts/mcp_conformance/package.json) against the Elanero MCP server (docs/mcp/plan.md M6.3).
+# It runs the 2026-07-28 requirement set (core scenarios; sep-2640 is deferred) against the server
+# over Streamable HTTP. The server speaks stdio, so scripts/mcp_conformance_http.py serves the same
+# server object on 127.0.0.1 for the run; that script is test-only and is not shipped.
+#
+# Expected gaps are listed with reasons in scripts/mcp_conformance/expected-failures.yml. A new
+# failure, or a listed check that starts passing, fails this run. Nothing here is a required check
+# (AGENTS.md): it runs on a nightly schedule and on each release tag, and never gates a pull request.
+
+on:
+  schedule:
+    - cron: "20 5 * * *"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-conformance:
+    name: MCP conformance (2026-07-28 requirements, expected failures listed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned Node version
+        id: versions
+        run: echo "node=$(jq -r .node web/spike/versions.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.versions.outputs.node }}
+
+      - name: Install the pinned conformance suite (exact, from the lockfile, no install scripts)
+        working-directory: scripts/mcp_conformance
+        run: npm ci --ignore-scripts
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install the mcp extra (the server and its SDK)
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install -e ".[mcp]"
+
+      - name: Start the HTTP adapter for the server (loopback, test-only)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mcp-conformance/allow"
+          .venv/bin/python scripts/mcp_conformance_http.py --port 8765 \
+            --allow-dir "$RUNNER_TEMP/mcp-conformance/allow" \
+            > "$RUNNER_TEMP/mcp-conformance/adapter.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/mcp-conformance/adapter.pid"
+          for _ in $(seq 1 60); do
+            if curl -s -o /dev/null -X POST http://127.0.0.1:8765/mcp \
+                -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+                -d '{"jsonrpc":"2.0","id":0,"method":"ping"}'; then
+              echo "The adapter answers on 127.0.0.1:8765"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error title=mcp-conformance::the adapter did not start" >&2
+          cat "$RUNNER_TEMP/mcp-conformance/adapter.log" >&2
+          exit 1
+
+      - name: Run the conformance suite (2026-07-28 requirements, expected failures)
+        working-directory: scripts/mcp_conformance
+        run: |
+          set -o pipefail
+          ./node_modules/.bin/conformance server \
+            --url http://127.0.0.1:8765/mcp \
+            --requirements 2026-07-28 \
+            --expected-failures expected-failures.yml \
+            -o "$RUNNER_TEMP/mcp-conformance/results" \
+            | tee "$RUNNER_TEMP/mcp-conformance/suite.txt"
+
+      - name: Stop the adapter
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/mcp-conformance/adapter.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/mcp-conformance/adapter.pid")" 2>/dev/null || true
+          fi
+
+      - name: Upload the suite output and the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-conformance
+          path: ${{ runner.temp }}/mcp-conformance
+          if-no-files-found: warn
+          retention-days: 14
