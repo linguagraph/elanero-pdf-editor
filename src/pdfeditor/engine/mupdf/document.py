@@ -193,8 +193,17 @@ def _low_level_handler(doc: Any) -> str | None:
     return mu.pdf_to_name(name) if name.m_internal else None
 
 
-def _ask_for_password(doc: Any, ask: PasswordCallback) -> str:
-    """Unlock the low-level document with the callback's candidates, as _authenticate does."""
+# A visit budget for the outline walk. A /Next tail shared by many branches is reached at each
+# depth it can be reached at, so the work is not bounded by the object count alone. A 1,000-level
+# outline with 50 siblings per level is 50,000 visits; the budget is ten times that.
+MAX_OUTLINE_VISITS = 500_000
+
+
+def _ask_for_password(doc: Any, ask: PasswordCallback) -> str | None:
+    """The candidate that unlocks the low-level document, or None when the callback gives up.
+
+    The caller raises PasswordRequired, so the raise happens after ``doc`` has left the frame.
+    """
     mu = pymupdf.mupdf
     for attempt in range(1, MAX_PASSWORD_ATTEMPTS + 1):
         candidate = ask(attempt)
@@ -202,41 +211,101 @@ def _ask_for_password(doc: Any, ask: PasswordCallback) -> str:
             break
         if mu.pdf_authenticate_password(doc, candidate):
             return candidate
-    raise PasswordRequired("document is password protected")
+    return None
 
 
-def _refuse_deep_outline(doc: Any) -> None:
-    """Walk the outline's /First and /Next links with an explicit stack, as MuPDF's loader does,
-    and refuse a chain deeper than OUTLINE_MAX_DEPTH levels.
+def _repeats(nodes: list[tuple[int, int]], last: int) -> bool:
+    """Whether an object number repeats on the path from visit ``last`` back to the root."""
+    numbers: list[int] = []
+    index = last
+    while index >= 0:
+        num, index = nodes[index][0], nodes[index][1]
+        if num:  # a direct object (0) cannot form a cycle
+            numbers.append(num)
+    return len(set(numbers)) < len(numbers)
+
+
+def _outline_refusal(doc: Any) -> str | None:
+    """Walk the outline's /First and /Next links with an explicit stack, as MuPDF's loader does.
+
+    Returns why the outline must be refused, or None: "cycle" when the /First chain loops back on
+    itself, "deep" when it nests past OUTLINE_MAX_DEPTH, "budget" when the walk exceeds
+    MAX_OUTLINE_VISITS. The MuPDF objects live only in this frame, which is gone on return.
 
     An object is walked again only when it is reached deeper than before. That ends a /Next loop
-    (the walk does not go deeper), and a /First loop reaches the limit, where MuPDF would overflow
-    too. A damaged outline ends the walk without a refusal: pymupdf's own loader ignores one.
+    (the walk does not go deeper). A damaged outline ends the walk without a refusal: pymupdf's own
+    loader ignores one.
     """
     mu = pymupdf.mupdf
     deepest: dict[int, int] = {}  # object number -> the deepest level it was reached at
+    # One entry per visit: its object number (0 for a direct object) and its parent visit's index.
+    nodes: list[tuple[int, int]] = []
     try:
         root = mu.pdf_dict_gets(mu.pdf_trailer(doc), "Root")
         outlines = mu.pdf_dict_gets(root, "Outlines")
-        stack: list[tuple[int, Any]] = [(1, mu.pdf_dict_gets(outlines, "First"))]
+        stack: list[tuple[int, Any, int]] = [(1, mu.pdf_dict_gets(outlines, "First"), -1)]
         while stack:
-            depth, item = stack.pop()
+            depth, item, parent = stack.pop()
             if not item.m_internal:
                 continue
-            if depth > OUTLINE_MAX_DEPTH:
-                raise OutlineTooDeep(
-                    f"the file's bookmarks are nested more than {OUTLINE_MAX_DEPTH:,} levels "
-                    "deep, so it can't be opened safely"
-                )
             num = mu.pdf_to_num(item)
             if num:
                 if deepest.get(num, 0) >= depth:
                     continue
                 deepest[num] = depth
-            stack.append((depth, mu.pdf_dict_gets(item, "Next")))  # siblings after this subtree
-            stack.append((depth + 1, mu.pdf_dict_gets(item, "First")))  # its children first
+            if len(nodes) >= MAX_OUTLINE_VISITS:
+                return "budget"
+            nodes.append((num, parent))
+            here = len(nodes) - 1
+            if depth > OUTLINE_MAX_DEPTH:
+                return "cycle" if _repeats(nodes, here) else "deep"
+            stack.append((depth, mu.pdf_dict_gets(item, "Next"), parent))  # siblings after this
+            stack.append((depth + 1, mu.pdf_dict_gets(item, "First"), here))  # children first
     except _MUPDF_OPEN_ERRORS:
         log.debug("the outline could not be walked; the open below decides")
+    return None
+
+
+def _low_level_verdict(doc: Any, password: str | PasswordCallback | None) -> tuple[str | None, Any]:
+    """Unlock the low-level document if needed, then look for an outline refusal.
+
+    Returns (refusal, password to open with). A refusal is "password" when the callback gave up,
+    or one of the reasons _outline_refusal gives. None means the open below decides.
+    """
+    mu = pymupdf.mupdf
+    used = password
+    if mu.pdf_needs_password(doc):
+        if _low_level_handler(doc) not in (None, "Standard"):
+            return None, password  # _open_fz refuses this handler before it asks for a password
+        if password is None:
+            return None, password  # _authenticate raises PasswordRequired
+        if isinstance(password, str):
+            if not mu.pdf_authenticate_password(doc, password):
+                return None, password  # _authenticate reports the wrong password
+        else:
+            candidate = _ask_for_password(doc, password)
+            if candidate is None:
+                return "password", password
+            used = candidate
+    return _outline_refusal(doc), used
+
+
+def _low_level_check(
+    source: Path | bytes, password: str | PasswordCallback | None
+) -> tuple[str | None, Any]:
+    """_low_level_verdict for the file, with every MuPDF error turned into a verdict.
+
+    The low-level document is local to this frame, so no exception leaves it alive.
+    """
+    try:
+        doc = _low_level_open(source)
+    except Exception:
+        # pymupdf.open reads the file the same way and reports the error through _open_fz.
+        return None, password
+    try:
+        return _low_level_verdict(doc, password)
+    except _MUPDF_OPEN_ERRORS:
+        return "damaged", password
 
 
 def _check_outline_depth(
@@ -248,26 +317,30 @@ def _check_outline_depth(
     low-level document here is returned, so a callback is asked once per attempt. Otherwise the
     caller's value comes back, and the open below reports what it cannot do (a wrong password, an
     unsupported security handler, damage).
+
+    The refusals are raised here, after the MuPDF objects are gone: an exception's traceback keeps
+    its frames' locals alive, and a MuPDF object freed outside ENGINE_LOCK can corrupt the heap.
     """
-    mu = pymupdf.mupdf
-    try:
-        doc = _low_level_open(source)
-    except Exception:
-        # pymupdf.open reads the file the same way and reports the error through _open_fz.
-        return password
-    used = password
-    if mu.pdf_needs_password(doc):
-        if _low_level_handler(doc) not in (None, "Standard"):
-            return password  # _open_fz refuses this handler before it asks for a password
-        if password is None:
-            return password  # _authenticate raises PasswordRequired
-        if isinstance(password, str):
-            if not mu.pdf_authenticate_password(doc, password):
-                return password  # _authenticate reports the wrong password
-        else:
-            used = _ask_for_password(doc, password)
-    _refuse_deep_outline(doc)
-    return used
+    refusal, used = _low_level_check(source, password)
+    if refusal is None:
+        return used
+    if refusal == "damaged":
+        raise OpenError(_DAMAGED_MESSAGE)
+    if refusal == "password":
+        raise PasswordRequired("document is password protected")
+    if refusal == "cycle":
+        raise OutlineTooDeep(
+            "the file's bookmarks loop back on themselves, so it can't be opened safely"
+        )
+    if refusal == "budget":
+        raise OutlineTooDeep(
+            "the file's bookmarks are too many or too tangled to check, "
+            "so it can't be opened safely"
+        )
+    raise OutlineTooDeep(
+        f"the file's bookmarks are nested more than {OUTLINE_MAX_DEPTH:,} levels deep, "
+        "so it can't be opened safely"
+    )
 
 
 def open_document(source: Path | bytes, password: str | PasswordCallback | None) -> MuDocument:
