@@ -11,6 +11,7 @@ from pdfeditor.core.session import DocumentSession
 from pdfeditor.services.fonts import FontCatalog
 from pdfeditor.ui.view.document_view import DocumentView
 from pdfeditor.ui.view.renderer import TileRenderer
+from tests.renderer_threads import leaked_renderer_threads, live_renderer_threads
 
 
 @pytest.fixture(autouse=True)
@@ -160,3 +161,17 @@ def fake_printers(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     )
     monkeypatch.setattr("pdfeditor.ui.printing.printer_for", printer_for)
     return asked
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_tile_renderer(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Fail the test that leaves a TileRenderer worker running (see tests/renderer_threads.py)."""
+    before = live_renderer_threads()
+    yield
+    leaked = leaked_renderer_threads(before)
+    if leaked:
+        pytest.fail(
+            f"{request.node.nodeid} left a tile-renderer thread running: "
+            "a TileRenderer was not shut down",
+            pytrace=False,
+        )

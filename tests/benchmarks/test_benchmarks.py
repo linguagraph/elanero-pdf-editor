@@ -66,12 +66,14 @@ def test_search_whole_document(benchmark, large) -> None:
 
 
 @pytest.mark.gui
-def test_view_first_paint_and_scroll(qtbot, benchmark, large) -> None:
+def test_view_first_paint_and_scroll(qtbot, benchmark, large, request) -> None:
     from pdfeditor.ui.view.document_view import DocumentView
     from pdfeditor.ui.view.renderer import TileRenderer
     from tests.ui.conftest import wait_rendered
 
+    # No parent, so nothing else shuts the worker down: stop it even if an assert fails.
     renderer = TileRenderer(RenderCache[QImage](128 * 1024 * 1024))
+    request.addfinalizer(renderer.shutdown)
     s = DocumentSession.open(large)
 
     def first_paint() -> DocumentView:

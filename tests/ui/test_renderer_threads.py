@@ -18,6 +18,7 @@ from pdfeditor.core.render_cache import RenderCache, TileKey
 from pdfeditor.engine.base import ColorMode, RenderRequest, RenderResult
 from pdfeditor.model.geometry import Matrix
 from pdfeditor.ui.view.renderer import TileRenderer
+from tests.renderer_threads import leaked_renderer_threads, live_renderer_threads
 
 pytestmark = [pytest.mark.gui, pytest.mark.desktop_only]
 
@@ -156,3 +157,16 @@ def test_shutdown_stops_the_worker_thread(renderer: TileRenderer) -> None:
     assert not thread.is_alive()
     renderer.request(_key(1), Matrix.identity(), None)  # ignored after shutdown
     assert not renderer.is_pending(_key(1))
+
+
+def test_leak_check_reports_a_renderer_thread_left_running() -> None:
+    before = live_renderer_threads()
+    stop = threading.Event()
+    thread = threading.Thread(target=stop.wait, name="tile-renderer", daemon=True)
+    thread.start()
+    try:
+        assert leaked_renderer_threads(before, grace=0.05) == [thread]
+    finally:
+        stop.set()
+        thread.join()
+    assert leaked_renderer_threads(before, grace=0.05) == []
