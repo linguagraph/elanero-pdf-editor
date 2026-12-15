@@ -16,6 +16,7 @@ import logging
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
+from dataclasses import replace
 from typing import Any
 
 from pdfeditor.core.commands.base import Command
@@ -24,7 +25,7 @@ from pdfeditor.core.jobs import CancelToken
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp.catalogue import TOOLS, ToolDef, visible
-from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore, ToolOutcome
+from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore, NeedConfirmation, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.tools import action_tools
 
@@ -32,6 +33,10 @@ log = logging.getLogger(__name__)
 
 _DETACH = "close_document"  # ends the agent's share instead of closing the window's document
 _UNDOING = frozenset({"undo", "redo"})
+# D92: the calls that need the user's click (D82). Until M4.4 asks in the window, a live handle
+# is refused them before the engine lock, so nothing changes. M4.4 deletes this set and the
+# NeedConfirmation mapping in _run, and asks instead.
+_NEEDS_CONFIRM = frozenset({"redaction_apply", "pages_delete", "save"})
 
 
 class LiveEnded(ToolError):
@@ -124,6 +129,8 @@ class LiveHost:
     def _run(self, name: str, arguments: dict[str, Any], client: ClientInfo) -> ToolOutcome:
         if self._ended:
             raise LiveEnded()
+        if name in _NEEDS_CONFIRM:  # D92: refused before the lock, nothing is read or changed
+            raise ToolError("NOT_SUPPORTED", "needs_confirmation")  # before the filter: a long tool
         tool = self._tools.get(name)
         if tool is not None and not live_tool(tool):
             raise ToolError("NOT_SUPPORTED", "live")
@@ -135,20 +142,29 @@ class LiveHost:
             self._ended = True
             self._release()
             return ToolOutcome({"closed": True}, text="Detached. The document stays open.")
-        stack = self._session.undo_stack
+        # D93: a replacing save_as or export can ask for form elicitation; the window cannot
+        # answer yet, so the question below is refused, not reported as a missing capability.
+        client = replace(client, elicitation_form=True)
         with ENGINE_LOCK:  # the engine lock covers the check and the call: no interleaving
-            if name in _UNDOING:
-                command = stack.top if name == "undo" else stack.next_redo
-                if command is not None and not self._is_agent(command):
-                    raise ToolError("REFUSED", "not_agent_change")
-                return self._core.call_tool(name, arguments, client, NO_PROGRESS, CancelToken())
-            before = stack.top
-            stack.seal()  # the agent's command never merges into the user's (D77)
             try:
-                return self._core.call_tool(name, arguments, client, NO_PROGRESS, CancelToken())
-            finally:
-                stack.seal()  # and the user's next command never merges into it
-                self._remember(before)
+                return self._locked(name, arguments, client)
+            except NeedConfirmation:  # D92: the same refusal as the gate, with nothing written
+                raise ToolError("NOT_SUPPORTED", "needs_confirmation") from None
+
+    def _locked(self, name: str, arguments: dict[str, Any], client: ClientInfo) -> ToolOutcome:
+        stack = self._session.undo_stack
+        if name in _UNDOING:
+            command = stack.top if name == "undo" else stack.next_redo
+            if command is not None and not self._is_agent(command):
+                raise ToolError("REFUSED", "not_agent_change")
+            return self._core.call_tool(name, arguments, client, NO_PROGRESS, CancelToken())
+        before = stack.top
+        stack.seal()  # the agent's command never merges into the user's (D77)
+        try:
+            return self._core.call_tool(name, arguments, client, NO_PROGRESS, CancelToken())
+        finally:
+            stack.seal()  # and the user's next command never merges into it
+            self._remember(before)
 
     def _is_agent(self, command: Command) -> bool:
         return any(item is command for item in self._agent_commands)

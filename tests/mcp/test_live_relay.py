@@ -38,8 +38,8 @@ from pdfeditor.mcp.live.pipe import (
     PipeUnavailable,
 )
 from pdfeditor.mcp.live.relay import LiveRelay
+from pdfeditor.mcp.live.serve import answer, session_info
 from tests.mcp.harness import mcp_client
-from tests.mcp.live_window import answer, session_info
 
 pytestmark = pytest.mark.desktop_only
 
