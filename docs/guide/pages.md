@@ -53,6 +53,10 @@ are joined in the order shown in the list. You can:
 - Enter the password of a file that is protected, so its pages can be used.
 - Keep the bookmarks of each file, merged into one outline.
 
+The outline of a combined file can be at most 1,000 levels deep. If a file's bookmarks are nested
+deeper, combining with **Add a bookmark for each file** on is refused before any page is copied, and
+a message names that file; turn the option off to combine it without bookmarks.
+
 To use only some pages of a PDF, type them in its **Pages** box. Use commas between items and
 dashes for spans: `1-3, 5` takes pages 1 to 3 and page 5, `8-` takes page 8 to the end, and `-4`
 takes pages 1 to 4. `all`, or an empty box, takes every page, and `;` works like `,`. The pages
