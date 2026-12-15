@@ -2150,6 +2150,24 @@ def generate_fonts() -> None:
     print("generated fonts/")
 
 
+def adversarial_wide_rows() -> None:
+    # 300 sticky notes on page 1, each with a 2,000-character name, contents and author, and a
+    # 2,000-character page-label prefix on all 300 pages. Every row is long, so a list call must
+    # stop at RESULT_CHAR_BUDGET and resume (design m6-followups 3.2).
+    doc = pymupdf.open()
+    for _ in range(300):
+        doc.new_page(width=A4.width, height=A4.height)
+    for number in range(300):
+        annot = doc[0].add_text_annot((72, 72), f"{number:04d}" + "c" * 1996)
+        annot.set_info(title="a" * 2000)
+        doc.xref_set_key(annot.xref, "NM", f"({number:04d}" + "q" * 1996 + ")")
+    doc.set_page_labels([{"startpage": 0, "prefix": "L" * 2000, "style": "", "firstpagenum": 1}])
+    _save(doc, "adversarial_wide_rows.pdf")
+
+
+GENERATORS["adversarial_wide_rows"] = adversarial_wide_rows
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-large", action="store_true", help="skip the 1000-page fixture")
