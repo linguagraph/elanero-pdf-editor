@@ -87,11 +87,12 @@ def fixture_pdf(fixtures_dir: Path):
 
 
 @pytest.fixture(autouse=True)
-def _collect_garbage_under_engine_lock():
+def _collect_garbage_under_engine_lock(request: pytest.FixtureRequest):
     yield
-    from pdfeditor.core.engine_lock import collect
+    # PDFEDITOR_GC_TRACE=<file> turns on the two-pass trace for issue #985 (tests/gc_trace.py).
+    from tests.gc_trace import collect_after_test
 
-    collect()
+    collect_after_test(request.node.nodeid)
 
 
 @pytest.fixture
