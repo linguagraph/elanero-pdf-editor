@@ -73,6 +73,7 @@ def test_the_production_table_holds_only_the_lifecycle_tools() -> None:
     assert [tool.name for tool in TOOLS] == [
         "open_document",
         "close_document",
+        "open_live_document",  # M4.3c: the window's shared document, with the lifecycle tools
         "list_documents",
         "get_page_info",
         "get_text",

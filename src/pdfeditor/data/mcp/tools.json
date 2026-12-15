@@ -77,8 +77,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "file_name": {
@@ -156,8 +156,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "refs": {
@@ -237,8 +237,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "note": {
@@ -273,8 +273,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "xfdf_path": {
@@ -386,8 +386,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "kind": {
@@ -448,8 +448,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "parent": {
@@ -551,8 +551,8 @@
             ]
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "field": {
@@ -615,8 +615,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "ref": {
@@ -656,8 +656,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "filename": {
@@ -687,8 +687,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "name": {
@@ -721,8 +721,8 @@
             "type": "boolean"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -777,8 +777,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "keep_proportion": {
@@ -935,8 +935,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "page": {
@@ -1102,8 +1102,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "page": {
@@ -1166,8 +1166,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "objects": {
@@ -1225,8 +1225,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "object": {
@@ -1385,8 +1385,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "object": {
@@ -1477,8 +1477,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "options": {
@@ -1538,8 +1538,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "metadata": {
@@ -1568,8 +1568,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "format": {
@@ -1621,8 +1621,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "dpi": {
@@ -1679,8 +1679,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "out_path": {
@@ -1723,8 +1723,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -1755,8 +1755,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -1787,8 +1787,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -1828,8 +1828,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -1869,8 +1869,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -1910,8 +1910,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -1959,8 +1959,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -1991,8 +1991,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "page": {
@@ -2028,8 +2028,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -2082,8 +2082,8 @@
             "$ref": "#/$defs/Color"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "opacity": {
@@ -2258,8 +2258,8 @@
             "type": "boolean"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "file_name": {
@@ -2314,8 +2314,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "kind": {
@@ -2446,8 +2446,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -2530,8 +2530,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "languages": {
@@ -2596,6 +2596,23 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Open the shared document"
+      },
+      "description": "Open the document an Elanero window shares with agents. Returns a live doc handle for the other document tools; the user can stop sharing at any time.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "open_live_document",
+      "title": "Open the shared document"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Optimize to file"
       },
@@ -2604,8 +2621,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "out_path": {
@@ -2663,8 +2680,8 @@
             "type": "boolean"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "expect_after": {
@@ -2718,8 +2735,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "expect_title": {
@@ -2753,8 +2770,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "expect_title": {
@@ -2804,8 +2821,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "expect_title": {
@@ -2842,8 +2859,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "expect_title": {
@@ -2893,8 +2910,8 @@
             "type": "number"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "left": {
@@ -2965,8 +2982,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3003,8 +3020,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3036,8 +3053,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3072,8 +3089,8 @@
             "type": "integer"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "like_page": {
@@ -3117,8 +3134,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3165,8 +3182,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "label": {
@@ -3200,8 +3217,8 @@
             "type": "integer"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3238,8 +3255,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3283,8 +3300,8 @@
             "type": "integer"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -3351,8 +3368,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "rules": {
@@ -3384,8 +3401,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "padding": {
@@ -3469,8 +3486,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "marks": {
@@ -3650,8 +3667,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "style": {
@@ -3698,8 +3715,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "marks": {
@@ -3772,8 +3789,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "fill": {
@@ -3835,8 +3852,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -3861,8 +3878,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "dpi": {
@@ -3898,8 +3915,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -3924,8 +3941,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "path": {
@@ -3967,8 +3984,8 @@
             "type": "string"
           },
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "pages": {
@@ -4012,8 +4029,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },
@@ -4038,8 +4055,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           },
           "max_bytes": {
@@ -4109,8 +4126,8 @@
         "additionalProperties": false,
         "properties": {
           "doc": {
-            "description": "The doc handle that open_document returned.",
-            "pattern": "^doc_[A-Za-z0-9_-]+$",
+            "description": "The doc handle that open_document or open_live_document returned.",
+            "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
             "type": "string"
           }
         },

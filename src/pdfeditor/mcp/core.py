@@ -34,6 +34,7 @@ from pdfeditor.mcp.paths import FilePolicy
 
 if TYPE_CHECKING:
     from pdfeditor.mcp import ServerConfig
+    from pdfeditor.mcp.live.relay import LiveRelay
 
 log = logging.getLogger(__name__)
 
@@ -175,10 +176,19 @@ class McpCore:
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-engine")
         self._last_collect = float("-inf")
         self._running: str | None = None
+        self._relay: LiveRelay | None = None  # the agent's live document, if open (M4.3c)
 
     def running_tool(self) -> str | None:
         """The tool whose handler is running, or None. The shutdown deadline reads it (m3 2.3)."""
         return self._running
+
+    @property
+    def live(self) -> LiveRelay | None:
+        return self._relay
+
+    def attach_live(self, relay: LiveRelay) -> None:
+        """Route the live handle's calls to ``relay`` (design 4.2). Set by open_live_document."""
+        self._relay = relay
 
     def list_tools(self) -> list[dict[str, Any]]:
         """Every tool, sorted by name, so two servers built alike answer with identical bytes."""
@@ -193,7 +203,16 @@ class McpCore:
         token: CancelToken,
         answer: Answer | None = None,
     ) -> Future[ToolOutcome]:
-        """Run :meth:`call_tool` on the engine worker. The SDK adapter awaits the future."""
+        """Run :meth:`call_tool` on the engine worker. The SDK adapter awaits the future. A call on
+        the live handle goes to the relay's own thread instead, so a wait on the user never blocks
+        file tools (design 4.2)."""
+        relay = self._relay
+        if (
+            relay is not None
+            and isinstance(arguments, Mapping)
+            and arguments.get("doc") == relay.handle
+        ):
+            return relay.submit(name, arguments, client, token)
         return self._worker.submit(self._run, name, arguments, client, sink, token, answer)
 
     def call_tool(
@@ -212,18 +231,8 @@ class McpCore:
         :class:`NeedConfirmation` is raised by a handler that must ask first (step 6).
         """
         self.handles.sweep()  # idle clean documents expire before any call (design 2.7)
-        tool = self._tools.get(name)
-        if tool is None or not self._visible(tool):  # step 1: malformed params, not a tool error
-            raise ProtocolFault(INVALID_PARAMS, f"Unknown tool: {name}")
-        if ClientNeed.ELICITATION_FORM in tool.client_needs and not client.elicitation_form:
-            raise ProtocolFault(  # step 2: refused before any argument is read (D1)
-                MISSING_CLIENT_CAPABILITY,
-                "The client must declare form elicitation for this tool.",
-                {"requiredCapabilities": {"elicitation": {"form": {}}}},
-            )
-        args = dict(arguments or {})
         try:
-            self._validate(tool, args)  # step 3
+            tool, args = self.admit(name, arguments, client)  # steps 1 to 3
             # A call cancelled while it waited for the worker, or before its handler began, never
             # starts: an action would otherwise change the document with no response (design 2.13).
             token.check()
@@ -244,8 +253,28 @@ class McpCore:
         log.info("tool %s: ok", name)
         return outcome
 
+    def admit(
+        self, name: str, arguments: Mapping[str, Any] | None, client: ClientInfo
+    ) -> tuple[ToolDef, dict[str, Any]]:
+        """Steps 1 to 3 of design 2.3: the tool exists, the client may use it, the arguments are
+        valid. It touches no handle, so the live relay can run it off the engine worker."""
+        tool = self._tools.get(name)
+        if tool is None or not self._visible(tool):  # step 1: malformed params, not a tool error
+            raise ProtocolFault(INVALID_PARAMS, f"Unknown tool: {name}")
+        if ClientNeed.ELICITATION_FORM in tool.client_needs and not client.elicitation_form:
+            raise ProtocolFault(  # step 2: refused before any argument is read (D1)
+                MISSING_CLIENT_CAPABILITY,
+                "The client must declare form elicitation for this tool.",
+                {"requiredCapabilities": {"elicitation": {"form": {}}}},
+            )
+        args = dict(arguments or {})
+        self._validate(tool, args)  # step 3
+        return tool, args
+
     def close(self) -> None:
         """Stop the worker after the running call, then collect garbage under the lock."""
+        if self._relay is not None:
+            self._relay.close()
         self._worker.shutdown(wait=True, cancel_futures=True)
         self.handles.close_all()
         if self.config.activity is not None:

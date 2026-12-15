@@ -43,6 +43,7 @@ _TOKEN_USER = 1
 _SDDL_REVISION_1 = 1
 _ERROR_PIPE_CONNECTED = 535
 _ERROR_IO_PENDING = 997
+_ERROR_FILE_NOT_FOUND = 2
 _INVALID_HANDLE = V(-1).value  # as ctypes returns it (unsigned)
 _NOT_SHARED = "live document is not shared or is busy"
 _POLL_MS = 200
@@ -57,6 +58,10 @@ class PipeError(Exception): ...
 class PipeUnavailable(PipeError): ...
 
 
+class PipeBusy(PipeUnavailable):
+    """The pipe exists but its one instance is taken: another agent is connected (M4.3c)."""
+
+
 class PipeRefused(PipeError): ...
 
 
@@ -69,6 +74,12 @@ class FrameError(PipeError): ...
 def pipe_name(user_sid: str, session_id: int) -> str:
     """The pipe name for one user in one Windows session (design 4.3)."""
     return f"{PIPE_PREFIX}{user_sid}-{session_id}"
+
+
+def local_pipe_name() -> str:
+    """The pipe of this process's user and session: both ends compute the same name (design 4.3)."""
+    _require_windows()
+    return pipe_name(*_process_identity(os.getpid()))
 
 
 def _require_windows() -> None:
@@ -122,6 +133,7 @@ def _kernel32() -> Any:
             "CreateFileW": (V, [W, D, D, V, D, D, V]),
             "CreateEventW": (V, [V, B, B, W]),
             "WaitForSingleObject": (D, [V, D]),
+            "PeekNamedPipe": (B, [V, V, D, PD, PD, PD]),
             "ReadFile": (B, [V, V, D, V, V]),
             "WriteFile": (B, [V, V, D, V, V]),
             "GetOverlappedResult": (B, [V, V, PD, B]),
@@ -231,13 +243,17 @@ class PipeConnection:
             raise FrameError("frame too large")
         self.write_bytes(_HEADER.pack(len(body)) + body)
 
-    def recv(self) -> dict[str, Any]:
-        """Read one frame. An oversize or malformed frame closes the connection (design 4.3)."""
-        (size,) = _HEADER.unpack(self._read_exact(_HEADER.size))
+    def recv(self, stop: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Read one frame. An oversize or malformed frame closes the connection (design 4.3).
+
+        ``stop`` is polled while the read waits (see :func:`_overlapped`). When it returns True the
+        read is cancelled and ``PipeClosed`` is raised; the caller decides whether to close.
+        """
+        (size,) = _HEADER.unpack(self._read_exact(_HEADER.size, stop))
         if size > MAX_FRAME:
             self.close()
             raise FrameError("frame too large")
-        body = self._read_exact(size)
+        body = self._read_exact(size, stop)
         try:
             frame = json.loads(body.decode("utf-8"))
         except (ValueError, RecursionError):  # bad UTF-8, bad JSON, or nested past the parser
@@ -259,11 +275,21 @@ class PipeConnection:
                     raise PipeClosed("pipe closed")
                 done += moved
 
-    def _read_exact(self, size: int) -> bytes:
+    def alive(self) -> bool:
+        """Whether the far end still has the pipe open and sent nothing. A peek fails once the
+        window closes its end. Unread data means the window said something unasked: its ``ended``
+        frame (design 4.5, sent before the close), so the share is over either way."""
+        if self._handle is None:
+            return False
+        avail = D(0)
+        ok = _kernel32().PeekNamedPipe(self._handle, None, 0, None, ctypes.byref(avail), None)
+        return bool(ok) and avail.value == 0
+
+    def _read_exact(self, size: int, stop: Callable[[], bool] | None = None) -> bytes:
         handle, buf = self._live_handle(), ctypes.create_string_buffer(size)
         base, read, done = ctypes.addressof(buf), _kernel32().ReadFile, 0
         while done < size:
-            moved = _overlapped(handle, read, handle, base + done, size - done, None)
+            moved = _overlapped(handle, read, handle, base + done, size - done, None, stop=stop)
             if moved == 0:
                 self.close()
                 raise PipeClosed("pipe closed")
@@ -378,7 +404,10 @@ def connect_pipe(
     _require_windows()
     k = _kernel32()
     if not k.WaitNamedPipeW(name, timeout_ms):
-        raise PipeUnavailable(_NOT_SHARED)
+        # No pipe at all means no window is sharing; a pipe that stays taken means one is busy.
+        if _GET_LAST_ERROR() == _ERROR_FILE_NOT_FOUND:
+            raise PipeUnavailable(_NOT_SHARED)
+        raise PipeBusy(_NOT_SHARED)
     handle = k.CreateFileW(
         name, _GENERIC_READ_WRITE, 0, None, _OPEN_EXISTING, _OVERLAPPED | _SQOS_IDENTIFICATION, None
     )

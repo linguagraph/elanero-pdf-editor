@@ -57,8 +57,8 @@ _PATH: dict[str, Any] = {
 }
 _DOC: dict[str, Any] = {
     "type": "string",
-    "pattern": "^doc_[A-Za-z0-9_-]+$",
-    "description": "The doc handle that open_document returned.",
+    "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
+    "description": "The doc handle that open_document or open_live_document returned.",
 }
 _NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
 _PAGES: dict[str, Any] = {
@@ -159,6 +159,15 @@ TOOLS: tuple[ToolDef, ...] = (
             "required": ["doc"],
             "additionalProperties": False,
         },
+    ),
+    ToolDef(
+        name="open_live_document",
+        title="Open the shared document",
+        description="Open the document an Elanero window shares with agents. Returns a live doc "
+        "handle for the other document tools; the user can stop sharing at any time.",
+        annotations=Annotations(read_only=True),
+        handler="pdfeditor.mcp.live.relay:open_live_document",
+        input_schema=_NO_ARGUMENTS,
     ),
     ToolDef(
         name="list_documents",
