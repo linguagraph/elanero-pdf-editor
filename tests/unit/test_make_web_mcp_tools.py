@@ -86,6 +86,24 @@ def test_exclusions_and_emitted_tools_partition_the_catalogue() -> None:
     assert len(emitted) == 48  # section 4: 1 document, 9 read, 2 history, 36 action
 
 
+def test_web_descriptions_do_not_mention_truncated_but_desktop_ones_do() -> None:
+    # The desktop note says the field is cut and named in "truncated"; the web sends whole values,
+    # so its descriptions must not carry that note.
+    tools_doc = make_web_mcp_tools.json.loads(
+        make_web_mcp_tools.TOOLS_JSON.read_text(encoding="utf-8")
+    )
+    desktop = {t["name"]: t["description"] for t in tools_doc["tools"]}
+    noted = {name for name, text in desktop.items() if "truncated" in text}
+    entries = make_web_mcp_tools.build()
+    assert noted & _emitted_names(entries), "the desktop cut note should reach some web tool"
+    for entry in entries:
+        assert "truncated" not in entry["description"], entry["name"]
+        assert "1,024" not in entry["description"], entry["name"]
+        assert entry["description"] == desktop[entry["name"]].replace(
+            make_web_mcp_tools.CUT_NOTE, ""
+        )
+
+
 def test_no_emitted_schema_has_a_path_property() -> None:
     for entry in make_web_mcp_tools.build():
         assert not _has_path_property(entry["inputSchema"]), entry["name"]
