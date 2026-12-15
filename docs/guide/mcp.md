@@ -72,7 +72,7 @@ turn on **Let AI agents use Elanero (MCP)**. Then:
    list is the only place an agent can reach.
 2. To let an agent replace existing files in a folder, tick **May replace files** on that row.
    Leave it unticked to let agents create new files only.
-3. Click **Remove** to take a folder away. You can list at most 32 folders.
+3. Select a folder, then click **Remove** to take it away. You can list at most 32 folders.
 
 A folder must be a full path on this computer, such as `C:\Users\you\Documents\Contracts`. Network
 paths (those starting with `\\`) are refused, and the page says why.
@@ -82,7 +82,7 @@ so a change applies the next time that assistant starts it.
 If the settings file cannot be read, the page says so and shows the defaults (agent access off, no
 folders). The file is kept until you change an agent setting. When you click **OK**, a folder that
 can no longer be used (for example, one that was edited by hand into a network or relative path) is
-removed from the list. When the save succeeds, the page names each folder it removed. If the settings
+removed from the list. When the save succeeds, a message names each folder it removed. If the settings
 cannot be saved, the file is left as it was, and the page says so without naming any removal.
 
 ## Copying the configuration
@@ -206,7 +206,31 @@ written, Elanero stops writing it for that run; the assistant's calls still work
 ## Troubleshooting
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
-  the bundle again. Elanero needs Windows; the bundle does not run on other systems.
+  the bundle again. Elanero needs Windows; the bundle does not run on other systems. The bundle's
+  install dialog and Claude Desktop's own steps were not verified in this check.
+- **The host cannot start Elanero.** Run the command the host uses, or `Elanero.exe --mcp-config
+  claude-code` from a terminal, and read the messages it prints on stderr. Not verified: a host
+  started from a window with no terminal, and the exact message each host shows.
+- **Microsoft Store build: "inside AppData" or "parent of AppData" refusals.** The Store version
+  refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and a folder that
+  contains them. In the Preferences page the folder is not added and the reason is shown as
+  "This folder can't be used: inside AppData, which the Microsoft Store version redirects." (or
+  "... a parent of AppData, which the Microsoft Store version redirects."). On the command line the
+  message is `--allow-dir: a folder is inside AppData, which the Microsoft Store version redirects`.
+  Pick a folder such as Documents instead. Whether Windows redirects `%TEMP%` for the Store version
+  is not verified.
+- **Microsoft Store build: the alias is missing.** The log warns that the execution alias is missing.
+  Turn it on under Settings, then Apps, then Advanced app settings, then App execution aliases.
+- **"allowed folder" messages.** A folder listed in Preferences that can no longer be used is skipped
+  when the assistant starts, with a log warning such as "A folder in Preferences was skipped: ...".
+  A folder missing now (a disconnected drive, say) is skipped with the reason "the folder does not
+  exist". On the command line, a network path, a relative path or an unfilled `${...}` placeholder
+  stops `--mcp-config` with an error, such as `--allow-dir: a folder is not an absolute local path`.
+  A tool call on a path outside the allowed folders fails with `PATH_NOT_ALLOWED`, "The path is not
+  in an allowed folder.", and the reason token (for example `outside`, `unc` or `relative`) says why.
+- **One-file exe is not supported.** Elanero's one-file `Elanero.exe` unpacks itself on every start,
+  and the settings it prints warn about it. Use the installed Elanero, the Store version or the
+  bundle instead. The unpacking time and the `%TEMP%` leftovers were not measured in this check.
 - **The assistant cannot open a file.** The file must be in one of the folders you picked during the
   install. Move the file into one of those folders, or install the bundle again with the folder added.
 - **The assistant cannot replace a file.** Replacing needs a folder in the overwrite list. Otherwise
@@ -258,9 +282,9 @@ Two cases change the settings:
   a Store app's writes there to a private copy, so a saved file might not show up where you and the
   assistant look. Pick a folder such as Documents instead. See
   [Which copy of Elanero to use](#which-copy-of-elanero-to-use).
-- **One-file build:** Elanero prints a warning with the settings, because the one-file build is not
-  supported for agent access (see [Which copy of Elanero to use](#which-copy-of-elanero-to-use)). The
-  settings still work, but use the installed Elanero or the bundle instead.
+- **One-file build:** Elanero prints the settings, then a warning on stderr that starts "This is the
+  one-file build." The settings still work, but use the installed Elanero or the bundle instead (see
+  [Which copy of Elanero to use](#which-copy-of-elanero-to-use)).
 
 Elanero itself makes no network calls. The settings only name the program and the folders; when the
 host runs Elanero, a tool result such as page text goes to the host and from there to the AI model you
