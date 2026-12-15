@@ -36,7 +36,7 @@ def test_a_deep_outline_is_walked_without_recursion(fixture_pdf: Callable[[str],
     document = open_document(fixture_pdf("adversarial_deep_outline"), None)
     try:
         levels = [level for level, *_ in document._outline_entries()]
-        assert levels == list(range(1, 1201))
+        assert levels == list(range(1, 1001))
     finally:
         document.close()
 

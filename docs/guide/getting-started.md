@@ -48,6 +48,9 @@ that's already running** in [Preferences](preferences.md#general).
 
 Password-protected files ask for the password before they open.
 
+A file whose bookmarks are nested more than 1,000 levels deep is not opened: Elanero shows a message
+saying so, because such a file can crash the app. Its pages and text are not changed.
+
 ## Make Elanero the default PDF app
 
 Open **Edit ▸ Preferences…** (**Ctrl+K**), go to **General**, and find **PDF files**:

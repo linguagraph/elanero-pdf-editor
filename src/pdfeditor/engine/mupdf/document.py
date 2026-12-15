@@ -23,6 +23,7 @@ from pdfeditor.engine.base import (
     EngineError,
     OpenError,
     OptimizeOptions,
+    OutlineTooDeep,
     PasswordCallback,
     PasswordRequired,
     SaveError,
@@ -165,7 +166,112 @@ _MUPDF_OPEN_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+# The deepest outline a file may have. MuPDF loads an outline recursively in C, and a deep enough
+# one overflows the stack and ends the process, which takes every open document with it (design
+# m6-followups 2.1). The crash starts near 10,500 levels on Windows; real outlines are a few deep.
+OUTLINE_MAX_DEPTH = 1000
+
+
+def _low_level_open(source: Path | bytes) -> Any:
+    """The file as MuPDF's PDF layer opens it. That reads the trailer and the cross-reference
+    table, not the outline, so it is safe for a file that would crash pymupdf.open."""
+    mu = pymupdf.mupdf
+    if isinstance(source, bytes):
+        # The walk that uses this document runs while the caller still holds ``source``.
+        stream = mu.fz_open_memory(mu.python_buffer_data(source), len(source))
+        return mu.pdf_open_document_with_stream(stream)
+    return mu.pdf_open_document(str(source))
+
+
+def _low_level_handler(doc: Any) -> str | None:
+    """The /Filter of the trailer's /Encrypt dictionary, read without pymupdf."""
+    mu = pymupdf.mupdf
+    encrypt = mu.pdf_dict_gets(mu.pdf_trailer(doc), "Encrypt")
+    if not encrypt.m_internal:
+        return None
+    name = mu.pdf_dict_gets(encrypt, "Filter")
+    return mu.pdf_to_name(name) if name.m_internal else None
+
+
+def _ask_for_password(doc: Any, ask: PasswordCallback) -> str:
+    """Unlock the low-level document with the callback's candidates, as _authenticate does."""
+    mu = pymupdf.mupdf
+    for attempt in range(1, MAX_PASSWORD_ATTEMPTS + 1):
+        candidate = ask(attempt)
+        if candidate is None:
+            break
+        if mu.pdf_authenticate_password(doc, candidate):
+            return candidate
+    raise PasswordRequired("document is password protected")
+
+
+def _refuse_deep_outline(doc: Any) -> None:
+    """Walk the outline's /First and /Next links with an explicit stack, as MuPDF's loader does,
+    and refuse a chain deeper than OUTLINE_MAX_DEPTH levels.
+
+    An object is walked again only when it is reached deeper than before. That ends a /Next loop
+    (the walk does not go deeper), and a /First loop reaches the limit, where MuPDF would overflow
+    too. A damaged outline ends the walk without a refusal: pymupdf's own loader ignores one.
+    """
+    mu = pymupdf.mupdf
+    deepest: dict[int, int] = {}  # object number -> the deepest level it was reached at
+    try:
+        root = mu.pdf_dict_gets(mu.pdf_trailer(doc), "Root")
+        outlines = mu.pdf_dict_gets(root, "Outlines")
+        stack: list[tuple[int, Any]] = [(1, mu.pdf_dict_gets(outlines, "First"))]
+        while stack:
+            depth, item = stack.pop()
+            if not item.m_internal:
+                continue
+            if depth > OUTLINE_MAX_DEPTH:
+                raise OutlineTooDeep(
+                    f"the file's bookmarks are nested more than {OUTLINE_MAX_DEPTH:,} levels "
+                    "deep, so it can't be opened safely"
+                )
+            num = mu.pdf_to_num(item)
+            if num:
+                if deepest.get(num, 0) >= depth:
+                    continue
+                deepest[num] = depth
+            stack.append((depth, mu.pdf_dict_gets(item, "Next")))  # siblings after this subtree
+            stack.append((depth + 1, mu.pdf_dict_gets(item, "First")))  # its children first
+    except _MUPDF_OPEN_ERRORS:
+        log.debug("the outline could not be walked; the open below decides")
+
+
+def _check_outline_depth(
+    source: Path | bytes, password: str | PasswordCallback | None
+) -> str | PasswordCallback | None:
+    """Refuse a file whose outline is too deep, before pymupdf.open loads that outline.
+
+    Returns the password to open with. For an encrypted file, the password that unlocked the
+    low-level document here is returned, so a callback is asked once per attempt. Otherwise the
+    caller's value comes back, and the open below reports what it cannot do (a wrong password, an
+    unsupported security handler, damage).
+    """
+    mu = pymupdf.mupdf
+    try:
+        doc = _low_level_open(source)
+    except Exception:
+        # pymupdf.open reads the file the same way and reports the error through _open_fz.
+        return password
+    used = password
+    if mu.pdf_needs_password(doc):
+        if _low_level_handler(doc) not in (None, "Standard"):
+            return password  # _open_fz refuses this handler before it asks for a password
+        if password is None:
+            return password  # _authenticate raises PasswordRequired
+        if isinstance(password, str):
+            if not mu.pdf_authenticate_password(doc, password):
+                return password  # _authenticate reports the wrong password
+        else:
+            used = _ask_for_password(doc, password)
+    _refuse_deep_outline(doc)
+    return used
+
+
 def open_document(source: Path | bytes, password: str | PasswordCallback | None) -> MuDocument:
+    password = _check_outline_depth(source, password)
     fz = _open_fz(source)
     try:
         used = _authenticate(fz, password)
@@ -463,9 +569,13 @@ class MuDocument:
         return roots
 
     def set_outline(self, items: Sequence[OutlineItem]) -> None:
+        flat = flatten(list(items))
+        # Refused before any change: a saved file must always open (see _check_outline_depth).
+        if any(level > OUTLINE_MAX_DEPTH for level, _ in flat):
+            raise ValueError(f"an outline can be at most {OUTLINE_MAX_DEPTH} levels deep")
         self._edits += 1  # any change; see incremental_bytes
         toc: list[list[Any]] = []
-        for level, item in flatten(list(items)):
+        for level, item in flat:
             info: dict[str, Any] = {"collapse": not item.is_open}
             if item.color is not None:
                 info["color"] = item.color.rgb()

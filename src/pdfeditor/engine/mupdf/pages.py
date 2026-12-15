@@ -119,7 +119,8 @@ def _page_labels_from_rules(doc: MuDocument, count: int) -> list[str]:
 # -- structure --------------------------------------------------------------------------------
 def _prune_dangling_outline(doc: MuDocument) -> None:
     """Drop bookmarks whose target page no longer exists (their children move up a level)."""
-    toc = doc.fz.get_toc(simple=False)
+    # The walk without recursion: get_toc(simple=False) recurses once per level (design M6.2).
+    toc = doc._outline_entries()
     if not any(entry[2] < 1 and entry[3].get("kind") == pymupdf.LINK_GOTO for entry in toc):
         return
     out: list[list[object]] = []

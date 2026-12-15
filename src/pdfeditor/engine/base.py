@@ -48,6 +48,14 @@ class PasswordRequired(OpenError):
     """The document is encrypted and no (or a wrong) password was supplied."""
 
 
+class OutlineTooDeep(OpenError):
+    """The outline is nested deeper than the engine will open (design m6-followups 2.1).
+
+    MuPDF loads an outline recursively, and a deep enough one ends the process with a stack
+    overflow that no exception can catch, so the file is refused before it is loaded.
+    """
+
+
 class SaveError(EngineError):
     """Saving failed; the original file is untouched."""
 
