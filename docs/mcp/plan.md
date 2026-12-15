@@ -169,8 +169,8 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 M6 follow-ups (recorded, not planned as slices yet):
 
 - Web tool descriptions say a cut string is named in `truncated` (`get_metadata`, `get_outline`, `get_page_info`, `list_attachments`, and the list tools), but the web handler in `web/app/src/webmcp/readTools.ts` sends `truncated` only for document text, annotations, marks and page objects (#997).
-- MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document`. This is pre-existing and not fixed (#997). Fixed in #1014: an outline deeper than 1,000 levels is refused before MuPDF loads it (OPEN_FAILED, reason outline_too_deep).
-- A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a nextCursor only signal): a list or outline call can still carry 200 rows of 1,024-character strings (about 600 KB for `list_annotations`). A budget changes the cursor walk (#997 residual risk; design/m0.md section 4). The web port (B2) is not started.
+- MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document` (#997). Fixed in #1014: an outline deeper than 1,000 levels is refused before MuPDF loads it (OPEN_FAILED, reason outline_too_deep).
+- A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a nextCursor only signal): a call now returns at most 50,000 characters of rows, and nextCursor is the only signal to continue (design/m0.md section 4). Before the budget, a list call could carry 200 rows of 1,024-character strings (about 600 KB for `list_annotations`; #997 residual risk). The web port (B2) is not started.
 
 ## Decisions
 
