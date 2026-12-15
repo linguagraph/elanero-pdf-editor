@@ -8,6 +8,7 @@ the wire shape the agent sees. The Windows pipe itself is exercised by the round
 from __future__ import annotations
 
 import shutil
+import struct
 import sys
 import time
 import uuid
@@ -351,9 +352,19 @@ def real_pipe() -> str:
     return f"{PIPE_PREFIX}serve-{uuid.uuid4().hex}"
 
 
+def _recv(conn: PipeConnection) -> dict[str, Any]:
+    """One frame from the window, or a failure after 10 s: a regression must not hang CI.
+    ``stop`` is polled while the read waits, so the read is cancelled at the deadline."""
+    deadline = time.monotonic() + 10
+    try:
+        return conn.recv(stop=lambda: time.monotonic() > deadline)
+    except PipeClosed as exc:
+        raise AssertionError("no frame from the window within 10 s, or the pipe closed") from exc
+
+
 def _ask(conn: PipeConnection, frame: dict[str, Any]) -> dict[str, Any]:
     conn.send(frame)
-    return conn.recv()
+    return _recv(conn)
 
 
 def _connect_when_listening(name: str) -> PipeConnection:
@@ -378,7 +389,7 @@ def test_a_share_over_a_real_pipe_reads_survives_a_bad_frame_refuses_a_gate_and_
     agent = connect_pipe(real_pipe)
     try:
         agent.send({"op": "hello", "v": 1, "client": "Test host"})
-        assert agent.recv()["doc"] == host.handle
+        assert _recv(agent)["doc"] == host.handle
         read = {"doc": host.handle}
         ok = _ask(agent, {"id": 1, "op": "call", "tool": "get_metadata", "args": read})
         assert ok["id"] == 1 and "ok" in ok
@@ -393,7 +404,7 @@ def test_a_share_over_a_real_pipe_reads_survives_a_bad_frame_refuses_a_gate_and_
         assert gated["error"]["code"] == "NOT_SUPPORTED"
         assert gated["error"]["reason"] == "needs_confirmation"
         serve.stop()
-        assert agent.recv() == {"op": "ended", "reason": "stopped"}
+        assert _recv(agent) == {"op": "ended", "reason": "stopped"}
     finally:
         agent.close()
         serve.join(10)
@@ -410,17 +421,74 @@ def test_a_refused_hello_is_answered_and_the_window_listens_again(
     serve.start()
     first = connect_pipe(real_pipe)
     first.send({"op": "hello", "v": 2, "client": "Test host"})
-    assert first.recv() == {"error": "LIVE_UNAVAILABLE", "reason": "refused"}
+    assert _recv(first) == {"error": "LIVE_UNAVAILABLE", "reason": "refused"}
     first.close()
     second = _connect_when_listening(real_pipe)
     try:
         second.send({"op": "hello", "v": 1, "client": "Test host"})
-        assert second.recv()["doc"] == host.handle
+        assert _recv(second)["doc"] == host.handle
         serve.stop()
-        assert second.recv() == {"op": "ended", "reason": "stopped"}
+        assert _recv(second) == {"op": "ended", "reason": "stopped"}
     finally:
         second.close()
         serve.join(10)
+    assert ends == ["stopped"]
+
+
+@needs_windows
+def test_a_first_frame_that_is_not_an_object_does_not_end_the_share(
+    shared: tuple[LiveHost, DocumentSession, Path], real_pipe: str
+) -> None:
+    host, session, _folder = shared
+    ends: list[str] = []
+    serve = LiveServe(host, session, pipe_name=real_pipe, on_end=ends.append)
+    serve.start()
+    first = connect_pipe(real_pipe)
+    body = b"[1, 2, 3]"  # valid JSON, but an array: the framing closes the connection
+    first.write_bytes(struct.pack(">I", len(body)) + body)
+    first.close()
+    second = _connect_when_listening(real_pipe)
+    try:
+        assert _ask(second, {"op": "hello", "v": 1, "client": "Test host"})["doc"] == host.handle
+        serve.stop()
+        assert _recv(second) == {"op": "ended", "reason": "stopped"}
+    finally:
+        second.close()
+        serve.join(10)
+    assert ends == ["stopped"]
+
+
+def test_a_hello_with_a_boolean_version_is_refused(
+    shared: tuple[LiveHost, DocumentSession, Path],
+) -> None:
+    host, session, _folder = shared
+    conn = FakeConn()
+    serve = LiveServe(host, session, pipe_name="unused", server=FakeServer(conn))
+    serve.start()
+    conn.push({"op": "hello", "v": True, "client": "Test host"})  # True == 1 in Python
+    _wait_until(lambda: len(conn.sent) == 1)
+    assert conn.sent[0] == {"error": "LIVE_UNAVAILABLE", "reason": "refused"}
+    serve.stop()
+    serve.join(10)
+
+
+def test_a_hello_with_a_non_string_client_is_answered_without_a_name(
+    shared: tuple[LiveHost, DocumentSession, Path],
+) -> None:
+    host, session, _folder = shared
+    conn = FakeConn()
+    ends: list[str] = []
+    serve = LiveServe(
+        host, session, pipe_name="unused", server=FakeServer(conn), on_end=ends.append
+    )
+    serve.start()
+    conn.push({"op": "hello", "v": 1, "client": ["not", "a", "name"]})
+    conn.push({"id": 1, "op": "call", "tool": "get_metadata", "args": {"doc": host.handle}})
+    _wait_until(lambda: len(conn.sent) == 2)
+    assert conn.sent[0]["doc"] == host.handle
+    assert "ok" in conn.sent[1], "the share goes on after a hello with a non-string client"
+    serve.stop()
+    serve.join(10)
     assert ends == ["stopped"]
 
 

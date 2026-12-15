@@ -24,7 +24,7 @@ from pdfeditor.mcp.activity import clean_client
 from pdfeditor.mcp.core import ClientInfo, ToolOutcome
 from pdfeditor.mcp.errors import ProtocolFault, ToolError
 from pdfeditor.mcp.live.host import LiveHost
-from pdfeditor.mcp.live.pipe import LivePipeServer, PeerCheck, PipeError
+from pdfeditor.mcp.live.pipe import FrameError, LivePipeServer, PeerCheck, PipeError
 
 log = logging.getLogger(__name__)
 
@@ -178,15 +178,26 @@ class LiveServe:
 
     def _hello(self, conn: _Conn) -> tuple[dict[str, Any], ClientInfo] | None:
         """The hello answer and the agent's client name, or None when the hello is refused."""
-        frame = conn.recv(stop=self._stopping.is_set)
-        if frame.get("op") != "hello" or frame.get("v") != PROTOCOL_VERSION:
+        try:
+            frame = conn.recv(stop=self._stopping.is_set)
+        except FrameError:
+            # Not a JSON object. The pipe has already closed this connection, so the agent sees
+            # the close, not a refusal frame; the window still listens for the next agent.
+            log.warning("live serve: the agent's first frame is not a JSON object")
+            return None
+        version = frame.get("v")
+        # ``True == 1`` in Python, so a boolean version is refused explicitly.
+        is_int = isinstance(version, int) and not isinstance(version, bool)
+        if frame.get("op") != "hello" or not is_int or version != PROTOCOL_VERSION:
             log.warning("live serve: the agent's hello is not valid")
             with contextlib.suppress(PipeError):
                 conn.send({"error": "LIVE_UNAVAILABLE", "reason": "refused"})
             return None
         info = session_info(self._session)  # on this thread: the GUI never reads the document
         conn.send(answer(self._host, info, {"op": "hello"}))
-        return info, ClientInfo(client_name=clean_client(frame.get("client")))
+        client = frame.get("client")  # a name that is not a string is dropped, not an error
+        name = client if isinstance(client, str) else None
+        return info, ClientInfo(client_name=clean_client(name))
 
     def _frames(self, conn: _Conn, info: dict[str, Any], client: ClientInfo) -> None:
         while not self._stopping.is_set():
