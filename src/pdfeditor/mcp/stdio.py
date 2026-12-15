@@ -200,6 +200,11 @@ def main(args: Sequence[str]) -> int:
 
     from pdfeditor.mcp import parent_watch
 
+    if parent_watch.is_one_file_child():  # one line on stderr only (m3.md 11.1, D86)
+        log.warning(
+            "Running from the one-file build, which is not supported for agent access; see the "
+            "guide, 'Which copy of Elanero to use'."
+        )
     cores: list[McpCore] = []
 
     def parent_gone() -> None:  # on the watcher thread, or at once when the parent is gone

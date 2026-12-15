@@ -374,6 +374,15 @@ class PreferencesDialog(FormDialog):
         copy_column = QVBoxLayout()
         copy_column.addLayout(row)
         copy_column.addWidget(self.copy_status)
+        # The one-file build is not supported for agent access (D86). Copying still works.
+        self.one_file_caption = caption(
+            self.tr(
+                "This one-file copy of Elanero is not supported for agent access. Install "
+                "Elanero, or use the Claude Desktop bundle."
+            )
+        )
+        self.one_file_caption.setHidden(mcp_config.one_file_notice() is None)
+        copy_column.addWidget(self.one_file_caption)
         add_row(
             form,
             "",

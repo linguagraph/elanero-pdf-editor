@@ -88,6 +88,24 @@ def _one_file(exe: Path) -> bool:
     return not Path(unpacked).resolve().is_relative_to(exe.resolve().parent)
 
 
+_ONE_FILE_NOTICE = (
+    "This is the portable one-file Elanero.exe, which is not supported for agent access: it takes "
+    "about 5 s to start for each connection and can leave about 240 MB in %TEMP% when a host stops "
+    "it. Use the installed Elanero (installer or Microsoft Store) or the Claude Desktop bundle."
+)
+
+
+def one_file_notice() -> str | None:
+    """The note for the one-file build, which is not supported for agent access (D86), or None.
+
+    Shown wherever a user takes the config: the log of ``--mcp-config`` and Preferences."""
+    if not bundle.is_frozen() or bundle.channel() != "Portable":
+        return None
+    if not _one_file(Path(sys.executable)):
+        return None
+    return _ONE_FILE_NOTICE
+
+
 def _launch() -> tuple[str, list[str]]:
     """The command a host runs and the arguments that come before ``--mcp`` (design 5.2, D50).
 
@@ -106,11 +124,9 @@ def _launch() -> tuple[str, list[str]]:
                 "Advanced app settings > App execution aliases, or the config will not start."
             )
         return str(alias), []
-    if channel == "Portable" and _one_file(exe):
-        log.warning(
-            "This is the one-file build. The installer starts faster and leaves nothing in "
-            "%TEMP%, so it is the better choice for a host that starts Elanero often."
-        )
+    notice = one_file_notice()
+    if notice is not None:
+        log.warning("%s", notice)
     return str(exe), []
 
 
