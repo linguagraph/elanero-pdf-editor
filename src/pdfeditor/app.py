@@ -7,10 +7,21 @@ import logging.handlers
 import sys
 from pathlib import Path
 from types import TracebackType
+from typing import TYPE_CHECKING
 
 from pdfeditor import __version__
 from pdfeditor.core.crash_report import write_crash_report
 from pdfeditor.core.paths import APP_NAME, data_dir, visible_path
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from concurrent.futures import Future
+    from typing import Any
+
+    from pdfeditor.core.session import DocumentSession
+    from pdfeditor.mcp import ServerConfig
+    from pdfeditor.mcp.core import ClientInfo, ToolOutcome
+    from pdfeditor.ui.live_share import LiveFactory, LiveHooks, LiveLink
 
 log = logging.getLogger(APP_NAME)
 
@@ -70,6 +81,56 @@ def _option_value(argv: list[str], name: str) -> str | None:
         if arg == name and i + 1 < len(argv):
             return argv[i + 1]
     return None
+
+
+def _live_config() -> ServerConfig:
+    """The folders Preferences shares, as the --mcp process reads them (D68): the same rules."""
+    from pdfeditor.mcp import ServerConfig
+    from pdfeditor.mcp.stdio import _preference_folders
+
+    allowed, overwrite, _switched_on = _preference_folders()
+    return ServerConfig(
+        allowed_dirs=tuple(dict.fromkeys([*allowed, *overwrite])), overwrite_dirs=tuple(overwrite)
+    )
+
+
+def live_factory(pipe_name: str | None = None) -> LiveFactory | None:
+    """How the window shares a document (design m4.md 4.2, D72): a LiveHost and its LiveServe on
+    this user's pipe, or None when the MCP code is not in this build (the mcp extra). ``pipe_name``
+    is for tests; the app uses the pipe of this user and session. The imports stay inside the
+    function: the window's import graph and the --mcp path must not pay for them."""
+    try:
+        from pdfeditor.mcp.live.host import LiveHost
+        from pdfeditor.mcp.live.pipe import local_pipe_name
+        from pdfeditor.mcp.live.serve import LiveServe
+    except ImportError:
+        log.info("Live document sharing is off: the MCP code is not installed")
+        return None
+
+    class _WindowHost(LiveHost):
+        """The host, with the window told when a relayed call starts and ends (the chip)."""
+
+        def __init__(
+            self, session: DocumentSession, config: ServerConfig, hooks: LiveHooks
+        ) -> None:
+            super().__init__(session, config)
+            self._hooks = hooks
+
+        def call(
+            self, name: str, arguments: Mapping[str, Any] | None, client: ClientInfo | None = None
+        ) -> Future[ToolOutcome]:
+            self._hooks.call_started()
+            future = super().call(name, arguments, client)
+            future.add_done_callback(lambda _done: self._hooks.call_finished())
+            return future
+
+    def make(session: DocumentSession, hooks: LiveHooks) -> LiveLink:
+        host = _WindowHost(session, _live_config(), hooks)
+        return LiveServe(
+            host, session, pipe_name=pipe_name or local_pipe_name(), on_end=hooks.ended
+        )
+
+    return make
 
 
 def run(argv: list[str]) -> int:
@@ -141,7 +202,7 @@ def run(argv: list[str]) -> int:
         from pdfeditor.ui.main_window import MainWindow
 
         splash.set_progress(0.6)
-        window = MainWindow()
+        window = MainWindow(live_factory=live_factory())
         window.cascade(slot.index)
         window.instance_slot = slot  # counts the other open windows (Store update prompt)
         server = InstanceServer(parent=window)

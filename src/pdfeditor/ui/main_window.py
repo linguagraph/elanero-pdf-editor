@@ -65,6 +65,7 @@ from pdfeditor.model.annotations import (
     ReviewState,
 )
 from pdfeditor.model.link_scheme import is_allowed_link, link_scheme
+from pdfeditor.model.metadata import EncryptionMethod
 from pdfeditor.model.objects import ObjectType
 from pdfeditor.model.outline import Link, LinkKind
 from pdfeditor.services.assembly import SUPPORTED_SUFFIXES
@@ -92,6 +93,7 @@ from pdfeditor.ui.help import open_docs
 from pdfeditor.ui.i18n import QT_TRANSLATE_NOOP
 from pdfeditor.ui.icons import icon
 from pdfeditor.ui.job_center import JobCenter, ProgressChip
+from pdfeditor.ui.live_share import LiveFactory, LiveShare
 from pdfeditor.ui.optimize_controller import OptimizeController
 from pdfeditor.ui.organize import OrganizeController
 from pdfeditor.ui.panels.accessibility import AccessibilityPanel, TagsPanel
@@ -225,7 +227,7 @@ PDF_FILTER = "PDF documents (*.pdf);;All files (*)"
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, live_factory: LiveFactory | None = None) -> None:
         super().__init__()
         self.setWindowTitle(APP_DISPLAY_NAME)
         self.resize(1280, 860)
@@ -338,6 +340,10 @@ class MainWindow(QMainWindow):
         # chip at the right of the status bar instead of modal progress dialogs.
         self.toasts = ToastHost(self, avoid=lambda: self.pill if self.pill.isVisible() else None)
         self.jobs = JobCenter(self.notify, self)
+        # Live document mode (M4.3d2): the chip sits left of the progress chip, shown while shared.
+        self.live = LiveShare(self, live_factory)
+        self.statusBar().addPermanentWidget(self.live.chip)
+        self.live.changed.connect(self._on_live_changed)
         self.signatures_panel.attach(self.jobs, self.open_path)
         self.progress_chip = ProgressChip(self.jobs, self)
         self.statusBar().addPermanentWidget(self.progress_chip)
@@ -431,6 +437,10 @@ class MainWindow(QMainWindow):
         self.act_properties = a("Document &Properties…", self.show_properties, "Ctrl+D", "info")
         self.act_save = a("&Save", self.save, QKeySequence.StandardKey.Save, "save")
         self.act_save_as = a("Save &As…", self.save_as, QKeySequence.StandardKey.SaveAs)
+        self.act_share_agent = a("Share with &Agent", self.share_with_agent, None, None, False)
+        self.act_stop_sharing = a(
+            "Stop Sharing with Agent", lambda: self.live.stop(), None, None, False
+        )
         self.act_undo = a("&Undo", self.undo, QKeySequence.StandardKey.Undo, "undo-2")
         self.act_redo = a("&Redo", self.redo, QKeySequence.StandardKey.Redo, "redo-2")
         self.act_redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
@@ -635,6 +645,9 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.act_close)
         file_menu.addAction(self.act_save)
         file_menu.addAction(self.act_save_as)
+        file_menu.addAction(self.act_share_agent)
+        file_menu.addAction(self.act_stop_sharing)
+        file_menu.aboutToShow.connect(self._refresh_live_offer)
         self.export.fill_menu(file_menu)
         file_menu.addAction(self.optimize.act_reduce)
         file_menu.addSeparator()
@@ -1005,7 +1018,8 @@ class MainWindow(QMainWindow):
     def _update_tab_title(self, view: DocumentView) -> None:
         index = self._tab_index(view)
         if index >= 0:
-            self.tabs.setTabText(index, view.session.display_name)
+            shared = " (shared with agent)" if self.live.is_shared(view.session) else ""
+            self.tabs.setTabText(index, view.session.display_name + shared)
             self.tabs.set_dirty(index, view.session.is_dirty)
 
     def close_tab(self, index: int, ask: bool = True) -> bool:
@@ -1019,6 +1033,8 @@ class MainWindow(QMainWindow):
             editor.commit()
         if ask and not self._confirm_discard(view):
             return False
+        if self.live.is_shared(view.session):
+            self.live.stop()  # Stop first (D80): the agent hears it before the document goes
         self.jobs.cancel_for(view.session)  # and wait: its job must be done with the document
         view.set_tool(SelectTool())  # end the document's tool (outlines, editors, previews)
         self.tabs.removeTab(index)
@@ -1107,6 +1123,39 @@ class MainWindow(QMainWindow):
         self.signatures_panel.rebuild()  # the file on disk changed: its signatures may have too
         self.notify(f"Saved {saved.name}", "success", folder_action(saved))
         return True
+
+    def share_with_agent(self) -> None:
+        """Share the current document with the agent (design m4.md 4.1). A password-protected
+        document is refused: its password never reaches the agent (D81)."""
+        view = self.current_view()
+        if view is None:
+            return
+        session = view.session
+        with session.lock:
+            encrypted = session.document.info().encryption is not EncryptionMethod.NONE
+        if encrypted:
+            self.notify("A password-protected document can't be shared with an agent.", "error")
+            return
+        error = self.live.share(session)
+        if error is not None:
+            self.notify(error, "error")
+        self._update_tab_title(view)
+        self._update_ui()
+
+    def _refresh_live_offer(self) -> None:
+        self.live.refresh_offer()
+        self._sync_live_actions()
+
+    def _sync_live_actions(self) -> None:
+        view = self.current_view()
+        self.act_share_agent.setVisible(self.live.offered)
+        self.act_share_agent.setEnabled(view is not None and self.live.can_share(view.session))
+        self.act_stop_sharing.setVisible(self.live.active)
+
+    def _on_live_changed(self) -> None:
+        for view in self.views():
+            self._update_tab_title(view)
+        self._update_ui()
 
     def undo(self) -> None:
         view = self.current_view()
@@ -1281,6 +1330,7 @@ class MainWindow(QMainWindow):
                 action.setEnabled(has_doc)
         self.pill.attach(view)
         self.contextual.attach(view)
+        self._sync_live_actions()
         self._sync_tool_ui()
         self.nav_panels.set_has_document(has_doc)
         self.inspector_panels.set_has_document(has_doc)

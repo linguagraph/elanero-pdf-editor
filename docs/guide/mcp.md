@@ -206,6 +206,35 @@ A file that a running assistant still has open can't be deleted; the dialog says
 Every call an assistant makes is recorded, including a call Elanero refused. If the log cannot be
 written, Elanero stops writing it for that run; the assistant's calls still work.
 
+## Letting an agent edit an open document
+
+You can let the assistant work on a document that is open in Elanero. This works on Windows only,
+and only when agent access is on (see [Turning agent access on](#turning-agent-access-on-and-choosing-folders)).
+
+1. Open the document in its own tab. It must be saved to a file, and it must not have a password.
+2. Choose **File ▸ Share with Agent**. The status bar shows **Agent connected** with a **Stop**
+   button, and the tab's name says it is shared with the agent.
+3. Ask the assistant to work on the document. The status bar shows **Agent is editing…** while a
+   change runs. Each change appears in the document at once, as if you had made it, and it is
+   one undo step.
+4. To undo an agent's change, press **Ctrl+Z** in the Elanero window, or use **Edit ▸ Undo**. Your
+   own changes are undone the same way, in the order they were made.
+5. Choose **Stop** in the status bar, or **File ▸ Stop Sharing with Agent**, to end the share. The
+   assistant is told that sharing has stopped, and its later calls on the document are refused.
+   Closing the tab also stops the share.
+
+Some changes are not yet available to the assistant while a document is shared. Do these yourself in
+the Elanero window:
+
+- deleting pages (`pages_delete`);
+- applying redactions (`redaction_apply`);
+- saving the document (`save`). Save with **File ▸ Save** in the window.
+
+The assistant can still make its other changes, such as deleting content or comments, replacing
+pages and rotating pages. Each of those can be undone with Ctrl+Z. Tools that open or merge other
+files, and tools that take a long time, are not available for a shared document; the assistant
+works on the file itself and reports these as not supported.
+
 ## Troubleshooting
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
