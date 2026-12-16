@@ -249,11 +249,17 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
     """
     policy = ctx.core.policy
     target = policy.resolve_write(ctx.arguments["out_path"], suffixes=(".pdf",))
+    budget = ctx.core.config.max_total_bytes
     sources: list[MergeSource] = []
+    total = 0  # the sources' sizes together: 100 sources of 512 MiB would be 50 GiB (D8, #1006)
     for raw in ctx.arguments["paths"]:
         path = policy.resolve_read(raw, suffixes=tuple(sorted(SUPPORTED_SUFFIXES)))
-        if path.stat().st_size > MAX_FILE_BYTES:
+        size = path.stat().st_size
+        if size > MAX_FILE_BYTES:
             raise ToolError("FILE_TOO_LARGE")
+        total += size
+        if total > budget:
+            raise ToolError("FILE_TOO_LARGE", "merge_total")
         sources.append(MergeSource(path))
     if target.exists:
         _replace_gate(ctx, None, target.path)  # no open document: the gate binds tool and target
@@ -267,7 +273,7 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
             bookmarks=bool(ctx.arguments.get("bookmarks", True)),
             token=job.token,
             progress=job.progress,
-            check=_source_check(policy),
+            check=_source_check(policy, budget),
         )
         try:
             count = out.page_count
@@ -430,13 +436,19 @@ def _refuse_encrypted_document(session: DocumentSession) -> None:
         raise ToolError("ENCRYPTED_NOT_SUPPORTED")
 
 
-def _source_check(policy: FilePolicy) -> assembly.SourceCheck:
+def _source_check(policy: FilePolicy, budget: int) -> assembly.SourceCheck:
     """The merge's per-source check (design 930 2.3). Each source is rechecked on the open that
-    merge uses (images on their read), and a PDF with any encryption is refused (D21). The caller
-    holds the engine lock."""
+    merge uses (images on their read), and a PDF with any encryption is refused (D21). The size
+    is stat-ed again here, so a source that grew after the first sum counts at its open (#1006).
+    The caller holds the engine lock."""
+    total = 0
 
     def check(source: MergeSource, document: Document | None) -> None:
+        nonlocal total
         policy.recheck_opened(source.path)
+        total += source.path.stat().st_size
+        if total > budget:
+            raise ToolError("FILE_TOO_LARGE", "merge_total")
         if document is not None and document.info().encryption is not EncryptionMethod.NONE:
             raise ToolError("ENCRYPTED_NOT_SUPPORTED")
 
