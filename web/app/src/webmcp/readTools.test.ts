@@ -397,17 +397,17 @@ describe('the per-call result budget', () => {
     expect(replies.length).toBeGreaterThan(1);
   });
 
-  it('always returns the first row, even when it alone exceeds the budget', async () => {
+  it('cuts a title too long for the budget, so the rows of one call still fit', async () => {
+    // A string is cut to 1,024 characters before the budget measures it (B2b), so no one title can
+    // take a call on its own; the first-row rule still guards a row that is larger some other way.
     const huge = entry('h'.repeat(60_000), 0);
     tabs = { tabs: [tabOf(1, HA, 2)], activeId: 1, nextId: 2 };
     openSession(1, HA, outlineRpc([huge, entry('after', 1)]));
     const { call } = harness();
     const first = await call('get_outline', { doc: `doc_${HA}` });
-    expect(first.outline).toHaveLength(1);
-    expect(first.nextCursor).toBeDefined();
-    const second = await call('get_outline', { doc: `doc_${HA}`, cursor: first.nextCursor });
-    expect(second.outline).toEqual([{ index: 1, level: 0, title: 'after', page: 1 }]);
-    expect(second).not.toHaveProperty('nextCursor');
+    expect(first.outline).toHaveLength(2);
+    expect(first).not.toHaveProperty('nextCursor');
+    expect((first.outline as { title: string }[])[0]?.title).toHaveLength(1_024);
   });
 
   it('sets nextCursor only when rows were cut, and keeps the row cap for short rows', async () => {
@@ -434,5 +434,263 @@ describe('the per-call result budget', () => {
     // Each row serialises to about 6,200 characters, so eight rows fit within 50,000.
     expect(JSON.stringify(first.outline).length).toBeLessThanOrEqual(50_000);
     expect(first.outline).toHaveLength(8);
+  });
+});
+
+describe('the document strings cut at 1,024 characters', () => {
+  const FIELD_LIMIT = 1_024;
+  const rect = { x0: 0, y0: 0, x1: 1, y1: 1 };
+  const comment = (name: string, contents: string, extra: Record<string, unknown> = {}) => ({
+    page: 0,
+    name,
+    type: 'Text',
+    author: 'Author',
+    contents,
+    subject: '',
+    created: null,
+    modified: null,
+    state: 'None',
+    locked: false,
+    rect,
+    ...extra,
+  });
+  const thread = (name: string, contents: string, replies: unknown[] = []) => ({
+    comment: comment(name, contents),
+    replies,
+    status: 'None',
+  });
+  const oneDoc = (rpc: PageRpc, pages = 1) => {
+    tabs = { tabs: [tabOf(1, HA, pages)], activeId: 1, nextId: 2 };
+    openSession(1, HA, rpc);
+    return harness().call;
+  };
+
+  it('cuts a page label, flags it, and leaves a string of exactly the limit alone', async () => {
+    const pages = [
+      { width: 1, height: 1, rotation: 0 },
+      { width: 1, height: 1, rotation: 0 },
+    ];
+    const labels = ['L'.repeat(5_000), 'L'.repeat(FIELD_LIMIT)];
+    const call = oneDoc(fakeRpc({ 'session.pages': () => ({ pages, labels }) }), 2);
+    const reply = await call('get_page_info', { doc: `doc_${HA}` });
+    const [cut, exact] = reply.pages as Record<string, unknown>[];
+    expect(cut?.label).toBe('L'.repeat(FIELD_LIMIT));
+    expect(cut?.truncated).toEqual(['label']);
+    expect(exact?.label).toBe('L'.repeat(FIELD_LIMIT));
+    expect(exact).not.toHaveProperty('truncated');
+  });
+
+  it('counts code points, so a surrogate pair is never split', async () => {
+    const emoji = '\u{1F600}'.repeat(FIELD_LIMIT + 1);
+    const call = oneDoc(
+      fakeRpc({ 'session.outline': () => ({ entries: [{ level: 0, title: emoji, page: 0 }] }) }),
+    );
+    const reply = await call('get_outline', { doc: `doc_${HA}` });
+    const [row] = reply.outline as { title: string; truncated: string[] }[];
+    expect(Array.from(row?.title ?? '')).toHaveLength(FIELD_LIMIT);
+    expect(row?.title).toBe('\u{1F600}'.repeat(FIELD_LIMIT));
+    expect(row?.truncated).toEqual(['title']);
+  });
+
+  it('cuts the search hit text and context and names both', async () => {
+    const big = 'c'.repeat(3_000);
+    const rpc = fakeRpc({
+      'text.search': () => [
+        { hits: [{ page: 0, text: big, context: big, quads: [] }], cursor: null, done: true },
+      ],
+    });
+    const call = oneDoc(rpc);
+    const reply = await call('search', { doc: `doc_${HA}`, query: 'c' });
+    expect(reply.hits).toEqual([
+      {
+        index: 0,
+        text: 'c'.repeat(FIELD_LIMIT),
+        context: 'c'.repeat(FIELD_LIMIT),
+        quads: [],
+        truncated: ['text', 'context'],
+      },
+    ]);
+  });
+
+  it('cuts the comment and reply strings in a thread, and names them on the object that holds them', async () => {
+    const long = 'a'.repeat(5_000);
+    const rpc = fakeRpc({
+      'comments.list': () => ({
+        threads: [
+          {
+            comment: comment('root', long, { subject: long }),
+            replies: [comment('r1', 'short'), comment('r2', long, { author: long })],
+            status: 'None',
+          },
+        ],
+        truncated: false,
+      }),
+    });
+    const call = oneDoc(rpc);
+    const reply = await call('list_annotations', { doc: `doc_${HA}` });
+    const [row] = reply.annotations as {
+      comment: Record<string, unknown>;
+      replies: Record<string, unknown>[];
+      replies_truncated?: boolean;
+    }[];
+    expect(row?.comment.contents).toBe('a'.repeat(FIELD_LIMIT));
+    expect(row?.comment.subject).toBe('a'.repeat(FIELD_LIMIT));
+    expect(row?.comment.truncated).toEqual(['subject', 'contents']);
+    expect(row?.replies[0]).not.toHaveProperty('truncated');
+    expect(row?.replies[1]).toMatchObject({ truncated: ['author', 'contents'] });
+    expect(row?.replies[1]?.contents).toBe('a'.repeat(FIELD_LIMIT));
+    expect(row).not.toHaveProperty('replies_truncated');
+  });
+
+  it('keeps a cut value as the prefix of the full one, so a host can match it back', async () => {
+    const full = Array.from({ length: 1_500 }, (_, n) => String.fromCharCode(0x41 + (n % 26))).join(
+      '',
+    );
+    const call = oneDoc(
+      fakeRpc({
+        'comments.list': () => ({ threads: [thread('root', full)], truncated: false }),
+      }),
+    );
+    const reply = await call('list_annotations', { doc: `doc_${HA}` });
+    const [row] = reply.annotations as { comment: { contents: string } }[];
+    expect(full.startsWith(row?.comment.contents ?? '')).toBe(true);
+    expect(row?.comment.contents).toHaveLength(FIELD_LIMIT);
+  });
+
+  it('caps a thread with 2,000 replies within the budget, keeps the oldest, and says so', async () => {
+    const replies = Array.from({ length: 2_000 }, (_, n) =>
+      comment(`r${n}`, `reply ${n} `.padEnd(120, 'r')),
+    );
+    const call = oneDoc(
+      fakeRpc({
+        'comments.list': () => ({ threads: [thread('root', 'hi', replies)], truncated: false }),
+      }),
+    );
+    const reply = await call('list_annotations', { doc: `doc_${HA}` });
+    const [row] = reply.annotations as {
+      replies: { contents: string }[];
+      replies_truncated: boolean;
+    }[];
+    expect(row?.replies_truncated).toBe(true);
+    expect(row?.replies.length).toBeGreaterThan(0);
+    expect(row?.replies.length).toBeLessThan(2_000);
+    expect(row?.replies[0]?.contents.startsWith('reply 0 ')).toBe(true);
+    expect(JSON.stringify(reply.annotations).length).toBeLessThanOrEqual(50_000);
+    expect(reply).not.toHaveProperty('nextCursor');
+  });
+
+  it('walks 300 long-comment threads in calls within the budget, each thread once, in order', async () => {
+    const threads = Array.from({ length: 300 }, (_, n) =>
+      thread(`t${n}`, 'x'.repeat(2_000) + `${n}`),
+    );
+    const call = oneDoc(fakeRpc({ 'comments.list': () => ({ threads, truncated: false }) }));
+    const seen: string[] = [];
+    let reply = await call('list_annotations', { doc: `doc_${HA}` });
+    for (;;) {
+      expect(JSON.stringify(reply.annotations).length).toBeLessThanOrEqual(50_000);
+      const rows = reply.annotations as { comment: { name: string } }[];
+      seen.push(...rows.map((row) => row.comment.name));
+      if (typeof reply.nextCursor !== 'string') break;
+      reply = await call('list_annotations', { doc: `doc_${HA}`, cursor: reply.nextCursor });
+    }
+    expect(seen).toEqual(threads.map((_, n) => `t${n}`));
+  });
+
+  it('cuts the redaction mark, object, attachment and metadata strings', async () => {
+    const big = 'm'.repeat(3_000);
+    const rpc = fakeRpc({
+      'redaction.list': () => ({
+        marks: [{ page: 0, name: big, overlay_text: big, contents: big, author: big, rect }],
+        truncated: false,
+      }),
+      'content.objects': () => ({
+        revision: 1,
+        objects: [{ type: 'text', key: 'k', bbox: rect, text: big }],
+        truncated: false,
+      }),
+      'attachments.list': () => ({
+        entries: [{ name: big, filename: big, size: 1, description: big }],
+      }),
+      'session.info': () => ({
+        title: big,
+        author: 'short',
+        subject: '',
+        keywords: '',
+        creator: '',
+        producer: '',
+        creation_date: '',
+        mod_date: '',
+        pdf_version: '1.7',
+        page_count: 1,
+        has_signatures: false,
+        is_tagged: false,
+        has_forms: false,
+        encrypted: false,
+      }),
+    });
+    const call = oneDoc(rpc);
+    const marks = await call('list_redaction_marks', { doc: `doc_${HA}` });
+    expect(marks.marks).toEqual([
+      {
+        page: 0,
+        name: 'm'.repeat(FIELD_LIMIT),
+        overlay_text: 'm'.repeat(FIELD_LIMIT),
+        contents: 'm'.repeat(FIELD_LIMIT),
+        author: 'm'.repeat(FIELD_LIMIT),
+        rect,
+        truncated: ['name', 'overlay_text', 'contents', 'author'],
+      },
+    ]);
+    const objects = await call('list_page_objects', { doc: `doc_${HA}`, page: 0 });
+    expect(objects.objects).toEqual([
+      {
+        type: 'text',
+        key: 'k',
+        bbox: rect,
+        text: 'm'.repeat(FIELD_LIMIT),
+        truncated: ['text'],
+      },
+    ]);
+    const attachments = await call('list_attachments', { doc: `doc_${HA}` });
+    expect(attachments.attachments).toEqual([
+      {
+        name: 'm'.repeat(FIELD_LIMIT),
+        filename: 'm'.repeat(FIELD_LIMIT),
+        size: 1,
+        description: 'm'.repeat(FIELD_LIMIT),
+        truncated: ['name', 'filename', 'description'],
+      },
+    ]);
+    const info = await call('get_metadata', { doc: `doc_${HA}` });
+    expect(info.document_metadata).toMatchObject({
+      title: 'm'.repeat(FIELD_LIMIT),
+      author: 'short',
+    });
+    expect(info.truncated).toEqual(['title']);
+  });
+
+  it('leaves get_metadata with an empty truncated list when nothing was cut', async () => {
+    const call = oneDoc(
+      fakeRpc({
+        'session.info': () => ({
+          title: 'T',
+          author: '',
+          subject: '',
+          keywords: '',
+          creator: '',
+          producer: '',
+          creation_date: '',
+          mod_date: '',
+          pdf_version: '1.7',
+          page_count: 1,
+          has_signatures: false,
+          is_tagged: false,
+          has_forms: false,
+          encrypted: false,
+        }),
+      }),
+    );
+    const info = await call('get_metadata', { doc: `doc_${HA}` });
+    expect(info.truncated).toEqual([]);
   });
 });
