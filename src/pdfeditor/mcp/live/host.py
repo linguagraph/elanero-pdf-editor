@@ -116,6 +116,7 @@ class LiveHost:
         hold: float = _HOLD,
         rounds: int = _ROUNDS,
         ttl: float = _TTL,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if session.path is None:
             raise ValueError("a live document must be a saved file")
@@ -132,6 +133,9 @@ class LiveHost:
         self._agent_commands: list[Command] = []  # the commands the agent pushed (D77)
         self._confirm = confirm  # None: every call in _CONFIRM is refused (D92)
         self._hold, self._round_cap, self._ttl = hold, rounds, ttl
+        # The TTL clock is injected, so a test moves time instead of sleeping: on a slow runner
+        # the first ask alone can pass a short TTL.
+        self._clock = clock
         self._tickets: dict[str, _Ticket] = {}
         self._waiting: dict[Any, _Ticket] = {}  # call id -> the ticket that call is holding (D99)
         self._ticket_lock = threading.Lock()  # guards every ticket's state and the table
@@ -248,7 +252,7 @@ class LiveHost:
             ticket = self._tickets.get(key)
             fresh = ticket is None
             if ticket is None:
-                ticket = _Ticket(key, time.monotonic())
+                ticket = _Ticket(key, self._clock())
                 self._tickets[key] = ticket
             self._waiting[call_id] = ticket
             stale = self._stale(keep=ticket)
@@ -265,7 +269,7 @@ class LiveHost:
         with self._ticket_lock:
             state = ticket.state
             if state == "yes":
-                if time.monotonic() >= ticket.created + self._ttl:
+                if self._clock() >= ticket.created + self._ttl:
                     state = "expired"  # a Yes kept past the TTL does not run on a retry (D99)
                 else:
                     ticket.state = "running"  # claimed: a cancel before the worker finds it
@@ -273,7 +277,7 @@ class LiveHost:
             self._close([ticket], "timeout")
             raise ToolError("DECLINED", "timeout")
         if state == "open":  # no answer in the hold: the dialog stays, the caller retries (D97)
-            if time.monotonic() >= ticket.created + self._ttl:
+            if self._clock() >= ticket.created + self._ttl:
                 self._close([ticket], "timeout")
                 raise ToolError("DECLINED", "timeout")
             ticket.rounds += 1
@@ -322,7 +326,7 @@ class LiveHost:
     def _stale(self, keep: _Ticket) -> list[_Ticket]:
         """Tickets past the TTL that no call is holding: an answer no retry came back for, or a
         question nobody answered (item 3). Caller holds the lock; ``keep`` is the caller's own."""
-        now = time.monotonic()
+        now = self._clock()
         held = set(self._waiting.values())
         return [
             t
@@ -350,7 +354,7 @@ class LiveHost:
             self._close([ticket], ticket.reason)
 
     def _hold_round(self, ticket: _Ticket) -> None:
-        left = ticket.created + self._ttl - time.monotonic()
+        left = ticket.created + self._ttl - self._clock()
         ticket.done.wait(max(0.0, min(self._hold, left)))
 
     def _answer(self, ticket: _Ticket, accepted: bool) -> None:

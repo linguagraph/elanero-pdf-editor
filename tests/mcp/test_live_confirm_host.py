@@ -92,6 +92,16 @@ def make_host(
         session.close()
 
 
+class _Clock:
+    """A time source the test moves by hand, so a TTL passes without a sleep."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
 def _call(host: LiveHost, name: str, arguments: dict[str, Any]) -> ToolOutcome:
     return host.call(name, arguments).result(timeout=60)
 
@@ -240,11 +250,12 @@ def test_cancel_closes_only_its_own_ticket_and_the_other_still_runs(make_host: A
 
 def test_a_yes_kept_past_the_ttl_is_declined_on_retry_and_runs_nothing(make_host: Any) -> None:
     confirm = _FakeConfirm(auto=None)
-    host, session, _path = make_host(confirm=confirm, ttl=0.2)
+    clock = _Clock()
+    host, session, _path = make_host(confirm=confirm, ttl=0.2, clock=clock)
     assert _refused(host, "pages_delete", _delete(host)).code == "NEEDS_CONFIRMATION"
     before = session.undo_stack.version
     _answer_for(confirm, 1)(True)  # Yes at once; the agent's retry comes after the TTL
-    time.sleep(0.3)
+    clock.now += 0.3
     error = _refused(host, "pages_delete", _delete(host))
     assert (error.code, error.reason) == ("DECLINED", "timeout")
     assert session.undo_stack.version == before
@@ -252,7 +263,8 @@ def test_a_yes_kept_past_the_ttl_is_declined_on_retry_and_runs_nothing(make_host
 
 def test_the_ticket_table_empties_after_an_answered_call(make_host: Any) -> None:
     confirm = _FakeConfirm(auto=None)
-    host, _session, _path = make_host(confirm=confirm, ttl=0.2)
+    clock = _Clock()
+    host, _session, _path = make_host(confirm=confirm, ttl=0.2, clock=clock)
     _refused(host, "pages_delete", _delete(host))
     _answer_for(confirm, 1)(True)
     _call(host, "pages_delete", _delete(host))  # the retry runs and closes its ticket
@@ -260,7 +272,7 @@ def test_the_ticket_table_empties_after_an_answered_call(make_host: Any) -> None
     # An answer no retry came back for is dropped by the next ask once past the TTL.
     _refused(host, "pages_delete", _delete(host, page=2))
     _answer_for(confirm, 2)(False)
-    time.sleep(0.3)
+    clock.now += 0.3
     _refused(host, "pages_delete", _delete(host, page=3))
     assert len(host._tickets) == 1  # only the new question is left
 
