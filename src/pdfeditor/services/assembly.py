@@ -38,7 +38,8 @@ class MergeSource:
     password: str | PasswordCallback | None = None
 
 
-SourceCheck = Callable[[MergeSource, Document | None], None]
+# (source, its document or None for an image, the image's bytes or None for a PDF)
+SourceCheck = Callable[[MergeSource, Document | None, bytes | None], None]
 
 
 class SourceLockedError(PasswordRequired):
@@ -160,8 +161,9 @@ def merge(
     With ``bookmarks``, each source gets a top-level bookmark holding its own outline.
 
     ``check`` runs once per source before any of its pages are copied: with the source's document
-    for a PDF, with ``None`` for an image. A caller with a file policy checks that document, not an
-    earlier open of the same path. The document is valid only during the call; merge closes it.
+    for a PDF, with ``None`` for an image, which also gets the bytes that will be inserted. A
+    caller with a file policy checks that document, not an earlier open of the same path. The
+    document is valid only during the call; merge closes it.
     """
     out = engine.new_document()
     outline: list[OutlineItem] = []
@@ -173,7 +175,7 @@ def merge(
             if is_image(source.path):
                 picture = source.path.read_bytes()
                 if check is not None:
-                    check(source, None)
+                    check(source, None, picture)
                 out.insert_image_page(start, picture)
                 if bookmarks:
                     outline.append(OutlineItem(source.path.stem, dest=Destination(start)))
@@ -184,7 +186,7 @@ def merge(
                     raise SourceLockedError(n) from exc
                 try:
                     if check is not None:
-                        check(source, doc)
+                        check(source, doc, None)
                     pages = (
                         list(range(doc.page_count)) if source.pages is None else list(source.pages)
                     )

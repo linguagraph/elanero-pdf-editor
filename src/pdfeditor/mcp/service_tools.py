@@ -25,6 +25,7 @@ from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.base import Document
 from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.mcp.core import CallContext, ToolOutcome
+from pdfeditor.mcp.decode import MAX_PATH_BYTES, check_image_file_pixels, check_image_pixels
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.handles import MAX_FILE_BYTES
 from pdfeditor.mcp.jobs import JobRun
@@ -255,7 +256,12 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
     for raw in ctx.arguments["paths"]:
         path = policy.resolve_read(raw, suffixes=tuple(sorted(SUPPORTED_SUFFIXES)))
         size = path.stat().st_size
-        if size > MAX_FILE_BYTES:
+        if assembly.is_image(path):
+            # An image source is read whole, so it gets the path cap, not the file cap (#1005, D6).
+            if size > MAX_PATH_BYTES:
+                raise ToolError("FILE_TOO_LARGE")
+            check_image_file_pixels(path)
+        elif size > MAX_FILE_BYTES:
             raise ToolError("FILE_TOO_LARGE")
         total += size
         if total > budget:
@@ -443,12 +449,16 @@ def _source_check(policy: FilePolicy, budget: int) -> assembly.SourceCheck:
     The caller holds the engine lock."""
     total = 0
 
-    def check(source: MergeSource, document: Document | None) -> None:
+    def check(source: MergeSource, document: Document | None, picture: bytes | None) -> None:
         nonlocal total
         policy.recheck_opened(source.path)
         total += source.path.stat().st_size
         if total > budget:
             raise ToolError("FILE_TOO_LARGE", "merge_total")
+        if picture is not None:  # an image: its inserted bytes, so a file swapped in is caught
+            if len(picture) > MAX_PATH_BYTES:
+                raise ToolError("FILE_TOO_LARGE")
+            check_image_pixels(picture)
         if document is not None and document.info().encryption is not EncryptionMethod.NONE:
             raise ToolError("ENCRYPTED_NOT_SUPPORTED")
 
