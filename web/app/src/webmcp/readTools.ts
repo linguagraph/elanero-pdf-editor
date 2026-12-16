@@ -21,6 +21,9 @@ const SEARCH_BUDGET_MS = 2_000; // one text.search slice; the engine walks the r
 // The JSON characters the rows of one call may hold (desktop RESULT_CHAR_BUDGET, read_tools.py). A row
 // is measured as sent; JavaScript counts UTF-16 units, so the web budget is never looser than desktop.
 const RESULT_CHAR_BUDGET = 50_000;
+// A document string longer than this is cut, as desktop's FIELD_LIMIT (actions/base.py) cuts it.
+const FIELD_LIMIT = 1_024;
+const COMMENT_TEXT = ['name', 'author', 'subject', 'contents'];
 
 // The pages a call reads: `pages` in the order given, or every page. A bad index is INVALID_ARGS.
 function pageList(args: Readonly<Record<string, unknown>>, count: number): number[] {
@@ -40,6 +43,53 @@ function pageList(args: Readonly<Record<string, unknown>>, count: number): numbe
 
 function stampOf(tool: string, doc: OpenDocument): CursorStamp {
   return { tool, handle: doc.tab.handle, history: doc.tab.history };
+}
+
+// A copy of `fields` with each named string over FIELD_LIMIT cut, and the names cut. Python counts code
+// points, so the cut counts them too and never splits a surrogate pair.
+function cutOf(
+  fields: object,
+  names: readonly string[],
+): { values: Record<string, unknown>; cut: string[] } {
+  const values: Record<string, unknown> = { ...fields };
+  const cut: string[] = [];
+  for (const name of names) {
+    const value = (fields as Record<string, unknown>)[name];
+    if (typeof value !== 'string' || value.length <= FIELD_LIMIT) continue;
+    const points = Array.from(value);
+    if (points.length <= FIELD_LIMIT) continue;
+    values[name] = points.slice(0, FIELD_LIMIT).join('');
+    cut.push(name);
+  }
+  return { values, cut };
+}
+
+// A row with its document strings cut, and `truncated` naming the cut ones. The key is absent when
+// nothing was cut, as desktop's _document_row writes it.
+function cutRow<T extends object>(row: T, names: readonly string[]): T {
+  const { values, cut } = cutOf(row, names);
+  return (cut.length > 0 ? { ...values, truncated: cut } : values) as unknown as T;
+}
+
+// A thread row: the root and its replies, oldest first, with the document strings cut. The replies are
+// held to the budget, so a long thread cannot fill a call: the oldest that fit stay, and
+// replies_truncated says that the rest were left out.
+function threadRow<T extends { comment: object; replies: readonly object[]; status: unknown }>(
+  thread: T,
+): Record<string, unknown> {
+  const comment = cutRow(thread.comment, COMMENT_TEXT);
+  const base = { comment, replies: [] as object[], status: thread.status, replies_truncated: true };
+  let used = JSON.stringify(base).length;
+  const kept: object[] = [];
+  for (const reply of thread.replies) {
+    const shaped = cutRow(reply, COMMENT_TEXT);
+    used += JSON.stringify(shaped).length + 1; // with its separating comma
+    if (used > RESULT_CHAR_BUDGET) break;
+    kept.push(shaped);
+  }
+  return kept.length === thread.replies.length
+    ? { comment, replies: kept, status: thread.status }
+    : { ...base, replies: kept };
 }
 
 // One window of a list: the items from the cursor's position, shaped into rows, up to the row cap and
@@ -89,15 +139,18 @@ const getPageInfo: ToolHandler = async (call) => {
     PAGE_LIMIT,
     (index, position) => {
       const size = pages.pages[index];
-      return {
-        index,
-        number: index + 1,
-        label: pages.labels[index] ?? '',
-        width: size?.width,
-        height: size?.height,
-        rotation: size?.rotation,
-        position,
-      };
+      return cutRow(
+        {
+          index,
+          number: index + 1,
+          label: pages.labels[index] ?? '',
+          width: size?.width,
+          height: size?.height,
+          rotation: size?.rotation,
+          position,
+        },
+        ['label'],
+      );
     },
   );
   return readResult({ pages: rows }, nextCursor);
@@ -167,29 +220,36 @@ const search: ToolHandler = async (call) => {
       if (hits.length >= enough) break walk;
     }
   }
-  const { rows, nextCursor } = windowOf(hits, call, stamp, LIST_LIMIT, (hit) => ({
-    index: hit.page,
-    text: hit.text,
-    context: hit.context,
-    quads: hit.quads,
-  }));
+  const { rows, nextCursor } = windowOf(hits, call, stamp, LIST_LIMIT, (hit) =>
+    cutRow({ index: hit.page, text: hit.text, context: hit.context, quads: hit.quads }, [
+      'text',
+      'context',
+    ]),
+  );
   return readResult({ hits: rows }, nextCursor);
 };
 
 const getMetadata: ToolHandler = async (call) => {
   const doc = documentFor(call.tabs, call.args.doc);
   const info = await doc.session.rpc.call('session.info', { handle: doc.tab.handle });
-  return readResult({
-    document_metadata: {
+  const { values, cut } = cutOf(
+    {
       title: info.title,
       author: info.author,
       subject: info.subject,
       keywords: info.keywords,
       creator: info.creator,
       producer: info.producer,
+    },
+    ['title', 'author', 'subject', 'keywords', 'creator', 'producer'],
+  );
+  return readResult({
+    document_metadata: {
+      ...values,
       created: info.creation_date,
       modified: info.mod_date,
     },
+    truncated: cut, // the names cut, empty when nothing was (desktop get_metadata)
     pdf_version: info.pdf_version,
     pages: info.page_count,
     has_forms: info.has_forms,
@@ -207,7 +267,8 @@ const getOutline: ToolHandler = async (call) => {
     call,
     stampOf('get_outline', doc),
     LIST_LIMIT,
-    (entry, index) => ({ index, level: entry.level, title: entry.title, page: entry.page }),
+    (entry, index) =>
+      cutRow({ index, level: entry.level, title: entry.title, page: entry.page }, ['title']),
   );
   return readResult({ outline: rows }, nextCursor);
 };
@@ -222,6 +283,7 @@ const listAnnotations: ToolHandler = async (call) => {
     call,
     stampOf('list_annotations', doc),
     LIST_LIMIT,
+    threadRow,
   );
   return readResult({ annotations: rows, truncated: comments.truncated }, nextCursor);
 };
@@ -236,6 +298,7 @@ const listRedactionMarks: ToolHandler = async (call) => {
     call,
     stampOf('list_redaction_marks', doc),
     LIST_LIMIT,
+    (mark) => cutRow(mark, ['name', 'overlay_text', 'contents', 'author']),
   );
   return readResult({ marks: rows, truncated: list.truncated }, nextCursor);
 };
@@ -252,6 +315,7 @@ const listPageObjects: ToolHandler = async (call) => {
     call,
     stampOf('list_page_objects', doc),
     LIST_LIMIT,
+    (object) => cutRow(object, ['text']),
   );
   return readResult(
     { revision: objects.revision, objects: rows, truncated: objects.truncated },
@@ -267,6 +331,7 @@ const listAttachments: ToolHandler = async (call) => {
     call,
     stampOf('list_attachments', doc),
     LIST_LIMIT,
+    (entry) => cutRow(entry, ['name', 'filename', 'description']),
   );
   return readResult({ attachments: rows }, nextCursor);
 };

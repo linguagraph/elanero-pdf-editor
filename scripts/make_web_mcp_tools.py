@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from pdfeditor.actions import REGISTRY  # noqa: E402
-from pdfeditor.mcp.catalogue import ALLOWED, CUT_NOTE, TOOLS, ToolDef  # noqa: E402
+from pdfeditor.mcp.catalogue import ALLOWED, TOOLS, ToolDef  # noqa: E402
 from pdfeditor.model.platform import PlatformCapabilities  # noqa: E402
 from pdfeditor.webapi.platform import WEB_PLATFORM  # noqa: E402
 
@@ -157,8 +157,8 @@ def _entry(
     return {
         "name": name,
         "title": tool["title"],
-        # The web returns whole values, never cut ones, so the desktop's cut note is dropped.
-        "description": tool["description"].replace(CUT_NOTE, ""),
+        # The web cuts document strings at 1,024 characters too (readTools.ts): the note stays.
+        "description": tool["description"],
         "inputSchema": _strip_paths(tool["inputSchema"], name),
         # WebMCP's names (design section 5, E5): readOnlyHint and consequentialHint carry the
         # desktop's readOnlyHint and destructiveHint; the rest of the desktop hints have no field.
