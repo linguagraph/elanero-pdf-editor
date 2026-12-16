@@ -1,6 +1,6 @@
 # MCP security fixes: #1003 to #1006, and the B2 web budget
 
-**Status: proposed, for owner approval; no production code in this change.**
+**Status: approved by the owner (recommended answers accepted); implementation per the slice plan.**
 
 Stage issue: [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) (M6). Items #1003 to
 #1006 are findings of the M6.1 security review (`docs/mcp/security-review.md`, merged in #1007). B2 is
@@ -452,3 +452,17 @@ Decisions the owner would otherwise make, with the reason, for review.
 - **Q7 (#1005). 40 MP (recommended), or the web's 25 MP for both?** Recommended: 40 MP. It matches the
   MCP's own export cap, so exported page images can be added back; 25 MP would refuse an A2 page at
   300 dpi (about 35 MP) that the MCP itself exported.
+
+## Owner decisions
+
+The owner accepted the recommended answers, with these changes:
+
+- Q1 (#1003): Yes. Keep one lock window per page (page fetch, the _flat engine call, and the get_outline call each in one window). Log a follow-up issue for the rest.
+- Q2 (#1004): Yes. One budget per document, 250,000 characters per MCP handle.
+- Q3 (#1004): Yes. Engine-side cap on characters one page may produce comes as a follow-up issue with its own design.
+- Q4 (#1005): Yes. Check whether the web's pages.insert_image job has a pixel cap, as a separate issue.
+- Q5 (#1006): No to both. Do not subtract open documents from the merge total; do not check the output size yet.
+- Q6 (B2): Yes. Cut web document strings at 1,024 characters and cap thread replies (slice B2b).
+- Q7 (#1005): 40,000,000 pixels, not 25 million.
+
+Decisions D1 to D11 in this note stand as written, approved with the answers above.
