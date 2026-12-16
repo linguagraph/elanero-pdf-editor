@@ -369,3 +369,70 @@ describe('the read tools', () => {
     expect(order).toEqual(['start', 'end', 'start', 'end']);
   });
 });
+
+describe('the per-call result budget', () => {
+  const entry = (title: string, page: number) => ({ level: 0, title, page });
+  const outlineRpc = (entries: unknown[]) => fakeRpc({ 'session.outline': () => ({ entries }) });
+  const walk = async (call: Harness['call'], first: Record<string, unknown>) => {
+    const replies: Record<string, unknown>[] = [first];
+    let reply = first;
+    while (typeof reply.nextCursor === 'string') {
+      reply = await call('get_outline', { doc: `doc_${HA}`, cursor: reply.nextCursor });
+      replies.push(reply);
+    }
+    return replies;
+  };
+
+  it('keeps each call within 50,000 characters of compact JSON and walks every row once', async () => {
+    const entries = Array.from({ length: 300 }, (_, n) => entry(`${n}`.padEnd(2_000, 'x'), n));
+    tabs = { tabs: [tabOf(1, HA, 300)], activeId: 1, nextId: 2 };
+    openSession(1, HA, outlineRpc(entries));
+    const { call } = harness();
+    const replies = await walk(call, await call('get_outline', { doc: `doc_${HA}` }));
+    for (const reply of replies) {
+      expect(JSON.stringify(reply.outline).length).toBeLessThanOrEqual(50_000);
+    }
+    const rows = replies.flatMap((reply) => reply.outline as { index: number }[]);
+    expect(rows.map((row) => row.index)).toEqual(entries.map((_, n) => n));
+    expect(replies.length).toBeGreaterThan(1);
+  });
+
+  it('always returns the first row, even when it alone exceeds the budget', async () => {
+    const huge = entry('h'.repeat(60_000), 0);
+    tabs = { tabs: [tabOf(1, HA, 2)], activeId: 1, nextId: 2 };
+    openSession(1, HA, outlineRpc([huge, entry('after', 1)]));
+    const { call } = harness();
+    const first = await call('get_outline', { doc: `doc_${HA}` });
+    expect(first.outline).toHaveLength(1);
+    expect(first.nextCursor).toBeDefined();
+    const second = await call('get_outline', { doc: `doc_${HA}`, cursor: first.nextCursor });
+    expect(second.outline).toEqual([{ index: 1, level: 0, title: 'after', page: 1 }]);
+    expect(second).not.toHaveProperty('nextCursor');
+  });
+
+  it('sets nextCursor only when rows were cut, and keeps the row cap for short rows', async () => {
+    const entries = Array.from({ length: 500 }, (_, n) => entry('short', n));
+    tabs = { tabs: [tabOf(1, HA, 500)], activeId: 1, nextId: 2 };
+    openSession(1, HA, outlineRpc(entries));
+    const { call } = harness();
+    const first = await call('get_outline', { doc: `doc_${HA}` });
+    expect(first.outline).toHaveLength(200);
+    const second = await call('get_outline', { doc: `doc_${HA}`, cursor: first.nextCursor });
+    expect(second.outline).toHaveLength(200);
+    const third = await call('get_outline', { doc: `doc_${HA}`, cursor: second.nextCursor });
+    expect(third.outline).toHaveLength(100);
+    expect(third).not.toHaveProperty('nextCursor');
+  });
+
+  it('counts the escaped size of control characters', async () => {
+    const controls = '\u0001'.repeat(1_024);
+    tabs = { tabs: [tabOf(1, HA, 100)], activeId: 1, nextId: 2 };
+    const entries = Array.from({ length: 100 }, (_, n) => entry(controls, n));
+    openSession(1, HA, outlineRpc(entries));
+    const { call } = harness();
+    const first = await call('get_outline', { doc: `doc_${HA}` });
+    // Each row serialises to about 6,200 characters, so eight rows fit within 50,000.
+    expect(JSON.stringify(first.outline).length).toBeLessThanOrEqual(50_000);
+    expect(first.outline).toHaveLength(8);
+  });
+});
