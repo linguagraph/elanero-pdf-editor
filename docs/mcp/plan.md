@@ -148,7 +148,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 - [x] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config). _(M4.1a #965, M4.1b PR #986)_
 - [x] M4.2 Activity log (tool, file name, result code, time; no document text). _(M4.2a #969, M4.2b PR #989)_
-- [ ] M4.3 Live document mode (design note first). _(partial: M4.3a #972 pipe, M4.3b #984 and #991 app-side host, and M4.3c #998 relay merged; M4.3d1 live serve merged in #1016; M4.3d2 window integration and M4.4 pending)_
+- [x] M4.3 Live document mode (design note first). _(M4.3a #972 pipe, M4.3b #984 and #991 app-side host, M4.3c #998 relay, M4.3d1 #1016 live serve, M4.3d2 #1023 live window)_
 - [ ] M4.4 Confirmation for destructive calls in live mode.
 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
@@ -159,7 +159,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 ### M6: Quality, security review, guide and release · [#884](https://github.com/linguagraph/elanero-pdf-editor/issues/884) · depends on M3 to M5 (M2 deferred)
 
-- [ ] M6.1 Security review `docs/mcp/security-review.md`. _(partial: review written and merged in #1007; findings #1003 to #1006 are open issues)_
+- [x] M6.1 Security review `docs/mcp/security-review.md`. _(review merged in #1007; its four findings are fixed: #1003 in #1021, #1004 in #1022, #1006 in #1020, #1005 in #1030; the fix design is docs/mcp/design/security-fixes.md, #1018)_
 - [x] M6.2 Adversarial fixtures. _(#997: fixtures, the 1,024-character field cap with the `truncated` signal, and cut-form name resolution; the per-call budget is merged in #1015, see "M6 follow-ups")_
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(partial: suite and workflow merged in #992; the workflow has not yet run on GitHub. v1: core scenarios only; `sep-2640.yaml` deferred, see M2.)_
 - [ ] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(partial: budgets M1 to M3 merged in #999 (M6.4a), decided in [design/m6.4.md](design/m6.4.md) (#993); the Linux run on main has not passed yet: the last `test-linux` runs on main failed, on a8b6634a, and none has run since the #995 skip fix)_
@@ -170,7 +170,8 @@ M6 follow-ups (recorded, not planned as slices yet):
 
 - Web tool descriptions say a cut string is named in `truncated` (`get_metadata`, `get_outline`, `get_page_info`, `list_attachments`, and the list tools), but the web handler in `web/app/src/webmcp/readTools.ts` sends `truncated` only for document text, annotations, marks and page objects (#997).
 - MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document` (#997). Fixed in #1014: an outline deeper than 1,000 levels is refused before MuPDF loads it (OPEN_FAILED, reason outline_too_deep).
-- A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a nextCursor only signal): a call now returns at most 50,000 characters of rows, and nextCursor is the only signal to continue (design/m0.md section 4). Before the budget, a list call could carry 200 rows of 1,024-character strings (about 600 KB for `list_annotations`; #997 residual risk). The web port (B2) is not started.
+- A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a nextCursor only signal). The web port is merged in #1019 (budget) and #1029 (string cut at 1,024 characters and the thread reply cap).
+- Follow-ups from the security design, filed as issues: #1025 (finish the per-page lock windows, from #1003), #1026 (cap characters one page may produce, from #1004), #1027 (check the web pages.insert_image pixel cap, from #1005).
 
 ## Decisions
 
