@@ -21,6 +21,7 @@ from pdfeditor.mcp.read_tools import (
     _entry,
     _labelled,
     _next,
+    _page_window,
     _pages,
     _position,
     _rect,
@@ -45,20 +46,23 @@ def _walk[T](
     The cursor's ``i`` counts into ``pages`` and its ``o`` into that page's rows, so a page that
     holds more rows than one call carries is resumed in the middle (the same walk as search).
     """
-    item, offset = _position(ctx, entry, tool, len(pages))
+    # One version for the whole walk, read before the page list (as search does, design 1003 1.2).
+    version = entry.session.undo_stack.version
+    item, offset = _position(ctx, entry, tool, len(pages), version)
     rows: list[T] = []
     budget = _Budget()
-    with entry.session.lock:
-        while item < len(pages) and len(rows) < LIST_LIMIT:
+    while item < len(pages) and len(rows) < LIST_LIMIT:
+        with _page_window(ctx, entry, version):  # one lock window per page
             found = fetch(pages[item])[offset:]
-            taken = budget.take(found[: LIST_LIMIT - len(rows)])
-            rows.extend(taken)
-            if len(found) > len(taken):  # this page has more rows than this call can carry
-                offset += len(taken)
-                break
-            item, offset = item + 1, 0
+        taken = budget.take(found[: LIST_LIMIT - len(rows)])
+        rows.extend(taken)
+        if len(found) > len(taken):  # this page has more rows than this call can carry
+            offset += len(taken)
+            break
+        item, offset = item + 1, 0
     more = item < len(pages)
-    return rows, (_next(tool, entry, item, offset, scope=_scope(ctx)) if more else None)
+    cursor_token = _next(tool, entry, item, offset, version, scope=_scope(ctx))
+    return rows, (cursor_token if more else None)
 
 
 def _flat[T](
