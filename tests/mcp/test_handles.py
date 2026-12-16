@@ -412,3 +412,12 @@ def test_a_page_edit_shows_in_the_list_and_in_a_reopen(
         assert _call(core, "open_document", path=str(path))["pages"] == pages_before + 1
     finally:
         core.close()
+
+
+def test_a_handle_text_cache_uses_the_mcp_character_budget(
+    make_core: Callable[..., McpCore], copies: Callable[[int], list[Path]]
+) -> None:
+    (path,) = copies(1)
+    core = make_core()
+    handle = _open(core, path)
+    assert core.handles.get(handle).text_cache.max_chars == handles.MCP_TEXT_CACHE_CHARS

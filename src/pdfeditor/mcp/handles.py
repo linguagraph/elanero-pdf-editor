@@ -29,6 +29,9 @@ log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 512 << 20
 MAX_PAGES = 10_000
+# Up to 8 handles are open at once (max_docs), each with its own text cache: 250,000 characters
+# each keeps the eight caches near 560 MB together, and a cache miss only costs time (#1004).
+MCP_TEXT_CACHE_CHARS = 250_000
 _GONE_LIMIT = 256  # closed and expired handles remembered, so the error can say why
 
 
@@ -95,7 +98,7 @@ class HandleTable:
             size=size,
             last_used=self._config.clock(),
             saved_version=session.undo_stack.version,
-            text_cache=TextIndexCache(session),
+            text_cache=TextIndexCache(session, max_chars=MCP_TEXT_CACHE_CHARS),
         )
         self._open[entry.handle] = entry
         return entry
@@ -110,7 +113,7 @@ class HandleTable:
             size=source.stat().st_size,
             last_used=self._config.clock(),
             saved_version=session.undo_stack.version,
-            text_cache=TextIndexCache(session),
+            text_cache=TextIndexCache(session, max_chars=MCP_TEXT_CACHE_CHARS),
             adopted=True,
         )
         self._open[handle] = entry
