@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import io
 import zlib
+from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from pdfeditor.services.image_input import ImageProbe, ImageTooManyPixels, probe_image
+from pdfeditor.services.image_input import (
+    ImageProbe,
+    ImageTooManyPixels,
+    probe_image,
+    probe_image_file,
+)
 
 
 def encoded(fmt: str, size: tuple[int, int] = (7, 5)) -> bytes:
@@ -39,3 +45,10 @@ def test_a_header_past_pillows_bomb_limit_is_too_many_pixels() -> None:
     raw[29:33] = zlib.crc32(bytes(raw[12:29])).to_bytes(4, "big")
     with pytest.raises(ImageTooManyPixels):
         probe_image(bytes(raw))
+
+
+def test_a_file_probes_the_same_as_its_bytes(tmp_path: Path) -> None:
+    path = tmp_path / "picture.png"
+    path.write_bytes(encoded("PNG"))
+    assert probe_image_file(path) == probe_image(encoded("PNG"))
+    assert probe_image_file(tmp_path / "missing.png") is None  # an unreadable path, as bytes are

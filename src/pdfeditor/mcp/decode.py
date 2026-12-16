@@ -12,8 +12,9 @@ import dataclasses
 import re
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from pdfeditor.actions import REGISTRY
@@ -21,9 +22,30 @@ from pdfeditor.mcp.catalogue import ToolDef
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.paths import FilePolicy
 from pdfeditor.model import typeshape
+from pdfeditor.services.image_input import (
+    ImageProbe,
+    ImageTooManyPixels,
+    probe_image,
+    probe_image_file,
+)
 
 # Files read through a ``*_path`` argument are at most 64 MiB (design 2.5).
 MAX_PATH_BYTES = 64 << 20
+
+# An image read from a path is refused above this many pixels, judged from its header (#1005). It
+# is the MCP's export cap, so any page image the server writes can be added back; about 160 MB
+# decoded. The check is here, not in the desktop platform flags, which would also refuse images
+# that a user adds by hand (design m1 security-fixes, D5).
+MAX_PATH_IMAGE_PIXELS = 40_000_000
+
+# The image path fields (action name, bytes field) that get the pixel check.
+IMAGE_PATH_FIELDS = frozenset(
+    {
+        ("annotations.create", "image"),
+        ("marks.watermark", "spec.image"),
+        ("pages.insert_image", "data"),
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +75,8 @@ def decode_action_args(tool: ToolDef, arguments: Mapping[str, Any], policy: File
         if hints.get(leaf) is str:  # an XFDF file is text, not a bytes field (ImportXfdf.text)
             container[leaf] = _text(blob, arg_leaf)
         else:
+            if (tool.action, field) in IMAGE_PATH_FIELDS:
+                check_image_pixels(blob)
             blobs.append(blob)
             container[leaf] = _Blob(len(blobs) - 1)
         if arg_leaf in hints:
@@ -73,6 +97,30 @@ def decode_action_args(tool: ToolDef, arguments: Mapping[str, Any], policy: File
         )
     except typeshape.DecodeError as error:
         raise ToolError("INVALID_ARGS", _pointer(error.path)) from None
+
+
+def check_image_pixels(data: bytes) -> None:
+    """Refuse an image whose header declares more than MAX_PATH_IMAGE_PIXELS pixels (#1005).
+
+    Only the header is read, so a small file that declares a huge picture is refused before the
+    engine decodes it. An unreadable header is left to the action, which refuses it itself.
+    Pillow's own bomb check also counts as too many pixels.
+    """
+    _refuse_too_many_pixels(lambda: probe_image(data))
+
+
+def check_image_file_pixels(path: Path) -> None:
+    """:func:`check_image_pixels` for an image file a merge reads by path; the header only."""
+    _refuse_too_many_pixels(lambda: probe_image_file(path))
+
+
+def _refuse_too_many_pixels(probe: Callable[[], ImageProbe | None]) -> None:
+    try:
+        found = probe()
+    except ImageTooManyPixels:
+        raise ToolError("FILE_TOO_LARGE", "image_pixels") from None
+    if found is not None and found.width * found.height > MAX_PATH_IMAGE_PIXELS:
+        raise ToolError("FILE_TOO_LARGE", "image_pixels")
 
 
 def _take(blobs: list[bytes], value: object, path: str) -> bytes:

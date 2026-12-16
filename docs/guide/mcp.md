@@ -28,7 +28,7 @@ you do not need Python.
 4. Finish the install. Elanero then appears in Claude Desktop as a tool.
 
 Choose the folders deliberately: anything in them is available to the assistant while Elanero is
-running.
+running. An image file over 40 million pixels is refused, whether it is added to a page or merged.
 
 ## Which copy of Elanero to use
 
