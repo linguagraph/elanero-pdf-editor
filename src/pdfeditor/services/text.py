@@ -150,17 +150,25 @@ def _is_word_char(c: str) -> bool:
     return c.isalnum() or c == "_" or unicodedata.category(c) == "Mn"
 
 
+MAX_CACHED_CHARS = 1_000_000  # about 280 MB at the measured ~277 bytes per character
+
+
 class TextIndexCache:
     """Per-session cache of page indexes, keyed by page revision. Thread-safe.
 
-    Least-recently-used pages are dropped beyond ``max_pages``: a search or copy across a
-    huge document would otherwise keep every page's character boxes in memory.
+    Least-recently-used pages are dropped beyond ``max_pages`` or ``max_chars``: a search or
+    copy across a huge document, or one hostile page, would otherwise keep every character
+    box in memory. The newest entry is always kept, even when it alone exceeds ``max_chars``.
     """
 
-    def __init__(self, session: DocumentSession, max_pages: int = 300) -> None:
+    def __init__(
+        self, session: DocumentSession, max_pages: int = 300, max_chars: int = MAX_CACHED_CHARS
+    ) -> None:
         self.session = session
         self.max_pages = max_pages
+        self.max_chars = max_chars
         self._cache: OrderedDict[int, tuple[int, PageTextIndex]] = OrderedDict()
+        self._chars = 0  # sum of len(index) over the entries
         self._mutex = threading.Lock()
 
     def get(self, page_index: int) -> PageTextIndex:
@@ -174,18 +182,32 @@ class TextIndexCache:
         with self.session.lock:
             index = PageTextIndex(page.text_page(with_chars=True))
         with self._mutex:
+            replaced = self._cache.get(page_index)
+            if replaced is not None:  # a stale revision of this page is replaced, not kept
+                self._chars -= len(replaced[1])
             self._cache[page_index] = (rev, index)
+            self._chars += len(index)
             self._cache.move_to_end(page_index)
-            while len(self._cache) > self.max_pages:
-                self._cache.popitem(last=False)
+            while len(self._cache) > 1 and (
+                len(self._cache) > self.max_pages or self._chars > self.max_chars
+            ):
+                _, (_, victim) = self._cache.popitem(last=False)
+                self._chars -= len(victim)
         return index
 
     def __len__(self) -> int:
         return len(self._cache)
 
+    @property
+    def cached_chars(self) -> int:
+        """Characters held by the cached indexes."""
+        with self._mutex:
+            return self._chars
+
     def clear(self) -> None:
         with self._mutex:
             self._cache.clear()
+            self._chars = 0
 
 
 @dataclass(frozen=True, slots=True, order=True)

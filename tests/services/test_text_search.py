@@ -161,3 +161,40 @@ def test_parse_page_ranges_errors(spec: str) -> None:
 def test_format_page_ranges() -> None:
     assert format_page_ranges([0, 1, 2, 4, 7, 8]) == "1-3, 5, 8-9"
     assert format_page_ranges([]) == ""
+
+
+def test_char_budget_evicts_least_recently_used(session) -> None:
+    probe = TextIndexCache(session)
+    per_page = [len(probe.get(i)) for i in range(5)]
+    budget = sum(per_page[:2]) + 1  # room for two pages' characters, not three
+    bounded = TextIndexCache(session, max_chars=budget)
+    for i in range(5):
+        bounded.get(i)
+    assert len(bounded) <= 2
+    assert bounded.cached_chars <= budget
+    assert bounded.cached_chars == sum(len(bounded.get(i)) for i in range(5 - len(bounded), 5))
+
+
+def test_newest_entry_is_kept_even_when_alone_over_budget(session) -> None:
+    bounded = TextIndexCache(session, max_chars=1)
+    first = bounded.get(0)
+    assert len(bounded) == 1
+    assert bounded.get(0) is first  # no rebuild on a second read
+    assert bounded.cached_chars == len(first)
+
+
+def test_replaced_revision_keeps_the_char_total_exact(cache: TextIndexCache, session) -> None:
+    cache.get(0)
+    cache.get(1)
+    session.document.mark_page_changed(0)
+    cache.get(0)
+    assert cache.cached_chars == len(cache.get(0)) + len(cache.get(1))
+    cache.clear()
+    assert cache.cached_chars == 0
+
+
+def test_max_pages_still_applies_to_short_pages(session) -> None:
+    capped = TextIndexCache(session, max_pages=2)
+    for i in range(5):
+        capped.get(i)
+    assert len(capped) == 2
