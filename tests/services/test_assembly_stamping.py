@@ -90,7 +90,7 @@ def test_merge_check_hook_runs_once_per_source_in_order_and_failure_closes_every
     sources = [MergeSource(fixture_pdf("outline")), MergeSource(png)]
     seen: list[tuple[str, bool]] = []
 
-    def record(source: MergeSource, document: object) -> None:
+    def record(source: MergeSource, document: object, picture: object) -> None:
         seen.append((source.path.name, document is None))
 
     doc = merge(ENGINE, sources, check=record)
@@ -100,7 +100,7 @@ def test_merge_check_hook_runs_once_per_source_in_order_and_failure_closes_every
 
     spy = _SpyEngine(ENGINE)
 
-    def refuse(source: MergeSource, document: object) -> None:
+    def refuse(source: MergeSource, document: object, picture: object) -> None:
         raise RuntimeError("refused by the hook")
 
     with pytest.raises(RuntimeError, match="refused by the hook"):
