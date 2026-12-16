@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import logging
+import queue
 import threading
 from collections.abc import Callable
 from typing import Any, Protocol
@@ -218,9 +219,33 @@ class LiveServe:
         return info, ClientInfo(client_name=clean_client(name))
 
     def _frames(self, conn: _Conn, info: dict[str, Any], client: ClientInfo) -> None:
-        while not self._stopping.is_set():
-            frame = conn.recv(stop=self._stopping.is_set)  # Stop cancels the wait (PipeError)
-            conn.send(answer(self._host, info, frame, client))
+        # A reader thread takes the frames, so a cancel frame reaches the host while a call waits
+        # for the user; the loop answers the calls in order.
+        inbox: queue.Queue[dict[str, Any] | Exception] = queue.Queue()
+        threading.Thread(
+            target=self._read, args=(conn, inbox), name="live-read", daemon=True
+        ).start()
+        while True:
+            frame = inbox.get()
+            if isinstance(frame, Exception):  # Stop, or the agent left: the share is over
+                raise frame
+            reply = answer(self._host, info, frame, client)
+            if reply.get("error", {}).get("code") == "NEEDS_CONFIRMATION":
+                conn.send({"op": "confirm", "id": frame.get("id")})  # the window is asking
+            conn.send(reply)
+
+    def _read(self, conn: _Conn, inbox: queue.Queue[dict[str, Any] | Exception]) -> None:
+        while True:
+            try:
+                frame = conn.recv(stop=self._stopping.is_set)  # Stop cancels the wait
+            except Exception as exc:  # PipeError, FrameError: the loop above ends with it
+                self._host.cancel_pending()  # a wait for a pipe that is gone ends with it
+                inbox.put(exc)
+                return
+            if frame.get("op") == "cancel":  # the agent gave up a wait (D99): no answer owed
+                self._host.cancel_pending()
+            else:
+                inbox.put(frame)
 
     def _end(self, conn: _Conn | None) -> None:
         stopped = self._stopping.is_set()

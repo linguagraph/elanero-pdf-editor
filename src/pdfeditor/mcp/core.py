@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 import jsonschema
 
@@ -85,6 +85,18 @@ class NeedConfirmation(Exception):
         super().__init__(message)
         self.message = message
         self.token = token
+
+
+class LiveConfirm(Protocol):
+    """The window's side of a live ticket (D82, D97): it shows the question and reports the answer.
+
+    ``ask`` returns at once and calls ``answer(True)`` or ``answer(False)`` on the GUI thread, or
+    never. ``ask`` returns a closer that hides the question; the host calls it when the ticket
+    closes, whatever the reason. Neither call may block on the engine."""
+
+    def ask(
+        self, tool: str, arguments: Mapping[str, Any], answer: Callable[[bool], None]
+    ) -> Callable[[], None]: ...
 
 
 @dataclass(frozen=True, slots=True)
