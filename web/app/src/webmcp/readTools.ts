@@ -18,6 +18,9 @@ const TEXT_PAGE_LIMIT = 20; // pages per get_text call
 const TEXT_CHAR_LIMIT = 50_000; // characters per get_text call
 const LIST_LIMIT = 200; // hits, outline entries and list entries per call
 const SEARCH_BUDGET_MS = 2_000; // one text.search slice; the engine walks the rest in slices
+// The JSON characters the rows of one call may hold (desktop RESULT_CHAR_BUDGET, read_tools.py). A row
+// is measured as sent; JavaScript counts UTF-16 units, so the web budget is never looser than desktop.
+const RESULT_CHAR_BUDGET = 50_000;
 
 // The pages a call reads: `pages` in the order given, or every page. A bad index is INVALID_ARGS.
 function pageList(args: Readonly<Record<string, unknown>>, count: number): number[] {
@@ -39,17 +42,30 @@ function stampOf(tool: string, doc: OpenDocument): CursorStamp {
   return { tool, handle: doc.tab.handle, history: doc.tab.history };
 }
 
-// One window of a list: the items from the cursor's position, up to the cap, and the cursor for the
-// next window when there is more. `start` is the index of the first item in the whole list.
-function windowOf<T>(
+// One window of a list: the items from the cursor's position, shaped into rows, up to the row cap and
+// the character budget, and the cursor for the next window when there is more. `shape` gets an item and
+// its index in the whole list, and runs lazily so the budget measures the row as sent. The first row of
+// a call is always taken, so every call makes progress; a row that does not fit ends the call, and the
+// cursor resumes at it.
+function windowOf<T, R = T>(
   items: readonly T[],
   call: ToolCall,
   stamp: CursorStamp,
   limit: number,
-): { start: number; rows: readonly T[]; nextCursor?: string } {
+  shape: (item: T, index: number) => R = (item) => item as unknown as R,
+): { start: number; rows: R[]; nextCursor?: string } {
   const { i } = decodeCursor(call.args.cursor, stamp);
   if (i > items.length) throw new ToolRefusal('INVALID_ARGS', 'cursor');
-  const rows = items.slice(i, i + limit);
+  const rows: R[] = [];
+  let used = 0;
+  while (rows.length < limit && i + rows.length < items.length) {
+    const index = i + rows.length;
+    const row = shape(items[index] as T, index);
+    const size = JSON.stringify(row).length;
+    if (rows.length > 0 && used + size > RESULT_CHAR_BUDGET) break;
+    used += size;
+    rows.push(row);
+  }
   const end = i + rows.length;
   return end < items.length
     ? { start: i, rows, nextCursor: encodeCursor(stamp, { i: end, o: 0 }) }
@@ -66,29 +82,25 @@ function readResult(fields: Record<string, unknown>, nextCursor?: string): Recor
 const getPageInfo: ToolHandler = async (call) => {
   const doc = documentFor(call.tabs, call.args.doc);
   const pages = await doc.session.rpc.call('session.pages', { handle: doc.tab.handle });
-  const { start, rows, nextCursor } = windowOf(
+  const { rows, nextCursor } = windowOf(
     pageList(call.args, pages.pages.length),
     call,
     stampOf('get_page_info', doc),
     PAGE_LIMIT,
-  );
-  return readResult(
-    {
-      pages: rows.map((index, offset) => {
-        const size = pages.pages[index];
-        return {
-          index,
-          number: index + 1,
-          label: pages.labels[index] ?? '',
-          width: size?.width,
-          height: size?.height,
-          rotation: size?.rotation,
-          position: start + offset,
-        };
-      }),
+    (index, position) => {
+      const size = pages.pages[index];
+      return {
+        index,
+        number: index + 1,
+        label: pages.labels[index] ?? '',
+        width: size?.width,
+        height: size?.height,
+        rotation: size?.rotation,
+        position,
+      };
     },
-    nextCursor,
   );
+  return readResult({ pages: rows }, nextCursor);
 };
 
 // get_text reads whole pages (text.layer) and cuts the joined text at the character cap; a cut page
@@ -155,18 +167,13 @@ const search: ToolHandler = async (call) => {
       if (hits.length >= enough) break walk;
     }
   }
-  const { rows, nextCursor } = windowOf(hits, call, stamp, LIST_LIMIT);
-  return readResult(
-    {
-      hits: rows.map((hit) => ({
-        index: hit.page,
-        text: hit.text,
-        context: hit.context,
-        quads: hit.quads,
-      })),
-    },
-    nextCursor,
-  );
+  const { rows, nextCursor } = windowOf(hits, call, stamp, LIST_LIMIT, (hit) => ({
+    index: hit.page,
+    text: hit.text,
+    context: hit.context,
+    quads: hit.quads,
+  }));
+  return readResult({ hits: rows }, nextCursor);
 };
 
 const getMetadata: ToolHandler = async (call) => {
@@ -195,23 +202,14 @@ const getMetadata: ToolHandler = async (call) => {
 const getOutline: ToolHandler = async (call) => {
   const doc = documentFor(call.tabs, call.args.doc);
   const outline = await doc.session.rpc.call('session.outline', { handle: doc.tab.handle });
-  const { start, rows, nextCursor } = windowOf(
+  const { rows, nextCursor } = windowOf(
     outline.entries,
     call,
     stampOf('get_outline', doc),
     LIST_LIMIT,
+    (entry, index) => ({ index, level: entry.level, title: entry.title, page: entry.page }),
   );
-  return readResult(
-    {
-      outline: rows.map((entry, offset) => ({
-        index: start + offset,
-        level: entry.level,
-        title: entry.title,
-        page: entry.page,
-      })),
-    },
-    nextCursor,
-  );
+  return readResult({ outline: rows }, nextCursor);
 };
 
 const listAnnotations: ToolHandler = async (call) => {
