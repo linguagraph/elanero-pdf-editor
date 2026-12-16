@@ -775,3 +775,93 @@ def _winapi_junction(link: Path, target: Path) -> None:
     import _winapi
 
     _winapi.CreateJunction(str(target), str(link))
+
+
+def test_merge_refuses_sources_that_total_more_than_the_budget(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ten sources whose sizes total more than the budget are refused with ``merge_total`` before
+    any engine open and before any output is written. The budget is scaled down from 1 GiB so the
+    test writes small files; the sum is what is compared, as with ten 200 MB sources."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage")
+    source = folder / "text_multipage.pdf"
+    names = []
+    for index in range(10):
+        copy = folder / f"part{index}.pdf"
+        shutil.copyfile(source, copy)
+        names.append(str(copy))
+    size = source.stat().st_size
+    out = folder / "merged.pdf"
+    config = ServerConfig(
+        allowed_dirs=(folder,), overwrite_dirs=(folder,), max_total_bytes=10 * size - 1
+    )
+    events: list[str] = []
+    real_engine = get_engine(DEFAULT_ENGINE)
+    monkeypatch.setattr(
+        service_tools, "get_engine", lambda _name=None: _SpyEngine(real_engine, events)
+    )
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool("merge_files", {"paths": names, "out_path": str(out)})
+
+    result = _run(config, scenario)
+    assert result.is_error and result.structured_content["code"] == "FILE_TOO_LARGE"
+    assert result.structured_content["reason"] == "merge_total"
+    assert not out.exists()
+    assert not [event for event in events if event.startswith("open:")]
+
+
+def test_merge_under_the_total_round_trips(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """A merge whose sources total exactly the budget is allowed; the output reopens in pikepdf
+    and renders in pypdfium2."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage", "outline")
+    first = folder / "text_multipage.pdf"
+    second = folder / "outline.pdf"
+    out = folder / "merged.pdf"
+    budget = first.stat().st_size + second.stat().st_size
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,), max_total_bytes=budget)
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool(
+            "merge_files", {"paths": [str(first), str(second)], "out_path": str(out)}
+        )
+
+    result = _run(config, scenario)
+    assert not result.is_error, result.content
+    _read_back(out, result.structured_content["pages"])
+
+
+def test_source_that_grows_after_the_first_sum_is_refused_at_its_open(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sum is taken from the sizes before the opens. When the second source grows after that
+    sum (here, from the first source's recheck), its own recheck counts the new size and refuses."""
+    folder = _folder(tmp_path, fixture_pdf, "text_multipage", "outline")
+    first = folder / "text_multipage.pdf"
+    second = folder / "outline.pdf"
+    out = folder / "merged.pdf"
+    budget = first.stat().st_size + second.stat().st_size
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,), max_total_bytes=budget)
+    real_recheck = FilePolicy.recheck_opened
+    grown: list[bool] = []
+
+    def recheck(self: FilePolicy, source: Path) -> None:
+        real_recheck(self, source)
+        if not grown:
+            with second.open("ab") as handle:
+                handle.write(b"\n" * 4096)  # trailing bytes after %%EOF: still a valid file
+            grown.append(True)
+
+    monkeypatch.setattr(FilePolicy, "recheck_opened", recheck)
+
+    async def scenario(client: Any) -> Any:
+        return await client.call_tool(
+            "merge_files", {"paths": [str(first), str(second)], "out_path": str(out)}
+        )
+
+    result = _run(config, scenario)
+    assert result.is_error and result.structured_content["code"] == "FILE_TOO_LARGE"
+    assert result.structured_content["reason"] == "merge_total"
+    assert not out.exists()
