@@ -128,6 +128,7 @@ Commands with no shortcut can still be run from the menus, the ribbon, the comma
 | Select All | Ctrl+A |
 | Select Tool | V |
 | Shape Style | None |
+| Share with Agent | None |
 | Sign Document | None |
 | Single Page | None |
 | Single Page Continuous | None |
@@ -136,6 +137,7 @@ Commands with no shortcut can still be run from the menus, the ribbon, the comma
 | Squiggly | None |
 | Stamp | None |
 | Sticky Note | Ctrl+6 |
+| Stop Sharing with Agent | None |
 | Strikethrough | None |
 | Text Box | None |
 | TIFF Image | None |

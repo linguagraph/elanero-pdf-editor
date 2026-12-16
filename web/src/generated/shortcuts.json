@@ -673,6 +673,11 @@
       "keys": [],
       "icon": "paint-bucket"
     },
+    "share-with-agent": {
+      "label": "Share with Agent",
+      "keys": [],
+      "icon": null
+    },
     "sign-document": {
       "label": "Sign Document",
       "keys": [],
@@ -714,6 +719,11 @@
         "Ctrl+6"
       ],
       "icon": "sticky-note"
+    },
+    "stop-sharing-with-agent": {
+      "label": "Stop Sharing with Agent",
+      "keys": [],
+      "icon": null
     },
     "strikethrough": {
       "label": "Strikethrough",
