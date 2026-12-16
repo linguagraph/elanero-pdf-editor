@@ -101,7 +101,7 @@ def answer(
         return malformed
     try:
         # No timeout: a call may run a long action, and Stop lets it finish (design 4.5).
-        outcome: ToolOutcome = host.call(frame["tool"], frame["args"], client).result()
+        outcome: ToolOutcome = host.call(frame["tool"], frame["args"], client, frame["id"]).result()
     except ProtocolFault as fault:
         return {
             "id": frame["id"],
@@ -239,11 +239,11 @@ class LiveServe:
             try:
                 frame = conn.recv(stop=self._stopping.is_set)  # Stop cancels the wait
             except Exception as exc:  # PipeError, FrameError: the loop above ends with it
-                self._host.cancel_pending()  # a wait for a pipe that is gone ends with it
+                self._host.cancel_all_waits()  # a wait for a pipe that is gone ends with it
                 inbox.put(exc)
                 return
-            if frame.get("op") == "cancel":  # the agent gave up a wait (D99): no answer owed
-                self._host.cancel_pending()
+            if frame.get("op") == "cancel":  # the agent gave up that call's wait (D99)
+                self._host.cancel_pending(frame.get("id"))
             else:
                 inbox.put(frame)
 

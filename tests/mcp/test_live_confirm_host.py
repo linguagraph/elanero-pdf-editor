@@ -19,7 +19,7 @@ from pdfeditor.core import engine_lock
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp import catalogue as catalogue_module
-from pdfeditor.mcp.core import ToolOutcome
+from pdfeditor.mcp.core import ClientInfo, ToolOutcome
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.live import host as host_module
 from pdfeditor.mcp.live.host import _CONFIRM, _LONG_AFTER_CONFIRM, LiveEnded, LiveHost, live_tool
@@ -42,12 +42,14 @@ class _FakeConfirm:
         self.auto = auto
         self.asks: list[str] = []
         self.callback: Callable[[bool], None] | None = None
+        self.answers: list[tuple[Any, Callable[[bool], None]]] = []  # (arguments, answer)
         self.closed = 0
         self.asked = threading.Event()
 
     def ask(self, tool: str, arguments: Any, answer: Callable[[bool], None]) -> Callable[[], None]:
         self.asks.append(tool)
         self.callback = answer
+        self.answers.append((arguments, answer))
         self.asked.set()
         if self.auto is not None:
             answer(self.auto)
@@ -102,6 +104,42 @@ def _refused(host: LiveHost, name: str, arguments: dict[str, Any]) -> ToolError:
     with pytest.raises(ToolError) as refused:
         _call(host, name, arguments)
     return refused.value
+
+
+def _future_error(future: Any) -> ToolError:
+    with pytest.raises(ToolError) as refused:
+        future.result(timeout=10)
+    return refused.value
+
+
+def _answer_for(confirm: _FakeConfirm, page: int) -> Callable[[bool], None]:
+    """The window's answer to the question about ``page`` (the asks race, so match by arguments)."""
+    return next(answer for args, answer in confirm.answers if args["pages"] == [page])
+
+
+def _content_stream(path: Path) -> bytes:
+    """The page's content streams joined and decompressed, as pikepdf reads them."""
+    with pikepdf.open(path) as pdf:
+        page = pikepdf.Page(pdf.pages[0])
+        page.contents_coalesce()
+        return bytes(page.obj.Contents.read_bytes())
+
+
+def _shown_text(path: Path) -> bytes:
+    """The text the page's show operators draw, decoded from the string operands of the content
+    stream (hex strings and TJ pieces joined). The raw stream stores most text as hex, so only
+    this decoded form says whether the secret is still drawn."""
+    with pikepdf.open(path) as pdf:
+        shown: list[bytes] = []
+        for operands, _operator in pikepdf.parse_content_stream(pdf.pages[0]):
+            for operand in operands:
+                if isinstance(operand, pikepdf.String):
+                    shown.append(bytes(operand))
+                elif isinstance(operand, pikepdf.Array):
+                    shown.extend(
+                        bytes(item) for item in operand if isinstance(item, pikepdf.String)
+                    )
+        return b"".join(shown)
 
 
 def _page_count_of(path: Path) -> int:
@@ -163,12 +201,15 @@ def test_a_stale_undo_version_gives_stale_cursor_and_runs_nothing(make_host: Any
     assert _page_count(session) == pages
 
 
-def test_cancel_closes_only_the_ticket_and_a_later_yes_runs_nothing(make_host: Any) -> None:
+def test_cancel_closes_only_its_ticket_and_a_later_yes_runs_nothing(make_host: Any) -> None:
     confirm = _FakeConfirm(auto=None)
-    host, session, _path = make_host(confirm=confirm)
-    _refused(host, "pages_delete", _delete(host))
+    host, session, _path = make_host(confirm=confirm, hold=30.0)
+    future = host.call("pages_delete", _delete(host), call_id=7)
+    assert confirm.asked.wait(10)
     before, pages = session.undo_stack.version, _page_count(session)
-    host.cancel_pending()  # the agent gave up the wait (D99)
+    host.cancel_pending(7)  # the agent gave up that call's wait (D99)
+    error = _future_error(future)
+    assert (error.code, error.reason) == ("DECLINED", "cancelled")
     assert confirm.closed == 1
     assert confirm.callback is not None
     confirm.callback(True)  # a Yes after the cancel
@@ -178,6 +219,62 @@ def test_cancel_closes_only_the_ticket_and_a_later_yes_runs_nothing(make_host: A
     _call(host, "pages_rotate", {"doc": host.handle, "pages": [0], "delta": 90})
     assert session.undo_stack.version != before
     assert not host.ended
+
+
+def test_cancel_closes_only_its_own_ticket_and_the_other_still_runs(make_host: Any) -> None:
+    confirm = _FakeConfirm(auto=None)
+    host, session, _path = make_host(confirm=confirm, hold=30.0)
+    first = host.call("pages_delete", _delete(host, page=1), call_id=1)
+    second = host.call("pages_delete", _delete(host, page=2), call_id=2)
+    _wait_for(lambda: len(confirm.answers) == 2)
+    pages = _page_count(session)
+    host.cancel_pending(99)  # an unknown call: nothing closes, no dialog hides
+    assert confirm.closed == 0
+    host.cancel_pending(1)
+    assert (_future_error(first).code, _future_error(first).reason) == ("DECLINED", "cancelled")
+    assert confirm.closed == 1
+    _answer_for(confirm, 2)(True)  # the other ticket is still open: its Yes runs
+    second.result(timeout=10)
+    assert _page_count(session) == pages - 1
+
+
+def test_a_yes_kept_past_the_ttl_is_declined_on_retry_and_runs_nothing(make_host: Any) -> None:
+    confirm = _FakeConfirm(auto=None)
+    host, session, _path = make_host(confirm=confirm, ttl=0.2)
+    assert _refused(host, "pages_delete", _delete(host)).code == "NEEDS_CONFIRMATION"
+    before = session.undo_stack.version
+    _answer_for(confirm, 1)(True)  # Yes at once; the agent's retry comes after the TTL
+    time.sleep(0.3)
+    error = _refused(host, "pages_delete", _delete(host))
+    assert (error.code, error.reason) == ("DECLINED", "timeout")
+    assert session.undo_stack.version == before
+
+
+def test_the_ticket_table_empties_after_an_answered_call(make_host: Any) -> None:
+    confirm = _FakeConfirm(auto=None)
+    host, _session, _path = make_host(confirm=confirm, ttl=0.2)
+    _refused(host, "pages_delete", _delete(host))
+    _answer_for(confirm, 1)(True)
+    _call(host, "pages_delete", _delete(host))  # the retry runs and closes its ticket
+    assert host._tickets == {}
+    # An answer no retry came back for is dropped by the next ask once past the TTL.
+    _refused(host, "pages_delete", _delete(host, page=2))
+    _answer_for(confirm, 2)(False)
+    time.sleep(0.3)
+    _refused(host, "pages_delete", _delete(host, page=3))
+    assert len(host._tickets) == 1  # only the new question is left
+
+
+def test_a_claimed_call_whose_ticket_closed_before_the_worker_runs_nothing(make_host: Any) -> None:
+    host, session, _path = make_host(confirm=_FakeConfirm(auto=None))
+    ticket = host_module._Ticket("key", 0.0, state="closed", reason="cancelled")
+    before = session.undo_stack.version
+    with pytest.raises(ToolError) as refused:
+        host._run_claimed(
+            ticket, "pages_delete", _delete(host), ClientInfo(), session.undo_stack.version
+        )
+    assert (refused.value.code, refused.value.reason) == ("DECLINED", "cancelled")
+    assert session.undo_stack.version == before
 
 
 def test_the_round_cap_gives_declined_with_reason_timeout(make_host: Any) -> None:
@@ -241,10 +338,11 @@ def test_with_no_live_confirm_the_refusal_stays(make_host: Any) -> None:
     for name, args in (
         ("pages_delete", _delete(host)),
         ("redaction_apply", {"doc": host.handle}),
-        ("save", {"doc": host.handle}),
     ):
         error = _refused(host, name, args)
         assert (error.code, error.reason) == ("NOT_SUPPORTED", "needs_confirmation")
+    error = _refused(host, "save", {"doc": host.handle})  # save is not asked in this slice
+    assert (error.code, error.reason) == ("NOT_SUPPORTED", "save_not_in_this_slice")
     assert session.undo_stack.version == before
 
 
@@ -252,7 +350,7 @@ def test_save_stays_refused_even_with_a_live_confirm(make_host: Any) -> None:
     confirm = _FakeConfirm(auto=True)
     host, _session, _path = make_host(confirm=confirm)
     error = _refused(host, "save", {"doc": host.handle})
-    assert (error.code, error.reason) == ("NOT_SUPPORTED", "needs_confirmation")
+    assert (error.code, error.reason) == ("NOT_SUPPORTED", "save_not_in_this_slice")
     assert confirm.asks == []
 
 
@@ -269,6 +367,9 @@ def test_redaction_leaves_no_text_under_the_marks_after_yes(make_host: Any, tmp_
     assert not marked.is_error if hasattr(marked, "is_error") else marked is not None
     before = _call(host, "get_text", {"doc": host.handle, "pages": [0]})
     assert SECRET in str(before.structured["document_text"])  # the test is not vacuous
+    before_copy = tmp_path / "before-redaction.pdf"
+    with session.lock:
+        session.save(before_copy)
     applied = _call(host, "redaction_apply", {"doc": host.handle})
     assert confirm.asks == ["redaction_apply"]
     assert applied.structured["leak_report"] is not None
@@ -277,8 +378,19 @@ def test_redaction_leaves_no_text_under_the_marks_after_yes(make_host: Any, tmp_
     copy = tmp_path / "redacted-copy.pdf"
     with session.lock:
         session.save(copy)
+    # The checks are not vacuous: the secret is drawn before the redaction, and not after.
+    assert SECRET.encode() in _shown_text(before_copy)
+    assert SECRET.encode() not in _shown_text(copy)
+    assert SECRET.encode() not in _content_stream(copy)  # the raw stream bytes, decompressed
     with pikepdf.open(copy) as pdf:  # the second library reads the saved file
         assert len(pdf.pages) == _page_count_of(copy)
+    reopened = DocumentSession.open(copy)  # the engine re-reads the saved file (as get_text does)
+    try:
+        with reopened.lock:
+            text = reopened.document.page(0).text_page().text
+    finally:
+        reopened.close()
+    assert SECRET not in text
     with pdfium.PdfDocument(str(copy)) as pdf:
         assert SECRET not in str(pdf[0].get_textpage().get_text_range())
 
@@ -288,7 +400,7 @@ def test_a_closed_ticket_hides_its_dialog_once(make_host: Any) -> None:
     host, _session, _path = make_host(confirm=confirm)
     _refused(host, "pages_delete", _delete(host))
     assert confirm.closed == 1
-    host.cancel_pending()  # nothing open: the closer is not called again
+    host.cancel_pending(99)  # nothing waits on call 99: the closer is not called again
     assert confirm.closed == 1
 
 

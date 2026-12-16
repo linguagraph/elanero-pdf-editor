@@ -67,7 +67,7 @@ _RETRYABLE = frozenset({"BUSY", "STALE_OBJECT", "STALE_CURSOR", "CANCELLED", "NE
 ALL_CODES: frozenset[str] = frozenset(_MESSAGES)
 
 # Codes M1.2 to M1.8 and M4.3c raise. With M1.1's codes they make ALL_CODES (a test checks the
-# split). M4.4 adds NEEDS_CONFIRMATION when it first raises it.
+# split).
 RESERVED: frozenset[str] = frozenset(
     {
         "STALE_CURSOR",

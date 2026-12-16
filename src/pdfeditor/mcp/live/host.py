@@ -133,6 +133,7 @@ class LiveHost:
         self._confirm = confirm  # None: every call in _CONFIRM is refused (D92)
         self._hold, self._round_cap, self._ttl = hold, rounds, ttl
         self._tickets: dict[str, _Ticket] = {}
+        self._waiting: dict[Any, _Ticket] = {}  # call id -> the ticket that call is holding (D99)
         self._ticket_lock = threading.Lock()  # guards every ticket's state and the table
         self._core.handles.adopt(session, session.path.resolve(), self._table_handle)
 
@@ -145,14 +146,19 @@ class LiveHost:
         return self._core.list_tools()
 
     def call(
-        self, name: str, arguments: Mapping[str, Any] | None, client: ClientInfo | None = None
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None,
+        client: ClientInfo | None = None,
+        call_id: Any = None,
     ) -> Future[ToolOutcome]:
         """Queue one relayed call on the worker. The future fails with :class:`LiveEnded` once
-        Stop has been pressed, and with :class:`ToolError` as the pipeline would."""
+        Stop has been pressed, and with :class:`ToolError` as the pipeline would. ``call_id`` is
+        the agent's id for the call, which a cancel frame names (D99)."""
         args = dict(arguments or {})
         info = client or ClientInfo()
         if name in _CONFIRM:
-            return self._gate(name, args, info)
+            return self._gate(name, args, info, call_id)
         return self._core.submit_work(lambda: self._run(name, args, info))
 
     def stop(self) -> None:
@@ -165,10 +171,22 @@ class LiveHost:
         self._close_all("ended")
         self._core.submit_work(self._release)
 
-    def cancel_pending(self) -> None:
-        """The agent cancelled a wait (D99): its open ticket closes and its dialog hides. The
-        share stays open, and a Yes that arrives later runs nothing."""
-        self._close_all("cancelled")
+    def cancel_pending(self, call_id: Any) -> None:
+        """The agent cancelled a wait (D99): only the ticket that call holds closes, and its
+        dialog hides. The share stays open, and a Yes that arrives later runs nothing. A cancel
+        for a call that holds no open ticket (answered, unknown) does nothing."""
+        if not isinstance(call_id, int | str):  # an unhashable id from the wire: nothing to match
+            return
+        with self._ticket_lock:
+            ticket = self._waiting.get(call_id)
+        if ticket is not None:
+            self._close([ticket], "cancelled")
+
+    def cancel_all_waits(self) -> None:
+        """The agent's pipe is gone: every wait it holds ends with it (D99)."""
+        with self._ticket_lock:
+            held = list(self._waiting.values())
+        self._close(held, "cancelled")
 
     def close(self) -> None:
         """Stop, then wait for the worker (the process is ending). The window's session stays
@@ -181,12 +199,14 @@ class LiveHost:
     # The wait runs on a thread of its own, never on the worker and never under ENGINE_LOCK, so
     # the window, Stop and every other call go on while the user is asked.
     def _gate(
-        self, name: str, arguments: dict[str, Any], client: ClientInfo
+        self, name: str, arguments: dict[str, Any], client: ClientInfo, call_id: Any
     ) -> Future[ToolOutcome]:
         out: Future[ToolOutcome] = Future()
         try:
             if self._ended:
                 raise LiveEnded()
+            if name == "save":  # D92: save is not asked in this slice, so it says so
+                raise ToolError("NOT_SUPPORTED", "save_not_in_this_slice")
             if self._confirm is None or name not in _ASKED:  # D92: fail closed
                 raise ToolError("NOT_SUPPORTED", "needs_confirmation")
             self._core.admit(
@@ -199,23 +219,30 @@ class LiveHost:
             return out
         threading.Thread(
             target=self._ticketed,
-            args=(out, name, arguments, client),
+            args=(out, name, arguments, client, call_id),
             name="live-ticket",
             daemon=True,
         ).start()
         return out
 
     def _ticketed(
-        self, out: Future[ToolOutcome], name: str, arguments: dict[str, Any], client: ClientInfo
+        self,
+        out: Future[ToolOutcome],
+        name: str,
+        arguments: dict[str, Any],
+        client: ClientInfo,
+        call_id: Any,
     ) -> None:
         try:
-            out.set_result(self._ask_and_run(name, arguments, client))
+            out.set_result(self._ask_and_run(name, arguments, client, call_id))
         except ToolError as exc:
             out.set_exception(exc)
         except Exception as exc:  # the share must survive a dialog that failed: a tool error
             out.set_exception(map_exception(exc))
 
-    def _ask_and_run(self, name: str, arguments: dict[str, Any], client: ClientInfo) -> ToolOutcome:
+    def _ask_and_run(
+        self, name: str, arguments: dict[str, Any], client: ClientInfo, call_id: Any = None
+    ) -> ToolOutcome:
         key = _ticket_key(name, arguments)
         with self._ticket_lock:
             ticket = self._tickets.get(key)
@@ -223,14 +250,28 @@ class LiveHost:
             if ticket is None:
                 ticket = _Ticket(key, time.monotonic())
                 self._tickets[key] = ticket
-        confirm = self._confirm
-        if fresh and confirm is not None:  # _gate only admits a call when a LiveConfirm is set
-            self._ask(confirm, ticket, name, arguments)
-        self._hold_round(ticket)
+            self._waiting[call_id] = ticket
+            stale = self._stale(keep=ticket)
+        self._close(stale, "timeout")  # outside the lock: the closers hide dialogs
+        try:
+            confirm = self._confirm
+            if fresh and confirm is not None:  # _gate only admits a call when a LiveConfirm is set
+                self._ask(confirm, ticket, name, arguments)
+            self._hold_round(ticket)
+        finally:
+            with self._ticket_lock:
+                if self._waiting.get(call_id) is ticket:
+                    del self._waiting[call_id]
         with self._ticket_lock:
             state = ticket.state
             if state == "yes":
-                ticket.state = "running"  # claimed: a cancel from here on finds nothing to close
+                if time.monotonic() >= ticket.created + self._ttl:
+                    state = "expired"  # a Yes kept past the TTL does not run on a retry (D99)
+                else:
+                    ticket.state = "running"  # claimed: a cancel before the worker finds it
+        if state == "expired":
+            self._close([ticket], "timeout")
+            raise ToolError("DECLINED", "timeout")
         if state == "open":  # no answer in the hold: the dialog stays, the caller retries (D97)
             if time.monotonic() >= ticket.created + self._ttl:
                 self._close([ticket], "timeout")
@@ -244,7 +285,7 @@ class LiveHost:
             try:
                 version = ticket.version
                 return self._core.submit_work(
-                    lambda: self._run(name, arguments, client, version)
+                    lambda: self._run_claimed(ticket, name, arguments, client, version)
                 ).result()
             finally:
                 self._close([ticket], "done")
@@ -256,6 +297,41 @@ class LiveHost:
                 raise LiveEnded()
             raise ToolError("DECLINED", ticket.reason)
         raise ToolError("BUSY")  # another call is running this same question
+
+    def _run_claimed(
+        self,
+        ticket: _Ticket,
+        name: str,
+        arguments: dict[str, Any],
+        client: ClientInfo,
+        version: int,
+    ) -> ToolOutcome:
+        """On the worker: run a claimed call unless its ticket closed before the worker got to it
+        (a cancel, Stop or the TTL in between; D99). Once started, a cancel does not stop it."""
+        with self._ticket_lock:
+            ran = ticket.state == "running"
+            if ran:
+                ticket.state = "started"
+            reason = ticket.reason
+        if not ran:
+            if reason == "ended":
+                raise LiveEnded()
+            raise ToolError("DECLINED", reason)
+        return self._run(name, arguments, client, version)
+
+    def _stale(self, keep: _Ticket) -> list[_Ticket]:
+        """Tickets past the TTL that no call is holding: an answer no retry came back for, or a
+        question nobody answered (item 3). Caller holds the lock; ``keep`` is the caller's own."""
+        now = time.monotonic()
+        held = set(self._waiting.values())
+        return [
+            t
+            for t in self._tickets.values()
+            if t is not keep
+            and t not in held
+            and t.state in ("open", "yes", "no")
+            and now >= t.created + self._ttl
+        ]
 
     def _ask(
         self, confirm: LiveConfirm, ticket: _Ticket, name: str, arguments: dict[str, Any]
@@ -292,13 +368,14 @@ class LiveHost:
 
     def _close(self, tickets: Sequence[_Ticket], reason: str) -> None:
         """Close tickets for any cancel, decline, STALE_CURSOR, cap, TTL or Stop (D99): a closed
-        ticket ends its wait at once, drops late answers, and hides its dialog."""
+        ticket ends its wait at once, drops late answers, and hides its dialog. A ticket whose
+        call already started on the worker is left to finish."""
         closers: list[Callable[[], None]] = []
         with self._ticket_lock:
             for ticket in tickets:
-                if ticket.state == "running" and reason != "done":  # on the worker: let it finish
+                if ticket.state == "started" and reason != "done":
                     continue
-                if ticket.state in ("open", "yes", "no", "running"):
+                if ticket.state in ("open", "yes", "no", "running", "started"):
                     ticket.state = "closed"
                     ticket.reason = reason
                     ticket.done.set()

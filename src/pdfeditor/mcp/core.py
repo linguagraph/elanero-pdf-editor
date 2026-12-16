@@ -90,9 +90,12 @@ class NeedConfirmation(Exception):
 class LiveConfirm(Protocol):
     """The window's side of a live ticket (D82, D97): it shows the question and reports the answer.
 
-    ``ask`` returns at once and calls ``answer(True)`` or ``answer(False)`` on the GUI thread, or
-    never. ``ask`` returns a closer that hides the question; the host calls it when the ticket
-    closes, whatever the reason. Neither call may block on the engine."""
+    The host calls ``ask`` on a ticket thread of its own: never the GUI thread, never the engine
+    worker, and never while it holds the ticket lock. ``ask`` returns at once and returns a closer.
+    The window calls ``answer(True)`` or ``answer(False)`` from its GUI thread, or never. The host
+    calls the closer, on whichever thread closes the ticket (a cancel frame's reader, Stop on the
+    GUI thread, or the ticket thread), outside the ticket lock, so the window must marshal its own
+    widget work onto its GUI thread. Neither call may block on the engine."""
 
     def ask(
         self, tool: str, arguments: Mapping[str, Any], answer: Callable[[bool], None]
