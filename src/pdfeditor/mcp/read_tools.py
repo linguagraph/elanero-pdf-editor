@@ -11,7 +11,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any, TypeVar
 
 from PIL import Image
@@ -74,6 +75,18 @@ def _position(
     if start > length:
         raise ToolError("INVALID_ARGS", "cursor")
     return start, held.get("o", 0)
+
+
+@contextmanager
+def _page_window(ctx: CallContext, entry: Entry, version: int) -> Iterator[None]:
+    """One page's lock window in a walk (design 1003 1.2). A cancel is checked before the lock is
+    taken, and a version other than the walk's ``version`` ends the walk with ``STALE_CURSOR``, so
+    no partial rows mix two versions. The lock is released when the window closes, between pages."""
+    ctx.token.check()
+    with entry.session.lock:
+        if entry.session.undo_stack.version != version:
+            raise ToolError("STALE_CURSOR")
+        yield
 
 
 def _scope(ctx: CallContext) -> str:
@@ -163,31 +176,33 @@ def _rect(rect: Rect) -> dict[str, float]:
 def get_page_info(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
     base = _pages(ctx, entry)
-    start, _ = _position(ctx, entry, "get_page_info", len(base))
+    version = entry.session.undo_stack.version
+    start, _ = _position(ctx, entry, "get_page_info", len(base), version)
     chosen = base[start : start + PAGE_INFO_LIMIT]
     rows: list[dict[str, Any]] = []
-    with entry.session.lock:
-        document = entry.session.document
-        for index in chosen:
+    for index in chosen:
+        with _page_window(ctx, entry, version):  # one window per page (design 1003 1.2)
+            document = entry.session.document
             page = document.page(index)
             size = page.rect
-            rows.append(
-                _document_row(
-                    {
-                        "index": index,
-                        "number": index + 1,
-                        "width": size.width,
-                        "height": size.height,
-                        "rotation": page.rotation,
-                    },
-                    {"label": document.page_label(index)},  # from the file's /PageLabels
-                )
+            row = _document_row(
+                {
+                    "index": index,
+                    "number": index + 1,
+                    "width": size.width,
+                    "height": size.height,
+                    "rotation": page.rotation,
+                },
+                {"label": document.page_label(index)},  # from the file's /PageLabels
             )
+        rows.append(row)
     rows = _Budget().take(rows)
     structured: dict[str, Any] = {"pages": rows}
     end = start + len(rows)
     if end < len(base):
-        structured["nextCursor"] = _next("get_page_info", entry, end, scope=_scope(ctx))
+        structured["nextCursor"] = _next(
+            "get_page_info", entry, end, version=version, scope=_scope(ctx)
+        )
     text = _labelled(f"{row['number']}: {row['label']}" for row in rows)
     return ToolOutcome(structured, text=text)
 
@@ -195,22 +210,25 @@ def get_page_info(ctx: CallContext) -> ToolOutcome:
 def get_text(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
     base = _pages(ctx, entry)
-    item, offset = _position(ctx, entry, "get_text", len(base))
+    version = entry.session.undo_stack.version
+    item, offset = _position(ctx, entry, "get_text", len(base), version)
     budget = TEXT_CHAR_LIMIT
     blocks: list[dict[str, Any]] = []
-    with entry.session.lock:
-        while item < len(base) and len(blocks) < TEXT_PAGE_LIMIT and budget > 0:
+    while item < len(base) and len(blocks) < TEXT_PAGE_LIMIT and budget > 0:
+        with _page_window(ctx, entry, version):  # one window per page (design 1003 1.2)
             text = entry.text_cache.get(base[item]).text[offset:]
-            taken = text[:budget]
-            blocks.append({"index": base[item], "text": taken})
-            budget -= len(taken)
-            if len(taken) < len(text):  # cut inside this page: resume at the next character
-                offset += len(taken)
-                break
-            item, offset = item + 1, 0
+        taken = text[:budget]
+        blocks.append({"index": base[item], "text": taken})
+        budget -= len(taken)
+        if len(taken) < len(text):  # cut inside this page: resume at the next character
+            offset += len(taken)
+            break
+        item, offset = item + 1, 0
     structured: dict[str, Any] = {"document_text": blocks, "truncated": item < len(base)}
     if item < len(base) or offset:
-        structured["nextCursor"] = _next("get_text", entry, item, offset, scope=_scope(ctx))
+        structured["nextCursor"] = _next(
+            "get_text", entry, item, offset, version, scope=_scope(ctx)
+        )
     text = _labelled(f"[page {b['index'] + 1}]\n{b['text']}" for b in blocks)
     return ToolOutcome(structured, text=text)
 
@@ -231,9 +249,7 @@ def search(ctx: CallContext) -> ToolOutcome:
     budget = _Budget()
     while item < len(base) and len(hits) < HIT_LIMIT:
         # One lock window per page, so another thread can take the engine between pages (908-1).
-        with entry.session.lock:
-            if entry.session.undo_stack.version != version:
-                raise ToolError("STALE_CURSOR")  # no partial hits from an older version (908-2)
+        with _page_window(ctx, entry, version):  # no partial hits from an older version (908-2)
             found = search_index(entry.text_cache.get(base[item]), pattern)[offset:]
         rows = [
             {

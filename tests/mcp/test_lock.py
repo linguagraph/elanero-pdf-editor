@@ -197,3 +197,84 @@ def test_a_search_cursor_carries_the_version_the_walk_started_with(
         assert caught.value.code == "STALE_CURSOR"
     finally:
         core.close()
+
+
+def _call(
+    core: McpCore, name: str, arguments: dict[str, Any], token: CancelToken
+) -> dict[str, Any]:
+    outcome = core.call_tool(name, arguments, ClientInfo(), NO_PROGRESS, token)
+    return dict(outcome.structured)
+
+
+# The whole-document walks of design 1003: each takes the lock once per page (1.2).
+_WALKS = [
+    ("list_annotations", {}),
+    ("get_text", {}),
+    ("get_page_info", {}),
+    ("search", {"query": "absent-from-the-document"}),
+]
+
+
+@pytest.mark.parametrize(("name", "extra"), _WALKS)
+def test_a_long_walk_gives_the_engine_lock_back_between_pages(
+    tmp_path: Path, fixture_pdf: Any, name: str, extra: dict[str, Any]
+) -> None:
+    taken: list[bool] = []
+
+    def other_thread_takes_the_lock(_release: int) -> None:
+        got: list[bool] = []
+
+        def take() -> None:
+            got.append(engine_lock.ENGINE_LOCK.acquire(timeout=2))
+            if got[-1]:
+                engine_lock.ENGINE_LOCK.release()
+
+        thread = threading.Thread(target=take)
+        thread.start()
+        thread.join()
+        taken.append(got[0])
+
+    core, doc, _ = _open_walk_core(tmp_path, fixture_pdf, other_thread_takes_the_lock)
+    try:
+        _call(core, name, {"doc": doc, **extra}, CancelToken())
+        assert len(taken) >= 2 and all(taken)  # the other thread got in between the pages
+    finally:
+        core.close()
+
+
+@pytest.mark.parametrize(("name", "extra"), _WALKS)
+def test_a_cancel_between_pages_is_cancelled_and_reads_no_more_pages(
+    tmp_path: Path, fixture_pdf: Any, name: str, extra: dict[str, Any]
+) -> None:
+    token = CancelToken()
+
+    def cancel_after_the_first_page(release: int) -> None:
+        if release == 1:
+            token.cancel()
+
+    core, doc, (_, walk) = _open_walk_core(tmp_path, fixture_pdf, cancel_after_the_first_page)
+    try:
+        with pytest.raises(ToolError) as caught:
+            _call(core, name, {"doc": doc, **extra}, token)
+        assert caught.value.code == "CANCELLED"
+        assert walk.releases == 1  # page 2 was never fetched, and no rows came back
+    finally:
+        core.close()
+
+
+@pytest.mark.parametrize(("name", "extra"), _WALKS)
+def test_a_version_change_between_pages_is_stale_for_every_walk(
+    tmp_path: Path, fixture_pdf: Any, name: str, extra: dict[str, Any]
+) -> None:
+    def change_after_the_first_page(release: int) -> None:
+        if release == 1:
+            with engine_lock.ENGINE_LOCK:
+                entry.session.undo_stack.push(_Bump(), entry.session.document)
+
+    core, doc, (entry, _) = _open_walk_core(tmp_path, fixture_pdf, change_after_the_first_page)
+    try:
+        with pytest.raises(ToolError) as caught:
+            _call(core, name, {"doc": doc, **extra}, CancelToken())
+        assert caught.value.code == "STALE_CURSOR"
+    finally:
+        core.close()
