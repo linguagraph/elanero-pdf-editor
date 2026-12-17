@@ -8,17 +8,19 @@ factory to the window, so the layers stay as the import-linter contracts say.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import sys
 import threading
-from collections.abc import Callable
-from typing import Protocol
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol, cast
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
 from pdfeditor import mcp_settings
 from pdfeditor.core.session import DocumentSession
+from pdfeditor.ui.dialogs.confirm import ConfirmDialog
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +39,10 @@ class LiveHooks(Protocol):
     def call_finished(self) -> None: ...
 
     def ended(self, reason: str) -> None: ...
+
+    def ask(
+        self, tool: str, arguments: Mapping[str, Any], answer: Callable[[bool], None]
+    ) -> Callable[[], None]: ...
 
 
 class LiveLink(Protocol):
@@ -60,11 +66,23 @@ class _Bridge(QObject):
     editing_finished = Signal()
     share_ended = Signal(str)
     delivery = Signal(object)
+    ask_requested = Signal(object)  # (number, tool, arguments, answer) for the GUI thread
+    close_requested = Signal(object)  # number: the question's ticket closed
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
         self._gui_thread = threading.get_ident()
+        self._numbers = itertools.count(1)
         self.delivery.connect(self._run, Qt.ConnectionType.QueuedConnection)
+
+    def ask(
+        self, tool: str, arguments: Mapping[str, Any], answer: Callable[[bool], None]
+    ) -> Callable[[], None]:
+        """The host's LiveConfirm (any thread, never blocks): the dialog is made on the GUI thread,
+        and the returned closer hides it there too."""
+        number = next(self._numbers)
+        self.ask_requested.emit((number, tool, dict(arguments), answer))
+        return lambda: self.close_requested.emit(number)
 
     # LiveHooks, from any thread
     def call_started(self) -> None:
@@ -131,6 +149,10 @@ class LiveShare(QObject):
         self._bridge.editing_started.connect(self._on_editing_started)
         self._bridge.editing_finished.connect(self._on_editing_finished)
         self._bridge.share_ended.connect(self._on_share_ended)
+        self._bridge.ask_requested.connect(self._on_ask)
+        self._bridge.close_requested.connect(self._on_close_ask)
+        self._window: QWidget = parent
+        self._asks: dict[int, ConfirmDialog] = {}  # the open questions (M4.4b), GUI thread only
         self.chip = LiveChip(parent)
         self.chip.stop_requested.connect(self.stop)
         self.refresh_offer()
@@ -156,6 +178,10 @@ class LiveShare(QObject):
 
     def is_shared(self, session: DocumentSession) -> bool:
         return self._session is session
+
+    def questions(self) -> list[ConfirmDialog]:
+        """The open questions of the agent's calls, oldest first."""
+        return list(self._asks.values())
 
     def share(self, session: DocumentSession) -> str | None:
         """Start sharing ``session``. Returns the message to show when it cannot start, or None."""
@@ -192,6 +218,33 @@ class LiveShare(QObject):
         self.chip.hide()
         self.changed.emit()
 
+    def _on_ask(self, payload: object) -> None:
+        """A question from the agent (M4.4b): a non-modal dialog, Cancel the default. Yes answers
+        the ticket; No, Escape or the close button declines it. The window only asks: the host
+        runs the call, and its own ticket decides whether it still may (D99)."""
+        number, tool, arguments, answer = _unpack_ask(payload)
+        title, text, action = _question(tool, arguments)
+        dialog = ConfirmDialog(title, text, action, self._window)
+        dialog.accepted.connect(lambda: answer(True))
+        dialog.rejected.connect(lambda: answer(False))
+        dialog.finished.connect(lambda _code: self._drop_ask(number))
+        self._asks[number] = dialog
+        dialog.open()  # not exec(): the agent's calls and the window's own work go on
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
+
+    def _on_close_ask(self, number: object) -> None:
+        """The ticket closed (a cancel, a decline, Stop, the TTL): its dialog hides without an
+        answer, so the closed ticket ignores anything later (D99)."""
+        dialog = self._asks.pop(number, None) if isinstance(number, int) else None
+        if dialog is not None:
+            dialog.hide()
+            dialog.deleteLater()
+
+    def _drop_ask(self, number: int) -> None:
+        dialog = self._asks.pop(number, None)
+        if dialog is not None:
+            dialog.deleteLater()
+
     def _on_editing_started(self) -> None:
         if self._link is not None:
             self.chip.show_state(EDITING)
@@ -205,3 +258,36 @@ class LiveShare(QObject):
         if self._link is not None:
             log.info("live share ended (%s)", reason)
             self._forget()
+
+
+def _unpack_ask(payload: object) -> tuple[int, str, Mapping[str, Any], Callable[[bool], None]]:
+    """The payload _Bridge.ask emitted, as its type says (it crosses a signal as an object)."""
+    return cast(tuple[int, str, Mapping[str, Any], Callable[[bool], None]], payload)
+
+
+def _pages(pages: object) -> str:
+    """The pages a call names, as the window numbers them (1-based)."""
+    numbers = sorted({int(p) + 1 for p in pages} if isinstance(pages, list) else set())
+    if not numbers:
+        return "no pages"
+    if len(numbers) == 1:
+        return f"page {numbers[0]}"
+    return "pages " + ", ".join(str(n) for n in numbers)
+
+
+def _question(tool: str, arguments: Mapping[str, Any]) -> tuple[str, str, str]:
+    """The dialog's title, text and action for a call that needs the user (section 5)."""
+    if tool == "pages_delete":
+        return (
+            "Delete pages",
+            f"The agent asks to delete {_pages(arguments.get('pages'))} from the document.",
+            "Delete",
+        )
+    marks = arguments.get("marks")
+    what = "every mark in the document" if marks is None else f"{len(marks)} marks"
+    return (
+        "Apply redactions",
+        f"The agent asks to apply redactions to {what}. Redacted content is removed when "
+        "the document is saved.",
+        "Apply",
+    )

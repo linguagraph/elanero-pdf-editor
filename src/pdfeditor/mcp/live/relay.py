@@ -23,6 +23,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from pdfeditor.core.jobs import Cancelled, CancelToken
+from pdfeditor.mcp import cursor
 from pdfeditor.mcp.activity import clean_client
 from pdfeditor.mcp.core import CallContext, ClientInfo, ToolOutcome
 from pdfeditor.mcp.errors import ALL_CODES, ProtocolFault, ToolError, map_exception
@@ -144,14 +145,9 @@ class LiveRelay:
             raise ToolError("INVALID_ARGS") from None
         except PipeError:
             self._lost()
-        try:
-            # A call may wait on the user, so it has no timeout; a cancel is what ends the wait.
-            frame = self._conn.recv(stop=lambda: token.cancelled)
-        except PipeError:
-            if token.cancelled:  # the window never answered: drop the share, as Stop would
-                self._close()
-                raise Cancelled() from None
-            self._lost()
+        frame = self._await(token)
+        while frame.get("op") == "confirm":  # the window is asking: not this call's answer (M4.4b)
+            frame = self._await(token)
         if frame.get("op") == "ended":  # the window stopped the share while the call waited
             self._lost()
         if frame.get("id") != ident:  # an answer out of step: the stream cannot be trusted now
@@ -163,6 +159,47 @@ class LiveRelay:
         if "fault" in frame:
             raise self._fault(frame["fault"])
         raise self._violation()
+
+    def _await(self, token: CancelToken) -> dict[str, Any]:
+        try:
+            # A call may wait on the user, so it has no timeout; a cancel is what ends the wait.
+            return self._conn.recv(stop=lambda: token.cancelled)
+        except PipeError:
+            if token.cancelled:  # the window never answered: drop the share, as Stop would
+                self._close()
+                raise Cancelled() from None
+            self._lost()
+
+    # -- the confirmation state (M4.4b, section 5) ----------------------------------------------
+    def confirm_state(self, name: str, ticket: str) -> str:
+        """The signed state an InputRequiredResult carries: the question's ticket, its tool and the
+        handle. The retry must echo it back unchanged (D23), so a retry names the question it
+        answers."""
+        return cursor.sign({"ticket": ticket, "tool": name, "doc": self.handle})
+
+    def ticket_of(self, name: str, state: str) -> str:
+        """The ticket a retry's state names, for this tool and handle. Forged, edited or another
+        call's state is ``INVALID_ARGS`` (cursor), so a retry cannot decline another question."""
+        payload = cursor.verify(state)
+        if payload is None or payload.get("tool") != name or payload.get("doc") != self.handle:
+            raise ToolError("INVALID_ARGS", "cursor")
+        ticket = payload.get("ticket")
+        if not isinstance(ticket, str):
+            raise ToolError("INVALID_ARGS", "cursor")
+        return ticket
+
+    def decline(self, ticket: str) -> Future[None]:
+        """Tell the window the agent declined ``ticket``: its dialog closes and nothing runs.
+        Queued on the relay's thread, behind any call in progress."""
+        return self._pool.submit(self._cancel, ticket)
+
+    def _cancel(self, ticket: str) -> None:
+        if self._ended:
+            return
+        try:
+            self._conn.send({"op": "cancel", "ticket": ticket})
+        except PipeError:
+            self._close()
 
     def _outcome(self, name: str, ok: object) -> ToolOutcome:
         if not isinstance(ok, dict):
