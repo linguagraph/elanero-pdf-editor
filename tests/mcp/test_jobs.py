@@ -310,6 +310,9 @@ def test_cancelled_ocr_leaves_the_document_unchanged(
         _wait_for_token(token, "ocr")
         return real(doc, pages, options, token, progress, lock, status)
 
+    # The stand-in never calls Tesseract, so the language data is not needed; the patch lets the
+    # handler's language check pass on machines without eng.traineddata (see #1028).
+    monkeypatch.setattr(ocr, "installed_languages", lambda: {"eng": tmp_path})
     monkeypatch.setattr(ocr, "recognize", slow_recognize)
     text_before, text_after = _run(config, _cancel_ocr_scenario(source, "ocr"))
     assert WAITED.get("ocr") is True
