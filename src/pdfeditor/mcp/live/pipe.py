@@ -44,6 +44,7 @@ _SDDL_REVISION_1 = 1
 _ERROR_PIPE_CONNECTED = 535
 _ERROR_IO_PENDING = 997
 _ERROR_FILE_NOT_FOUND = 2
+_ERROR_NO_DATA = 232  # ConnectNamedPipe: the agent already connected and left
 _INVALID_HANDLE = V(-1).value  # as ctypes returns it (unsigned)
 _NOT_SHARED = "live document is not shared or is busy"
 _POLL_MS = 200
@@ -66,6 +67,10 @@ class PipeRefused(PipeError): ...
 
 
 class PipeClosed(PipeError): ...
+
+
+class PipeGone(PipeClosed):
+    """The agent connected and left before the window accepted it. Only this instance is spent."""
 
 
 class FrameError(PipeError): ...
@@ -217,7 +222,9 @@ def _overlapped(
             if allow is not None and err == allow:
                 return 0
             if err != _ERROR_IO_PENDING:
-                raise PipeClosed("pipe closed")
+                raise (
+                    PipeGone("pipe closed") if err == _ERROR_NO_DATA else PipeClosed("pipe closed")
+                )
             while stop is not None and k.WaitForSingleObject(event, _POLL_MS) != 0:
                 if stop():
                     k.CancelIoEx(handle, ctypes.addressof(ov))
@@ -362,9 +369,22 @@ class LivePipeServer:
         connected, connect = False, _kernel32().ConnectNamedPipe
         try:
             while True:
-                _overlapped(
-                    handle, connect, handle, allow=_ERROR_PIPE_CONNECTED, stop=lambda: self._closed
-                )
+                try:
+                    _overlapped(
+                        handle,
+                        connect,
+                        handle,
+                        allow=_ERROR_PIPE_CONNECTED,
+                        stop=lambda: self._closed,
+                    )
+                except PipeGone:
+                    if self._closed:
+                        raise
+                    # The agent wrote and left before this accept, so the instance is spent. The
+                    # pipe is still ours: disconnect it and wait for the next agent, as the
+                    # refused-peer path below does. Without this the serve thread ended silently.
+                    _kernel32().DisconnectNamedPipe(handle)
+                    continue
                 if self._peer_ok(handle):
                     connected = True
                     return PipeConnection(handle)

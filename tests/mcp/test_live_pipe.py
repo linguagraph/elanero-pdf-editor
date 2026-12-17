@@ -363,3 +363,25 @@ def test_close_cancels_a_pending_accept(name: str) -> None:
     thread.join(5)
     assert not thread.is_alive()
     assert isinstance(box.get("error"), PipeClosed)
+
+
+@needs_windows
+def test_an_agent_that_left_before_accept_does_not_end_the_pipe(name: str) -> None:
+    """An agent that writes and leaves before the window's accept (ConnectNamedPipe fails with
+    ERROR_NO_DATA) must not end accepting: the next agent still gets through."""
+    server = LivePipeServer(name)
+    server.create()
+    gone = connect_pipe(name)
+    body = b"[1]"
+    gone.write_bytes(struct.pack(">I", len(body)) + body)
+    gone.close()
+    thread, box = _accept_in_thread(server)
+    client = connect_pipe(name)  # waits for the window to listen again
+    thread.join(5)
+    try:
+        assert isinstance(box.get("conn"), PipeConnection), box
+    finally:
+        client.close()
+        if "conn" in box:
+            box["conn"].close()
+        server.close()
