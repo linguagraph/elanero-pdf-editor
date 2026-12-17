@@ -117,10 +117,14 @@ def live_factory(pipe_name: str | None = None) -> LiveFactory | None:
             self._hooks = hooks
 
         def call(
-            self, name: str, arguments: Mapping[str, Any] | None, client: ClientInfo | None = None
+            self,
+            name: str,
+            arguments: Mapping[str, Any] | None,
+            client: ClientInfo | None = None,
+            call_id: Any = None,
         ) -> Future[ToolOutcome]:
             self._hooks.call_started()
-            future = super().call(name, arguments, client)
+            future = super().call(name, arguments, client, call_id)
             future.add_done_callback(lambda _done: self._hooks.call_finished())
             return future
 

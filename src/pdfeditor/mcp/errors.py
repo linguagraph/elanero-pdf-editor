@@ -56,15 +56,18 @@ _MESSAGES: dict[str, str] = {
     "INTERNAL": "The server failed. Details are in the server log.",
     "LIVE_UNAVAILABLE": "No Elanero window is sharing a document with agents.",
     "LIVE_ENDED": "The user stopped sharing the document.",
+    "NEEDS_CONFIRMATION": (
+        "Confirm in the Elanero window, then call the tool again with the same arguments."
+    ),
 }
 
 # Codes that tell the model it may succeed later, unchanged.
-_RETRYABLE = frozenset({"BUSY", "STALE_OBJECT", "STALE_CURSOR", "CANCELLED"})
+_RETRYABLE = frozenset({"BUSY", "STALE_OBJECT", "STALE_CURSOR", "CANCELLED", "NEEDS_CONFIRMATION"})
 
 ALL_CODES: frozenset[str] = frozenset(_MESSAGES)
 
 # Codes M1.2 to M1.8 and M4.3c raise. With M1.1's codes they make ALL_CODES (a test checks the
-# split). M4.4 adds NEEDS_CONFIRMATION when it first raises it.
+# split).
 RESERVED: frozenset[str] = frozenset(
     {
         "STALE_CURSOR",

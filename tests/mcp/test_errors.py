@@ -38,6 +38,7 @@ PRODUCED_IN_M1_1 = frozenset(
         "SAVE_FAILED",
         "CANCELLED",
         "OUT_OF_MEMORY",
+        "NEEDS_CONFIRMATION",  # M4.4a: the host asks in the window (section 5)
         "INTERNAL",
         # M1.2: the lifecycle and file policy raise these.
         "UNKNOWN_HANDLE",

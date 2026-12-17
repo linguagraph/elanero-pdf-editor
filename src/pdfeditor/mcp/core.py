@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 import jsonschema
 
@@ -85,6 +85,21 @@ class NeedConfirmation(Exception):
         super().__init__(message)
         self.message = message
         self.token = token
+
+
+class LiveConfirm(Protocol):
+    """The window's side of a live ticket (D82, D97): it shows the question and reports the answer.
+
+    The host calls ``ask`` on a ticket thread of its own: never the GUI thread, never the engine
+    worker, and never while it holds the ticket lock. ``ask`` returns at once and returns a closer.
+    The window calls ``answer(True)`` or ``answer(False)`` from its GUI thread, or never. The host
+    calls the closer, on whichever thread closes the ticket (a cancel frame's reader, Stop on the
+    GUI thread, or the ticket thread), outside the ticket lock, so the window must marshal its own
+    widget work onto its GUI thread. Neither call may block on the engine."""
+
+    def ask(
+        self, tool: str, arguments: Mapping[str, Any], answer: Callable[[bool], None]
+    ) -> Callable[[], None]: ...
 
 
 @dataclass(frozen=True, slots=True)
