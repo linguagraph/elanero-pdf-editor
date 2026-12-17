@@ -73,23 +73,27 @@ function cutRow<T extends object>(row: T, names: readonly string[]): T {
 
 // A thread row: the root and its replies, oldest first, with the document strings cut. The replies are
 // held to the budget, so a long thread cannot fill a call: the oldest that fit stay, and
-// replies_truncated says that the rest were left out.
+// replies_truncated says that the rest were left out. The row is measured as it is serialised, so a
+// thread that fits exactly is never cut, and a cut one is never over the budget.
 function threadRow<T extends { comment: object; replies: readonly object[]; status: unknown }>(
   thread: T,
 ): Record<string, unknown> {
   const comment = cutRow(thread.comment, COMMENT_TEXT);
+  const shaped = thread.replies.map((reply) => cutRow(reply, COMMENT_TEXT));
+  const whole = { comment, replies: shaped, status: thread.status };
+  if (JSON.stringify(whole).length <= RESULT_CHAR_BUDGET) return whole;
+  // The empty thread with its flag is the base; each kept reply adds its JSON and one comma, except
+  // the first, which sits in the empty array with no comma before it.
   const base = { comment, replies: [] as object[], status: thread.status, replies_truncated: true };
   let used = JSON.stringify(base).length;
   const kept: object[] = [];
-  for (const reply of thread.replies) {
-    const shaped = cutRow(reply, COMMENT_TEXT);
-    used += JSON.stringify(shaped).length + 1; // with its separating comma
-    if (used > RESULT_CHAR_BUDGET) break;
-    kept.push(shaped);
+  for (const reply of shaped) {
+    const added = JSON.stringify(reply).length + (kept.length > 0 ? 1 : 0);
+    if (used + added > RESULT_CHAR_BUDGET) break;
+    used += added;
+    kept.push(reply);
   }
-  return kept.length === thread.replies.length
-    ? { comment, replies: kept, status: thread.status }
-    : { ...base, replies: kept };
+  return { ...base, replies: kept };
 }
 
 // One window of a list: the items from the cursor's position, shaped into rows, up to the row cap and

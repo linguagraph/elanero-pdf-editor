@@ -175,8 +175,8 @@ def _rect(rect: Rect) -> dict[str, float]:
 
 def get_page_info(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
+    version = entry.session.undo_stack.version  # before the page list (design 1003 D1)
     base = _pages(ctx, entry)
-    version = entry.session.undo_stack.version
     start, _ = _position(ctx, entry, "get_page_info", len(base), version)
     chosen = base[start : start + PAGE_INFO_LIMIT]
     rows: list[dict[str, Any]] = []
@@ -209,8 +209,8 @@ def get_page_info(ctx: CallContext) -> ToolOutcome:
 
 def get_text(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
+    version = entry.session.undo_stack.version  # before the page list (design 1003 D1)
     base = _pages(ctx, entry)
-    version = entry.session.undo_stack.version
     item, offset = _position(ctx, entry, "get_text", len(base), version)
     budget = TEXT_CHAR_LIMIT
     blocks: list[dict[str, Any]] = []

@@ -170,9 +170,18 @@ def test_char_budget_evicts_least_recently_used(session) -> None:
     bounded = TextIndexCache(session, max_chars=budget)
     for i in range(5):
         bounded.get(i)
-    assert len(bounded) <= 2
+    # The newest pages that fit the budget stay, and nothing else: the exact suffix, not "at most".
+    kept: list[int] = []
+    total = 0
+    for i in reversed(range(5)):
+        if total + per_page[i] > budget:
+            break
+        total += per_page[i]
+        kept.append(i)
+    assert kept, "the budget must hold at least the newest page for this check to mean anything"
+    assert len(bounded) == len(kept)
+    assert bounded.cached_chars == total
     assert bounded.cached_chars <= budget
-    assert bounded.cached_chars == sum(len(bounded.get(i)) for i in range(5 - len(bounded), 5))
 
 
 def test_newest_entry_is_kept_even_when_alone_over_budget(session) -> None:
@@ -194,7 +203,10 @@ def test_replaced_revision_keeps_the_char_total_exact(cache: TextIndexCache, ses
 
 
 def test_max_pages_still_applies_to_short_pages(session) -> None:
-    capped = TextIndexCache(session, max_pages=2)
+    # A char budget far above the document's size never evicts, so the page cap alone decides,
+    # and the char total follows the two pages that stay.
+    capped = TextIndexCache(session, max_pages=2, max_chars=10**9)
     for i in range(5):
         capped.get(i)
     assert len(capped) == 2
+    assert capped.cached_chars == len(capped.get(3)) + len(capped.get(4))

@@ -21,6 +21,7 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
+from pdfeditor import actions as actions_module
 from pdfeditor.mcp import ServerConfig, service_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp import decode as decode_module
@@ -210,3 +211,69 @@ def test_a_36_mp_image_inserted_by_the_server_round_trips(
         assert len(rendered) == pages + 1
         image = rendered[0].render(scale=0.25).to_pil()
         assert image.getextrema() != ((255, 255), (255, 255), (255, 255))  # not blank
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "path_argument"),
+    [
+        ("annotations_create", "image_path"),
+        ("marks_watermark", "spec.image_path"),
+        ("pages_insert_image", "data_path"),
+    ],
+)
+def test_a_refused_over_cap_image_changes_nothing_end_to_end(
+    tmp_path: Path,
+    fixture_pdf: Callable[[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tool_name: str,
+    path_argument: str,
+) -> None:
+    """Through the server: the refusal leaves the undo reply and the page content as they were,
+    and the engine action is never called (the decode-only tests stop before the action)."""
+    from tests.mcp.test_action_tools import _arguments
+
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    shutil.copyfile(fixture_pdf("text_multipage"), folder / "text.pdf")
+    bomb = _header_png(folder / "bomb.png", 8000, 6000)  # 48 MP, refused by the header
+    arguments = _arguments(_tool(tool_name), str(bomb))
+    *parents, leaf = path_argument.split(".")
+    container = arguments
+    for part in parents:
+        container = container.setdefault(part, {})
+    container[leaf] = str(bomb)
+    calls: list[object] = []
+
+    def spy(*args: object, **kwargs: object) -> None:
+        calls.append(args)
+        raise AssertionError("the engine action must not run for a refused image")
+
+    monkeypatch.setattr(actions_module, "run", spy)
+
+    async def scenario(client: Any) -> Any:
+        opened = await client.call_tool("open_document", {"path": str(folder / "text.pdf")})
+        doc = opened.structured_content["doc"]
+        before = {
+            "undo": await client.call_tool("undo", {"doc": doc}),
+            "objects": await client.call_tool("list_page_objects", {"doc": doc, "page": 0}),
+            "text": await client.call_tool("get_text", {"doc": doc, "pages": [0]}),
+        }
+        refused = await client.call_tool(tool_name, {**arguments, "doc": doc})
+        after = {
+            "undo": await client.call_tool("undo", {"doc": doc}),
+            "objects": await client.call_tool("list_page_objects", {"doc": doc, "page": 0}),
+            "text": await client.call_tool("get_text", {"doc": doc, "pages": [0]}),
+            "documents": await client.call_tool("list_documents", {}),
+        }
+        return refused, before, after
+
+    config = ServerConfig(allowed_dirs=(folder,))
+    refused, before, after = _run(config, scenario)
+    assert refused.is_error and refused.structured_content["code"] == "FILE_TOO_LARGE"
+    assert refused.structured_content["reason"] == "image_pixels"
+    assert calls == []
+    assert after["undo"].is_error == before["undo"].is_error
+    assert after["undo"].structured_content == before["undo"].structured_content
+    assert after["objects"].structured_content == before["objects"].structured_content
+    assert after["text"].structured_content == before["text"].structured_content
+    assert after["documents"].structured_content["documents"][0]["dirty"] is False
