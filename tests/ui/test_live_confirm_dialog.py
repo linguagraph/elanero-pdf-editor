@@ -17,7 +17,7 @@ from pdfeditor.core.session import DocumentSession
 from pdfeditor.ui.dialogs.confirm import ConfirmDialog
 from pdfeditor.ui.live_share import LiveShare
 
-pytestmark = pytest.mark.gui
+pytestmark = [pytest.mark.gui, pytest.mark.desktop_only]
 
 DOC = "live_test"
 
