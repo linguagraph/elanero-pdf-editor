@@ -12,7 +12,7 @@ import base64
 import concurrent.futures
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import anyio
 from mcp import types
@@ -38,6 +38,9 @@ from pdfeditor.mcp.core import (
 from pdfeditor.mcp.errors import ProtocolFault, ToolError
 from pdfeditor.mcp.jobs import ThrottledSink
 from pdfeditor.mcp.skills import SKILL_ROOT, SkillCatalogue
+
+if TYPE_CHECKING:  # the live relay is imported only when a window shares (D38: after the claim)
+    from pdfeditor.mcp.live.relay import LiveRelay
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +121,26 @@ CONFIRM_SCHEMA: dict[str, Any] = {
 }
 
 
+# M4.4b (section 5): the question the window asks, answered only by this form. The agent's
+# ``continue: false`` declines; its ``continue: true`` only retries, because the window's Yes is the
+# one that runs the call (the agent never approves for the user).
+LIVE_CONFIRM_KEY = "confirm_in_elanero"
+LIVE_CONFIRM_MESSAGE = "Confirm or decline in the Elanero window, then continue here."
+LIVE_CONFIRM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"continue": {"type": "boolean"}},
+    "required": ["continue"],
+}
+
+
+def _declined(response: object) -> bool:
+    """Whether a retry's live answer declines the question (the agent's own form, M4.4b)."""
+    content = getattr(response, "content", None)
+    return getattr(response, "action", None) in ("decline", "cancel") or (
+        isinstance(content, dict) and content.get("continue") is False
+    )
+
+
 def _accepted(response: object) -> bool:
     """Whether a client answered the replace question with accept and ``replace: true`` (D1)."""
     content = getattr(response, "content", None)
@@ -143,6 +166,9 @@ def create_server(core: McpCore, skills: SkillCatalogue) -> Server[Any]:
         ctx: ServerRequestContext[Any, Any], params: types.CallToolRequestParams
     ) -> types.CallToolResult | types.InputRequiredResult:
         client = _client_info(ctx)
+        relay = core.live
+        if relay is not None and _on_live(params.arguments, relay):  # the window answers (M4.4b)
+            return await _call_live(core, relay, ctx, params, client)
         # A retry of a 2026-07-28 confirmation carries the answer and the state it was sent with.
         answer = None
         if params.input_responses is not None or params.request_state is not None:
@@ -313,6 +339,50 @@ async def _run(
         # worker; a later call queues behind it there, so nothing races it (design 2.13).
         token.cancel()
         raise
+
+
+async def _call_live(
+    core: McpCore,
+    relay: LiveRelay,
+    ctx: ServerRequestContext[Any, Any],
+    params: types.CallToolRequestParams,
+    client: ClientInfo,
+) -> types.CallToolResult | types.InputRequiredResult:
+    """A call on the live handle (M4.4b). The window holds the question and its answer, so the
+    agent's retry only names the question (signed state) and may decline it; it never answers
+    Yes. The handshake path gets the NEEDS_CONFIRMATION error, and retries with the same args."""
+    modern = ctx.protocol_version in MODERN_PROTOCOL_VERSIONS
+    try:
+        if modern and params.request_state is not None:
+            ticket = relay.ticket_of(params.name, params.request_state)
+            if _declined((params.input_responses or {}).get(LIVE_CONFIRM_KEY)):
+                await asyncio.wrap_future(relay.decline(ticket))
+                raise ToolError("DECLINED", "declined")
+        outcome = await _run(core, params, client, None, _progress_sink(ctx))
+    except ToolError as error:
+        if modern and error.code == "NEEDS_CONFIRMATION":
+            request = types.ElicitRequest(
+                params=types.ElicitRequestFormParams(
+                    message=LIVE_CONFIRM_MESSAGE, requested_schema=LIVE_CONFIRM_SCHEMA
+                )
+            )
+            ticket = str(error.data.get("ticket", ""))
+            return types.InputRequiredResult(
+                input_requests={LIVE_CONFIRM_KEY: request},
+                request_state=relay.confirm_state(params.name, ticket),
+            )
+        return types.CallToolResult(
+            content=[types.TextContent(text=error.message)],
+            structured_content=error.structured(),
+            is_error=True,
+        )
+    except ProtocolFault as fault:
+        raise MCPError(fault.code, fault.message, fault.data) from None
+    return _tool_result(outcome)
+
+
+def _on_live(arguments: object, relay: LiveRelay) -> bool:
+    return isinstance(arguments, dict) and arguments.get("doc") == relay.handle
 
 
 def _input_required(need: NeedConfirmation) -> types.InputRequiredResult:

@@ -188,7 +188,7 @@ def test_no_answer_in_the_hold_gives_the_question_and_the_retry_uses_the_answer(
     host, session, _path = make_host(confirm=confirm)
     error = _refused(host, "pages_delete", _delete(host))
     assert error.code == "NEEDS_CONFIRMATION" and error.retryable
-    assert error.data == {"waiting_for": "user_in_elanero"}
+    assert error.data["waiting_for"] == "user_in_elanero"  # and the ticket key (M4.4b)
     before = session.undo_stack.version
     assert confirm.callback is not None
     confirm.callback(True)  # the user clicks Yes in the window
