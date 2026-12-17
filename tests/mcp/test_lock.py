@@ -278,3 +278,38 @@ def test_a_version_change_between_pages_is_stale_for_every_walk(
         assert caught.value.code == "STALE_CURSOR"
     finally:
         core.close()
+
+
+@pytest.mark.parametrize(
+    ("module_name", "name"),
+    [
+        ("list_tools", "list_annotations"),
+        ("list_tools", "list_redaction_marks"),
+        ("read_tools", "get_text"),
+        ("read_tools", "get_page_info"),
+    ],
+)
+def test_a_version_change_while_the_page_list_is_read_is_stale(
+    tmp_path: Path, fixture_pdf: Any, monkeypatch: pytest.MonkeyPatch, module_name: str, name: str
+) -> None:
+    """The walk reads its undo version before the page list (design 1003 D1). An edit that lands
+    while the list is read must fail the first lock window with STALE_CURSOR, not walk pages under
+    a version read after that edit."""
+    from pdfeditor.mcp import list_tools, read_tools
+
+    module = {"list_tools": list_tools, "read_tools": read_tools}[module_name]
+    core, doc, (entry, _) = _open_walk_core(tmp_path, fixture_pdf, lambda _release: None)
+    real_pages = module._pages
+
+    def pages_after_an_edit(ctx: Any, handle: Any) -> list[int]:
+        with engine_lock.ENGINE_LOCK:
+            entry.session.undo_stack.push(_Bump(), entry.session.document)
+        return real_pages(ctx, handle)
+
+    monkeypatch.setattr(module, "_pages", pages_after_an_edit)
+    try:
+        with pytest.raises(ToolError) as caught:
+            _call(core, name, {"doc": doc}, CancelToken())
+        assert caught.value.code == "STALE_CURSOR"
+    finally:
+        core.close()

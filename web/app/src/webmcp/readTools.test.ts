@@ -579,6 +579,54 @@ describe('the document strings cut at 1,024 characters', () => {
     expect(reply).not.toHaveProperty('nextCursor');
   });
 
+  it('keeps every reply of a thread that is exactly at the budget, and cuts one a character over', async () => {
+    // Fillers of 100 characters, then a last reply whose contents set the exact size of the row.
+    const fillers = (n: number) =>
+      Array.from({ length: n }, (_, k) => comment(`f${k}`, 'x'.repeat(100)));
+    const rowSize = (replies: unknown[]) =>
+      JSON.stringify({ comment: comment('root', 'hi'), replies, status: 'None' }).length;
+    const last = (k: number) => comment('last', 'x'.repeat(k));
+    let n = 0;
+    while (rowSize([...fillers(n + 1), last(0)]) <= 50_000) n += 1;
+    const exact = 50_000 - rowSize([...fillers(n), last(0)]);
+    expect(exact).toBeLessThan(FIELD_LIMIT);
+    const replyTruncated = async (k: number) => {
+      const call = oneDoc(
+        fakeRpc({
+          'comments.list': () => ({
+            threads: [thread('root', 'hi', [...fillers(n), last(k)])],
+            truncated: false,
+          }),
+        }),
+      );
+      return call('list_annotations', { doc: `doc_${HA}` });
+    };
+    const fits = await replyTruncated(exact);
+    const [row] = fits.annotations as Record<string, unknown>[];
+    expect(JSON.stringify(row).length).toBe(50_000);
+    expect(row).not.toHaveProperty('replies_truncated');
+    expect((row?.replies as unknown[]).length).toBe(n + 1);
+    const over = await replyTruncated(exact + 1);
+    const [cut] = over.annotations as { replies: unknown[]; replies_truncated?: boolean }[];
+    expect(cut?.replies_truncated).toBe(true);
+    expect(cut?.replies).toHaveLength(n);
+  });
+
+  it('pins the list_annotations top-level truncated flag as a boolean beside the annotations', async () => {
+    const replies = [thread('root', 'a')];
+    const reply = async (truncated: boolean) =>
+      oneDoc(fakeRpc({ 'comments.list': () => ({ threads: replies, truncated }) }))(
+        'list_annotations',
+        { doc: `doc_${HA}` },
+      );
+    const clear = await reply(false);
+    expect(clear.truncated).toBe(false);
+    expect(Array.isArray(clear.annotations)).toBe(true);
+    const cut = await reply(true);
+    expect(cut.truncated).toBe(true);
+    expect(cut).not.toHaveProperty('nextCursor');
+  });
+
   it('walks 300 long-comment threads in calls within the budget, each thread once, in order', async () => {
     const threads = Array.from({ length: 300 }, (_, n) =>
       thread(`t${n}`, 'x'.repeat(2_000) + `${n}`),

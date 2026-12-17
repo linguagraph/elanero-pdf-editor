@@ -169,8 +169,8 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 M6 follow-ups (recorded, not planned as slices yet):
 
 - Web tool descriptions say a cut string is named in `truncated` (`get_metadata`, `get_outline`, `get_page_info`, `list_attachments`, and the list tools), but the web handler in `web/app/src/webmcp/readTools.ts` sends `truncated` only for document text, annotations, marks and page objects (#997).
-- MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document` (#997). Fixed in #1014: an outline deeper than 1,000 levels is refused before MuPDF loads it (OPEN_FAILED, reason outline_too_deep).
-- A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a nextCursor only signal). The web port is merged in #1019 (budget) and #1029 (string cut at 1,024 characters and the thread reply cap).
+- MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document` (#997). Fixed in #1014: an outline deeper than 1,000 levels is refused before MuPDF loads it (`OPEN_FAILED`, reason `outline_too_deep`).
+- A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a `nextCursor` only signal). The web port is merged in #1019 (budget) and #1029 (string cut at 1,024 characters and the thread reply cap).
 - Follow-ups from the security design, filed as issues: #1025 (finish the per-page lock windows, from #1003), #1026 (cap characters one page may produce, from #1004), #1027 (check the web pages.insert_image pixel cap, from #1005).
 
 ## Decisions

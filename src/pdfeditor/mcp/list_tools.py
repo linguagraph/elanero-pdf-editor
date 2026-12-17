@@ -38,29 +38,30 @@ def _walk[T](
     ctx: CallContext,
     entry: Entry,
     tool: str,
-    pages: list[int],
+    pages: Callable[[], list[int]],
     fetch: Callable[[int], list[T]],
 ) -> tuple[list[T], str | None]:
-    """Rows from ``fetch`` for each page in ``pages``, at most ``LIST_LIMIT`` per call.
+    """Rows from ``fetch`` for each page ``pages()`` gives, at most ``LIST_LIMIT`` per call.
 
     The cursor's ``i`` counts into ``pages`` and its ``o`` into that page's rows, so a page that
     holds more rows than one call carries is resumed in the middle (the same walk as search).
     """
     # One version for the whole walk, read before the page list (as search does, design 1003 1.2).
     version = entry.session.undo_stack.version
-    item, offset = _position(ctx, entry, tool, len(pages), version)
+    listed = pages()
+    item, offset = _position(ctx, entry, tool, len(listed), version)
     rows: list[T] = []
     budget = _Budget()
-    while item < len(pages) and len(rows) < LIST_LIMIT:
+    while item < len(listed) and len(rows) < LIST_LIMIT:
         with _page_window(ctx, entry, version):  # one lock window per page
-            found = fetch(pages[item])[offset:]
+            found = fetch(listed[item])[offset:]
         taken = budget.take(found[: LIST_LIMIT - len(rows)])
         rows.extend(taken)
         if len(found) > len(taken):  # this page has more rows than this call can carry
             offset += len(taken)
             break
         item, offset = item + 1, 0
-    more = item < len(pages)
+    more = item < len(listed)
     cursor_token = _next(tool, entry, item, offset, version, scope=_scope(ctx))
     return rows, (cursor_token if more else None)
 
@@ -83,14 +84,13 @@ def _with_cursor(structured: dict[str, Any], cursor_token: str | None) -> dict[s
 
 def list_annotations(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
-    pages = _pages(ctx, entry)
     engine_page = entry.session.document.page
 
     rows, more = _walk(
         ctx,
         entry,
         "list_annotations",
-        pages,
+        lambda: _pages(ctx, entry),
         lambda index: [_annotation_row(a) for a in engine_page(index).annotations()],
     )
     structured = _with_cursor({"annotations": rows}, more)
@@ -119,7 +119,7 @@ def list_redaction_marks(ctx: CallContext) -> ToolOutcome:
             for a in found
         ]
 
-    rows, more = _walk(ctx, entry, "list_redaction_marks", _pages(ctx, entry), marks_on)
+    rows, more = _walk(ctx, entry, "list_redaction_marks", lambda: _pages(ctx, entry), marks_on)
     structured = _with_cursor({"marks": rows}, more)
     text = _labelled(f"[page {m['page'] + 1}] {m['overlay_text']}" for m in rows)
     return ToolOutcome(structured, text=text)
@@ -141,7 +141,7 @@ def list_page_objects(ctx: CallContext) -> ToolOutcome:
             rows.append(row)
         return rows
 
-    rows, more = _walk(ctx, entry, "list_page_objects", [index], objects_on)
+    rows, more = _walk(ctx, entry, "list_page_objects", lambda: [index], objects_on)
     structured = _with_cursor({"objects": rows}, more)
     text = _labelled(o["text"] for o in rows if "text" in o)
     return ToolOutcome(structured, text=text)
