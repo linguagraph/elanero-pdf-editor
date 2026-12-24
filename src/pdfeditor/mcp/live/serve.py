@@ -242,7 +242,9 @@ class LiveServe:
                 self._host.cancel_all_waits()  # a wait for a pipe that is gone ends with it
                 inbox.put(exc)
                 return
-            if frame.get("op") == "cancel":  # the agent gave up that call's wait (D99)
+            if frame.get("op") == "cancel" and "ticket" in frame:  # the agent declined (M4.4b)
+                self._host.cancel_ticket(frame.get("ticket"))
+            elif frame.get("op") == "cancel":  # the agent gave up that call's wait (D99)
                 self._host.cancel_pending(frame.get("id"))
             else:
                 inbox.put(frame)

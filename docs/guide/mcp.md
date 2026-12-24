@@ -223,12 +223,17 @@ and only when agent access is on (see [Turning agent access on](#turning-agent-a
    assistant is told that sharing has stopped, and its later calls on the document are refused.
    Closing the tab also stops the share.
 
+Deleting pages (`pages_delete`) and applying redactions (`redaction_apply`) ask you first. A question
+appears in the Elanero window and names the pages or the marks. The window stays usable while it is
+open. **Delete** or **Apply** runs the change. **Cancel**, which is the focused button, or Escape
+declines it, and the assistant's call changes nothing. If you press **Stop**, or nobody answers within
+five minutes, the question closes and the change does not run, even if you press Delete afterwards.
+
 Some changes are not yet available to the assistant while a document is shared. Do these yourself in
 the Elanero window:
 
-- deleting pages (`pages_delete`);
-- applying redactions (`redaction_apply`);
-- saving the document (`save`). Save with **File ▸ Save** in the window.
+- saving the document (`save`). Save with **File ▸ Save** (Ctrl+S) in the window.
+- replacing an existing file, through `save_as` or an export. This is not offered to the assistant yet.
 
 The assistant can still make its other changes, such as deleting content or comments, replacing
 pages and rotating pages. Each of those can be undone with Ctrl+Z. Tools that open or merge other

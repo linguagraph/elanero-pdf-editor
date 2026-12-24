@@ -113,7 +113,7 @@ def live_factory(pipe_name: str | None = None) -> LiveFactory | None:
         def __init__(
             self, session: DocumentSession, config: ServerConfig, hooks: LiveHooks
         ) -> None:
-            super().__init__(session, config)
+            super().__init__(session, config, confirm=hooks)  # the window answers (M4.4b)
             self._hooks = hooks
 
         def call(

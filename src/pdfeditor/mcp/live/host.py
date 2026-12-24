@@ -186,6 +186,16 @@ class LiveHost:
         if ticket is not None:
             self._close([ticket], "cancelled")
 
+    def cancel_ticket(self, key: object) -> None:
+        """The agent declined a question on its retry (section 5, M4.4b): the ticket named by its
+        key closes and its dialog hides. An unknown or closed key does nothing."""
+        if not isinstance(key, str):
+            return
+        with self._ticket_lock:
+            ticket = self._tickets.get(key)
+        if ticket is not None:
+            self._close([ticket], "declined")
+
     def cancel_all_waits(self) -> None:
         """The agent's pipe is gone: every wait it holds ends with it (D99)."""
         with self._ticket_lock:
@@ -284,7 +294,10 @@ class LiveHost:
             if ticket.rounds >= self._round_cap:
                 self._close([ticket], "timeout")
                 raise ToolError("DECLINED", "timeout")
-            raise ToolError("NEEDS_CONFIRMATION", None, {"waiting_for": "user_in_elanero"})
+            # The ticket key lets the relay carry the question in the signed state (M4.4b).
+            raise ToolError(
+                "NEEDS_CONFIRMATION", None, {"waiting_for": "user_in_elanero", "ticket": ticket.key}
+            )
         if state == "yes":
             try:
                 version = ticket.version
