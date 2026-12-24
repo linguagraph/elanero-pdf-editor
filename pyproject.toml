@@ -56,7 +56,7 @@ dev = [
     "mypy>=2.4.1",
     "import-linter>=2.17",
     "pre-commit>=3.6",
-    "pyyaml>=6.0",  # the guide tests read mkdocs.yml and the docs workflow
+    "pyyaml>=6.0.5",  # the guide tests read mkdocs.yml and the docs workflow
     "numpy>=2.5.5",  # pixel comparisons in tests only (the app itself uses Pillow)
     "pip-audit>=2.7",  # dependency audit, nightly security-audit.yml only; Apache-2.0
 ]
