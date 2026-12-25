@@ -110,6 +110,7 @@ def test_a_pillow_bomb_header_is_refused_as_image_pixels(tmp_path: Path) -> None
         ("annotations_create", "image_path"),
         ("marks_watermark", "spec.image_path"),
         ("pages_insert_image", "data_path"),
+        ("pages_insert_file", "data_path"),
     ],
 )
 def test_an_image_path_over_the_cap_is_refused_before_the_action(
@@ -130,6 +131,18 @@ def test_an_image_path_at_the_cap_is_decoded_to_the_action(tmp_path: Path) -> No
     picture = _header_png(folder / "cap.png", 8000, 5000)
     decoded = _decode("pages_insert_image", "data_path", picture, folder)
     assert decoded.data == picture.read_bytes()  # type: ignore[attr-defined]
+
+
+def test_a_pdf_path_for_insert_file_is_not_probed_as_an_image(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """pages_insert_file takes a PDF too: the header check leaves a PDF to the action (#1027)."""
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    pdf = folder / "text_multipage.pdf"
+    shutil.copyfile(fixture_pdf("text_multipage"), pdf)
+    decoded = _decode("pages_insert_file", "data_path", pdf, folder)
+    assert decoded.data == pdf.read_bytes()  # type: ignore[attr-defined]
 
 
 def test_a_merge_image_source_over_the_pixel_cap_is_refused_before_any_write(

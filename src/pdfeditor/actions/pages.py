@@ -18,6 +18,7 @@ from pdfeditor.actions.base import (
     plural,
     snapshot,
 )
+from pdfeditor.actions.images import check_page_image
 from pdfeditor.core.commands import SetPageLabelsCommand
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.base import Document, EngineError, PasswordCallback, PasswordRequired
@@ -232,6 +233,8 @@ def insert_file(
     ``password_callback`` is for the desktop, which asks only when the file is encrypted. It is
     not part of the arguments, so the registry never passes it.
     """
+    if Path(args.name).suffix.lower() in IMAGE_SUFFIXES:
+        check_page_image(args.data)  # before the engine decodes anything (#1027)
     ensure_idle(session)
     if Path(args.name).suffix.lower() in IMAGE_SUFFIXES:
         label = "Insert Image"
@@ -251,6 +254,7 @@ def insert_file(
 
 @action("pages.insert_image", InsertImage, requires=("page_ops",))
 def insert_image(session: DocumentSession, args: InsertImage) -> ActionResult[None]:
+    check_page_image(args.data)  # before the engine decodes anything (#1027)
     ensure_idle(session)
     snapshot(session, args.label, lambda doc: doc.insert_image_page(args.at, args.data))
     return ActionResult(args.label, None)

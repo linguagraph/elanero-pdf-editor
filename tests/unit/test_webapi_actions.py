@@ -417,6 +417,28 @@ def test_insert_file_adds_a_pdfs_pages_and_undo_restores(web: None, fixture_pdf:
     assert page_count(handle) == count
 
 
+def _header_png(width: int, height: int) -> bytes:
+    """A PNG whose header declares the size and carries no image data (#1027): nothing decodes."""
+
+    def chunk(tag: bytes, body: bytes) -> bytes:
+        crc = zlib.crc32(tag + body) & 0xFFFFFFFF
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IEND", b"")
+
+
+def test_insert_file_over_the_pixel_limit_is_refused_by_the_action(
+    web: None, fixture_pdf: Any
+) -> None:
+    handle = open_bytes(fixture_pdf)
+    count = page_count(handle)
+    err = error(insert_file(handle, _header_png(8000, 6000), "bomb.png", 1))  # 48 MP
+    assert err["code"] == REFUSED
+    assert err["details"]["reason"] == "image_too_many_pixels"
+    assert page_count(handle) == count  # nothing was inserted
+
+
 def test_insert_file_adds_an_image_as_one_page(web: None, fixture_pdf: Any) -> None:
     handle = open_bytes(fixture_pdf)
     count = page_count(handle)

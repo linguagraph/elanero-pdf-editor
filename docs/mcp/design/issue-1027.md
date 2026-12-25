@@ -1,6 +1,6 @@
 # Issue #1027: a pixel cap for images inserted as pages
 
-**Status: proposed, for owner approval; no production code in this change.**
+**Status: approved by the owner; slice 1027-1 in PR #1052.**
 
 Issue: [#1027](https://github.com/linguagraph/elanero-pdf-editor/issues/1027), part of #884 (M6). It is
 the verification that [security-fixes.md](security-fixes.md) section 3.5 and question Q4 asked for
@@ -169,3 +169,16 @@ Decided here, for the owner's review, with the reason.
   freezing the window; a user with a larger scan can rasterize it smaller first.
 - **Q3. Ship the web merge probe (slice 1027-2)?** Recommended: yes. It is about 20 lines, and a job that
   is refused up front is better than one that aborts its worker after the upload.
+
+## Owner answers
+
+The owner accepted every recommended answer above:
+
+- D1 (check in the action), accepted (recommended).
+- D2 (no format check for page insertion), accepted (recommended).
+- D3 (desktop covered by Pillow's bomb check only), accepted (recommended).
+- D4 (`pages.insert_file` added to the MCP image fields), accepted (recommended).
+- D5 (web merge probe as its own slice), accepted (recommended).
+- Q1 (refuse an image Pillow cannot read on the web), accepted (recommended).
+- Q2 (desktop: Pillow's bomb check only), accepted (recommended).
+- Q3 (ship the web merge probe as slice 1027-2), accepted (recommended).
