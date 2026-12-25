@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -106,7 +106,10 @@ class MarkTextDialog(FormDialog):
         return chosen
 
     def show_hits(
-        self, hits: list[SearchHit], page_label: Callable[[int], str] = lambda i: str(i + 1)
+        self,
+        hits: list[SearchHit],
+        page_label: Callable[[int], str] = lambda i: str(i + 1),
+        skipped: Sequence[int] = (),
     ) -> None:
         self.hits = hits
         self.results.clear()
@@ -115,7 +118,14 @@ class MarkTextDialog(FormDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked)
             self.results.addItem(item)
-        self.summary.setText(f"{len(hits)} match(es). Uncheck any you want to keep.")
+        text = f"{len(hits)} match(es). Uncheck any you want to keep."
+        if skipped:  # these pages were not searched, so their matches are not listed (issue #1026)
+            labels = ", ".join(page_label(p) for p in skipped)
+            text += (
+                f"\nPages {labels} were not searched because they hold too much text. "
+                "Check them by hand."
+            )
+        self.summary.setText(text)
 
     def _check_all(self, on: bool) -> None:
         for i in range(self.results.count()):

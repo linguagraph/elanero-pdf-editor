@@ -76,6 +76,7 @@ class SearchPanel(ViewPanel):
         layout.addWidget(self.empty, 1)
 
         self.hits: list[SearchHit] = []
+        self.skipped: list[int] = []  # pages of the running search whose text was too large
         self.job: Job | None = None
         self.rebuild()
 
@@ -136,6 +137,7 @@ class SearchPanel(ViewPanel):
         self.progress.setRange(0, view.page_count)
         self.progress.setValue(0)
         self.progress.show()
+        self.skipped = []
 
         def work(job: Job) -> int:
             hits = search_document(
@@ -145,6 +147,7 @@ class SearchPanel(ViewPanel):
                 progress=job.progress,
                 on_page=lambda _page, page_hits: job.report(page_hits) if page_hits else None,
                 start_page=start,
+                skipped=self.skipped,
             )
             return len(hits)
 
@@ -184,9 +187,11 @@ class SearchPanel(ViewPanel):
         if self.sender() is not self.job:
             return
         self.progress.hide()
-        self.status.setText(
-            "No matches." if count == 0 else f"{count} result{'s' if count != 1 else ''}."
-        )
+        status = "No matches." if count == 0 else f"{count} result{'s' if count != 1 else ''}."
+        if self.skipped:  # a page with too much text was not searched; say so, not "No matches"
+            n = len(self.skipped)
+            status += f" {n} page{'s' if n != 1 else ''} not searched: too much text."
+        self.status.setText(status)
         if count == 0:
             self._show_empty(
                 "No matches", "Try other words, or turn off Match case and Whole words."

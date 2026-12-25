@@ -39,6 +39,8 @@ _POINTS_PER_INCH = 72
 RENDER_DPI_MIN = 36  # the render_page schema's bounds (catalogue.py), checked again here (908-5)
 RENDER_DPI_MAX = 150
 RENDER_DPI_DEFAULT = 96
+# The ``omitted`` value of a get_text block whose page was too large to read (issue #1026, D5).
+WITHHELD_REASON = "page_text_too_large"
 
 
 def _entry(ctx: CallContext) -> Entry:
@@ -216,7 +218,12 @@ def get_text(ctx: CallContext) -> ToolOutcome:
     blocks: list[dict[str, Any]] = []
     while item < len(base) and len(blocks) < TEXT_PAGE_LIMIT and budget > 0:
         with _page_window(ctx, entry, version):  # one window per page (design 1003 1.2)
-            text = entry.text_cache.get(base[item]).text[offset:]
+            index = entry.text_cache.get(base[item])
+            text = index.text[offset:]
+        if index.withheld is not None:  # too much text: a marked block, and the walk goes on (D5)
+            blocks.append({"index": base[item], "text": "", "omitted": WITHHELD_REASON})
+            item, offset = item + 1, 0
+            continue
         taken = text[:budget]
         blocks.append({"index": base[item], "text": taken})
         budget -= len(taken)
@@ -229,8 +236,13 @@ def get_text(ctx: CallContext) -> ToolOutcome:
         structured["nextCursor"] = _next(
             "get_text", entry, item, offset, version, scope=_scope(ctx)
         )
-    text = _labelled(f"[page {b['index'] + 1}]\n{b['text']}" for b in blocks)
-    return ToolOutcome(structured, text=text)
+    lines = (
+        f"[page {b['index'] + 1}] omitted: too much text"
+        if "omitted" in b
+        else f"[page {b['index'] + 1}]\n{b['text']}"
+        for b in blocks
+    )
+    return ToolOutcome(structured, text=_labelled(lines))
 
 
 def search(ctx: CallContext) -> ToolOutcome:
@@ -246,11 +258,17 @@ def search(ctx: CallContext) -> ToolOutcome:
     base = _pages(ctx, entry)
     item, offset = _position(ctx, entry, "search", len(base), version)
     hits: list[dict[str, Any]] = []
+    skipped: list[int] = []  # pages of this call whose text was too large to search
     budget = _Budget()
     while item < len(base) and len(hits) < HIT_LIMIT:
         # One lock window per page, so another thread can take the engine between pages (908-1).
         with _page_window(ctx, entry, version):  # no partial hits from an older version (908-2)
-            found = search_index(entry.text_cache.get(base[item]), pattern)[offset:]
+            index = entry.text_cache.get(base[item])
+            found = search_index(index, pattern)[offset:]
+        if index.withheld is not None:
+            skipped.append(base[item])
+            item, offset = item + 1, 0
+            continue
         rows = [
             {
                 "index": hit.page_index,
@@ -267,6 +285,8 @@ def search(ctx: CallContext) -> ToolOutcome:
             break
         item, offset = item + 1, 0
     structured: dict[str, Any] = {"hits": hits}
+    if skipped:  # absent when nothing was skipped, so a missing key means every page was searched
+        structured["skipped_pages"] = skipped
     if item < len(base):
         structured["nextCursor"] = _next("search", entry, item, offset, version, scope=_scope(ctx))
     text = _labelled(f"[page {h['index'] + 1}] {h['context']}" for h in hits)

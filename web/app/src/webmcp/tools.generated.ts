@@ -1471,7 +1471,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "The text of the pages, in reading order. Up to 20 pages and 50,000 characters per call; nextCursor resumes.",
+    "description": "The text of the pages, in reading order. Up to 20 pages and 50,000 characters per call; nextCursor resumes. A page with too much text is returned as an omitted block with no text, and the other pages are still read.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,
@@ -3241,7 +3241,7 @@ export const WEB_TOOLS = [
       "readOnlyHint": true,
       "untrustedContentHint": true
     },
-    "description": "Find text in the document. The query is literal, not a pattern. Up to 200 hits per call, fewer when entries are long; nextCursor resumes.",
+    "description": "Find text in the document. The query is literal, not a pattern. Up to 200 hits per call, fewer when entries are long; nextCursor resumes. skipped_pages lists the pages of this call that had too much text to search.",
     "fixed": {},
     "inputSchema": {
       "additionalProperties": false,

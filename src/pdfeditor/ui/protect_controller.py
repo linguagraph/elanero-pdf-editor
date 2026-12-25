@@ -199,7 +199,9 @@ class ProtectController:
         dialog = MarkTextDialog(self.w)
 
         def search() -> None:
-            dialog.show_hits(find_sensitive(view.text_cache, dialog.patterns()), view.page_label)
+            skipped: list[int] = []
+            hits = find_sensitive(view.text_cache, dialog.patterns(), skipped=skipped)
+            dialog.show_hits(hits, view.page_label, skipped)
 
         dialog.search_button.clicked.connect(search)
         return dialog

@@ -25,11 +25,16 @@ def apply(ctx: CallContext) -> ToolOutcome:
     _guard_signed(entry, rewrite=True)
     outcome = run_action(ctx)  # decode, run under the engine lock, plain result (M1.4c)
     value = dict(outcome.structured["value"])
-    report = {**value, "ok": not value["leaks"]}
+    # A page whose text was too large to read is not verified, so the apply is not ok either:
+    # nothing under its marks was checked, and "no text is left" would be false (issue #1026).
+    report = {**value, "ok": not value["leaks"] and not value["text_unchecked"]}
     session = entry.session
     with session.lock:
         # The apply is the command on top of the stack: it was just executed (session.lock).
         entry.leak_command = None if report["ok"] else session.undo_stack.top
+    if not report["ok"] and not value["leaks"]:
+        # Nothing readable was found, only unchecked pages: say so, not "text left behind".
+        raise ToolError("FILE_TOO_LARGE", "page_text_too_large", data={"leak_report": report})
     if not report["ok"]:
         raise ToolError("LEAK_DETECTED", data={"leak_report": report})
     return ToolOutcome(

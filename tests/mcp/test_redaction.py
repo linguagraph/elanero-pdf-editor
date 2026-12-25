@@ -19,6 +19,7 @@ import pikepdf
 import pypdfium2 as pdfium
 import pytest
 
+from pdfeditor.engine import base as engine_base
 from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.tools import action_tools
@@ -252,3 +253,28 @@ def test_a_signed_document_refuses_the_apply_before_anything_changes(
     # The mark is still pending: the apply changed nothing, so the mark was not burned in.
     assert result["marks"]["marks"], "the redaction mark should still be pending"
     assert _digest(source) == before
+
+
+def test_an_apply_over_a_page_with_too_much_text_is_not_reported_as_clean(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mark on a page whose text is over the limit (issue #1026): its text was never read, so
+    the apply is not ok and the answer must not say "No text is left under the marks"."""
+    monkeypatch.setattr(engine_base, "MAX_PAGE_TEXT_CHARS", 500)
+    folder, source = _folder(tmp_path, fixture_pdf, "text_three_pages")
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+
+    async def scenario(client: Any) -> Any:
+        doc = await _open(client, source)
+        area = {"page": 1, "rect": {"x0": 70.0, "y0": 100.0, "x1": 330.0, "y1": 140.0}}
+        await client.call_tool("redaction_mark", {"doc": doc, "areas": [area]})
+        return await client.call_tool("redaction_apply", {"doc": doc})
+
+    applied = _run(config, scenario)
+
+    assert applied.is_error
+    assert applied.structured_content["code"] == "FILE_TOO_LARGE"
+    assert applied.structured_content["reason"] == "page_text_too_large"
+    report = applied.structured_content["leak_report"]
+    assert report["ok"] is False and report["text_unchecked"] == [2]
+    assert "No text is left" not in str(applied.content)
