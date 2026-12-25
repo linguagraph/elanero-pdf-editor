@@ -86,7 +86,13 @@ class _TimedLock:
 
 
 class _Probe(threading.Thread):
-    """Asks for the engine lock every ``PROBE_S`` and records how long each request waited."""
+    """Asks for the engine lock every ``PROBE_S`` and records how long each request waited.
+
+    The "wait" figure is a lower bound, not a measurement of the longest hold. PyMuPDF releases
+    the GIL only in some calls, so while a long C call holds the GIL this thread cannot start its
+    timestamp until the call returns; a long hold then shows only as its tail. Never use the
+    "wait" figure to pass a tool whose "max ms" (window) figure fails.
+    """
 
     def __init__(self) -> None:
         super().__init__(daemon=True)
@@ -289,7 +295,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="also write the report to this file")
     args = parser.parse_args(argv)
 
-    lines = ["MCP lock windows (#1025)", *machine_lines()]
+    lines = ["MCP lock windows (#1025)"]
+    if args.quick:
+        lines.append(
+            "QUICK RUN: not a baseline; hostile windows and the cursor walk cost are not measured."
+        )
+    lines.extend(machine_lines())
     lines.append(f"Corpus: {'quick' if args.quick else 'full'}; {RUNS} timed walks per tool")
     lines.append(
         f"{'document':<20}{'tool':<22}{'calls':>7}{'total s':>9}{'windows':>9}"

@@ -81,7 +81,7 @@ def machine_lines() -> list[str]:
         f"- OS: {platform.platform()}",
         f"- CPU: {cpu_name()}, {os.cpu_count()} logical processors",
         f"- RAM: {total_ram_gb()}",
-        f"- Python: {platform.python_version()} ({sys.executable})",
+        f"- Python: {platform.python_version()}",  # not sys.executable: it holds the user name
     ]
 
 
