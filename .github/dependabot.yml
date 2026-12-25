@@ -1,4 +1,4 @@
-# Dependabot version updates. Weekly, and grouped so one run opens a few pull requests, not one
+# Dependabot version updates. Monthly, and grouped so one run opens a few pull requests, not one
 # per package. Minor and patch updates share a group per ecosystem; major updates stay separate
 # so each can be reviewed on its own. Security updates are not limited by this schedule.
 # Alerts for known advisories come from the nightly security-audit.yml run, not from here.
@@ -7,7 +7,7 @@ updates:
   - package-ecosystem: npm
     directory: /web/app
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
       web-minor-and-patch:
@@ -19,7 +19,7 @@ updates:
   - package-ecosystem: npm
     directory: /web/spike
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 3
     groups:
       spike-minor-and-patch:
@@ -27,7 +27,7 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
       python-minor-and-patch:
@@ -35,7 +35,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 3
     groups:
       actions-all:
