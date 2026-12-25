@@ -230,11 +230,14 @@ open. **Delete** or **Apply** runs the change. **Cancel**, which is the focused 
 declines it, and the assistant's call changes nothing. If you press **Stop**, or nobody answers within
 five minutes, the question closes and the change does not run, even if you press Delete afterwards.
 
+Saving over the document's own file (`save`) and replacing an existing file (`save_as`) ask you
+first, in the same way. The question names the file. **Save** or **Replace** writes it; Cancel or
+Escape leaves the file as it was.
+
 Some changes are not yet available to the assistant while a document is shared. Do these yourself in
 the Elanero window:
 
-- saving the document (`save`). Save with **File ▸ Save** (Ctrl+S) in the window.
-- replacing an existing file, through `save_as` or an export. This is not offered to the assistant yet.
+- exporting the document or its pages to files. Export from the Elanero window.
 
 The assistant can still make its other changes, such as deleting content or comments, replacing
 pages and rotating pages. Each of those can be undone with Ctrl+Z. Tools that open or merge other

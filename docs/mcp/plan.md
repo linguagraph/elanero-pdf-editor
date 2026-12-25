@@ -149,7 +149,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [x] M4.1 Preferences, "Agent access (MCP)" (off by default; folders, overwrite, copy config). _(M4.1a #965, M4.1b PR #986)_
 - [x] M4.2 Activity log (tool, file name, result code, time; no document text). _(M4.2a #969, M4.2b PR #989)_
 - [x] M4.3 Live document mode (design note first). _(M4.3a #972 pipe, M4.3b #984 and #991 app-side host, M4.3c #998 relay, M4.3d1 #1016 live serve, M4.3d2 #1023 live window)_
-- [ ] M4.4 Confirmation for destructive calls in live mode. _(partial: M4.4a app-side tickets merged in #1033; M4.4b agent side and window dialog merged in #1038; live save and replacing a file are the separate slice M4.4c per D100 (design/m4.md, #1034), so the box is ticked only when M4.4c merges)_
+- [x] M4.4 Confirmation for destructive calls in live mode. _(M4.4a app-side tickets #1033; M4.4b agent side and window dialog #1038; M4.4c live save and file replacement, this PR, per D100 (design/m4.md, #1034))_
 
 ### M5: Web, WebMCP tools in the browser app · [#883](https://github.com/linguagraph/elanero-pdf-editor/issues/883) · depends on M1 only
 

@@ -31,6 +31,7 @@ from pdfeditor.mcp import ServerConfig
 from pdfeditor.mcp.catalogue import TOOLS, ToolDef, visible
 from pdfeditor.mcp.core import (
     NO_PROGRESS,
+    Answer,
     ClientInfo,
     LiveConfirm,
     McpCore,
@@ -38,6 +39,7 @@ from pdfeditor.mcp.core import (
     ToolOutcome,
 )
 from pdfeditor.mcp.errors import ProtocolFault, ToolError, map_exception
+from pdfeditor.mcp.save import CONFIRM_TTL
 from pdfeditor.mcp.tools import action_tools
 
 log = logging.getLogger(__name__)
@@ -46,9 +48,12 @@ _DETACH = "close_document"  # ends the agent's share instead of closing the wind
 _UNDOING = frozenset({"undo", "redo"})
 # D82: the calls that need the user's click in the window.
 _CONFIRM = frozenset({"redaction_apply", "pages_delete", "save"})
-# D97 and D92: the calls this slice asks about. ``save`` stays refused (D92) until its replace
-# gate's token is part of the ticket. With no LiveConfirm installed, every _CONFIRM call is refused.
-_ASKED = frozenset({"redaction_apply", "pages_delete"})
+# D97, D92 and D100: the calls this host asks about. With no LiveConfirm installed, every _CONFIRM
+# call is refused, and a save_as is refused only when it would replace a file (D93).
+_ASKED = frozenset({"redaction_apply", "pages_delete", "save", "save_as"})
+# D100: the calls whose replace gate raises NeedConfirmation. The host probes them once to get the
+# token, which the ticket keeps; a save_as to a new file needs no question and simply runs.
+_REPLACING = frozenset({"save", "save_as"})
 # D98: the one long tool served live, and only through a ticket.
 _LONG_AFTER_CONFIRM = frozenset({"redaction_apply"})
 # D99 and section 5: the hold per round, the rounds before DECLINED, and the question's lifetime.
@@ -70,6 +75,7 @@ class _Ticket:
     version: int = -1  # the undo version when the question was asked (STALE_CURSOR)
     rounds: int = 0
     closer: Callable[[], None] | None = None  # hides the dialog
+    token: Any = None  # the replace gate's token, from the probe (D100); the Yes answers it
 
 
 def _ticket_key(name: str, arguments: Mapping[str, Any]) -> str:
@@ -132,7 +138,8 @@ class LiveHost:
         self._ended = False
         self._agent_commands: list[Command] = []  # the commands the agent pushed (D77)
         self._confirm = confirm  # None: every call in _CONFIRM is refused (D92)
-        self._hold, self._round_cap, self._ttl = hold, rounds, ttl
+        # A ticket never outlives the replace gate's nonce (D100): both are CONFIRM_TTL at most.
+        self._hold, self._round_cap, self._ttl = hold, rounds, min(ttl, CONFIRM_TTL)
         # The TTL clock is injected, so a test moves time instead of sleeping: on a slow runner
         # the first ask alone can pass a short TTL.
         self._clock = clock
@@ -161,7 +168,7 @@ class LiveHost:
         the agent's id for the call, which a cancel frame names (D99)."""
         args = dict(arguments or {})
         info = client or ClientInfo()
-        if name in _CONFIRM:
+        if name in _CONFIRM or (name == "save_as" and self._confirm is not None):
             return self._gate(name, args, info, call_id)
         return self._core.submit_work(lambda: self._run(name, args, info))
 
@@ -219,10 +226,9 @@ class LiveHost:
         try:
             if self._ended:
                 raise LiveEnded()
-            if name == "save":  # D92: save is not asked in this slice, so it says so
-                raise ToolError("NOT_SUPPORTED", "save_not_in_this_slice")
             if self._confirm is None or name not in _ASKED:  # D92: fail closed
                 raise ToolError("NOT_SUPPORTED", "needs_confirmation")
+            client = replace(client, elicitation_form=True)  # the window answers (D93)
             self._core.admit(
                 name, arguments, client
             )  # the schema is checked before anyone is asked
@@ -270,6 +276,18 @@ class LiveHost:
         try:
             confirm = self._confirm
             if fresh and confirm is not None:  # _gate only admits a call when a LiveConfirm is set
+                if name in _REPLACING:  # D100: the gate's token is needed before anyone is asked
+                    try:
+                        probed = self._core.submit_work(
+                            lambda: self._probe(name, arguments, client)
+                        ).result()
+                    except Exception:  # a refusal (LEAK_UNRESOLVED, SAVE_FAILED): nobody is asked
+                        self._close([ticket], "failed")
+                        raise
+                    if not isinstance(probed, NeedConfirmation):  # nothing to ask: it ran
+                        self._close([ticket], "done")
+                        return probed
+                    ticket.token = probed.token
                 self._ask(confirm, ticket, name, arguments)
             self._hold_round(ticket)
         finally:
@@ -334,7 +352,10 @@ class LiveHost:
             if reason == "ended":
                 raise LiveEnded()
             raise ToolError("DECLINED", reason)
-        return self._run(name, arguments, client, version)
+        # The Yes answers the gate's token (D100); the gate still checks tool, handle, target,
+        # version and the nonce, so a token from another question is refused there.
+        answer = Answer(ticket.token, True) if ticket.token is not None else None
+        return self._run(name, arguments, client, version, answer)
 
     def _stale(self, keep: _Ticket) -> list[_Ticket]:
         """Tickets past the TTL that no call is holding: an answer no retry came back for, or a
@@ -412,22 +433,38 @@ class LiveHost:
     def _release(self) -> None:
         self._core.handles.release(self._table_handle)
 
+    def _probe(
+        self, name: str, arguments: dict[str, Any], client: ClientInfo
+    ) -> ToolOutcome | NeedConfirmation:
+        """On the worker (D100): run a replacing call once with no answer. Its gate raises
+        NeedConfirmation before anything is written, and that token goes to the ticket. A call
+        that needs no question (a save_as to a new file) runs, and its outcome comes back."""
+        try:
+            return self._run(name, arguments, client, probe=True)
+        except NeedConfirmation as need:
+            return need
+
     def _run(
         self,
         name: str,
         arguments: dict[str, Any],
         client: ClientInfo,
         version: int | None = None,
+        answer: Answer | None = None,
+        probe: bool = False,
     ) -> ToolOutcome:
-        """Run one call on the worker. ``version`` is set only for a call that was answered
-        in the window: the undo version the question was asked at (STALE_CURSOR if it moved)."""
+        """Run one call on the worker. ``version`` and ``answer`` are set only for a call that was
+        answered in the window: the undo version the question was asked at (STALE_CURSOR if it
+        moved), and the Yes to the gate's token (D100). ``probe`` is the first run of a replacing
+        call, which reports its NeedConfirmation to the ticket instead of refusing it."""
         if self._ended:
             raise LiveEnded()
-        if name in _CONFIRM and version is None:  # never without a ticket (D92)
+        if name in _CONFIRM and version is None and not probe:  # never without a ticket (D92)
             raise ToolError("NOT_SUPPORTED", "needs_confirmation")
         tool = self._tools.get(name)
         if tool is not None and not live_tool(tool):
             raise ToolError("NOT_SUPPORTED", "live")
+        arguments = dict(arguments)  # a probe and its Yes run both see the agent's handle
         if "doc" in arguments:
             if arguments["doc"] != self.handle:
                 raise ToolError("UNKNOWN_HANDLE")
@@ -441,12 +478,19 @@ class LiveHost:
         client = replace(client, elicitation_form=True)
         with ENGINE_LOCK:  # the engine lock covers the check and the call: no interleaving
             try:
-                return self._locked(name, arguments, client, version)
-            except NeedConfirmation:  # D93: the replace gate of save_as stays refused here
-                raise ToolError("NOT_SUPPORTED", "needs_confirmation") from None
+                return self._locked(name, arguments, client, version, answer)
+            except NeedConfirmation:
+                if probe:  # the ticket asks with this token (D100)
+                    raise
+                raise ToolError("NOT_SUPPORTED", "needs_confirmation") from None  # D93
 
     def _locked(
-        self, name: str, arguments: dict[str, Any], client: ClientInfo, version: int | None
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        client: ClientInfo,
+        version: int | None,
+        answer: Answer | None = None,
     ) -> ToolOutcome:
         stack = self._session.undo_stack
         if version is not None and stack.version != version:
@@ -459,7 +503,7 @@ class LiveHost:
         before = stack.top
         stack.seal()  # the agent's command never merges into the user's (D77)
         try:
-            return self._core.call_tool(name, arguments, client, NO_PROGRESS, CancelToken())
+            return self._core.call_tool(name, arguments, client, NO_PROGRESS, CancelToken(), answer)
         finally:
             stack.seal()  # and the user's next command never merges into it
             self._remember(before)

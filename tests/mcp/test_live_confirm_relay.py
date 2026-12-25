@@ -251,7 +251,7 @@ def test_on_the_modern_path_the_window_asks_and_the_agent_only_declines(
 
 
 @needs_windows
-def test_on_the_handshake_path_the_retry_finds_its_ticket_and_save_stays_refused(
+def test_on_the_handshake_path_the_retry_finds_its_ticket_and_save_is_asked(
     window: tuple[LiveHost, DocumentSession, _Confirm, Path],
 ) -> None:
     _host, session, confirm, folder = window
@@ -277,9 +277,10 @@ def test_on_the_handshake_path_the_retry_finds_its_ticket_and_save_stays_refused
         assert result[key].is_error is True
         assert result[key].structured_content["code"] == "NEEDS_CONFIRMATION"
         assert result[key].structured_content["waiting_for"] == "user_in_elanero"
-    assert confirm.asks == ["pages_delete"]  # the retry found the open question, not a new one
-    assert result["saved"].structured_content["code"] == "NOT_SUPPORTED"
-    assert result["saved"].structured_content["reason"] == "save_not_in_this_slice"
+    assert confirm.asks[:1] == ["pages_delete"]  # the retry found the open question, not a new one
+    # D100: save is asked in the window too; its question is open, so the handshake says so.
+    assert result["saved"].structured_content["code"] == "NEEDS_CONFIRMATION"
+    assert confirm.asks == ["pages_delete", "save"]
     assert _pages(session) == before
 
 

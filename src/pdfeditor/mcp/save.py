@@ -25,7 +25,7 @@ from pdfeditor.mcp.handles import Entry
 _NEEDS_ELICITATION = "The client must declare form elicitation for this tool."
 _REQUIRED_CAPABILITIES: dict[str, Any] = {"requiredCapabilities": {"elicitation": {"form": {}}}}
 # A question's nonce is good for one answer, within this many seconds (D23). The table is bounded.
-_CONFIRM_TTL = 300.0
+CONFIRM_TTL = 300.0
 _CONFIRM_MAX = 256
 _pending: dict[str, float] = {}  # nonce -> monotonic deadline, for questions not yet answered
 _pending_lock = threading.Lock()
@@ -78,7 +78,9 @@ def save_as(ctx: CallContext) -> ToolOutcome:
 def save(ctx: CallContext) -> ToolOutcome:
     """Save over the source. Only in an overwrite folder, and only after the user's answer (D1)."""
     entry = ctx.core.handles.get(ctx.arguments["doc"])
-    if not ctx.core.policy.may_overwrite(entry.source):
+    # D81: the live host's own handle may save over its own source, which the window's click
+    # answers. A path the agent names never skips the folder policy.
+    if not entry.adopted and not ctx.core.policy.may_overwrite(entry.source):
         raise ToolError("OVERWRITE_NOT_ALLOWED")
     _guard_leak(entry)
     _guard_signed(entry)
@@ -137,7 +139,7 @@ def _issue() -> str:
             del _pending[key]
         while len(_pending) >= _CONFIRM_MAX:
             del _pending[next(iter(_pending))]
-        _pending[nonce] = now + _CONFIRM_TTL
+        _pending[nonce] = now + CONFIRM_TTL
     return nonce
 
 

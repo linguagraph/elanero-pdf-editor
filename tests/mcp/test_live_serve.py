@@ -94,9 +94,7 @@ def test_a_gated_call_is_refused_and_changes_nothing(
     error = _refusal(host, name, {"doc": host.handle, **arguments})
 
     assert error["code"] == "NOT_SUPPORTED"
-    # save is not asked in this slice, so its refusal says so (the window offers no question)
-    expected = "save_not_in_this_slice" if name == "save" else "needs_confirmation"
-    assert error["reason"] == expected
+    assert error["reason"] == "needs_confirmation"  # no window here to ask (D92)
     assert session.undo_stack.version == version
     assert path.read_bytes() == before
 
@@ -550,4 +548,4 @@ def test_a_refused_call_raises_the_error_code_not_a_fault(
     with pytest.raises(ToolError) as refused:
         _run(host, "save", {"doc": host.handle})
     assert refused.value.code == "NOT_SUPPORTED"
-    assert refused.value.reason == "save_not_in_this_slice"
+    assert refused.value.reason == "needs_confirmation"

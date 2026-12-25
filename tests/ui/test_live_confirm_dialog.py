@@ -6,6 +6,7 @@ pipe is used."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -102,7 +103,10 @@ def test_stop_closes_every_open_question(qtbot: Any, window: QWidget) -> None:
                 closer()
 
     share = LiveShare(window, lambda _session, _hooks: _Link())
-    session = cast(DocumentSession, SimpleNamespace(set_dispatcher=lambda _fn: None))
+    session = cast(
+        DocumentSession,
+        SimpleNamespace(set_dispatcher=lambda _fn: None, path=Path("report.pdf")),
+    )
     assert share.share(session) is None
     closers.append(_ask(share, "pages_delete", {"doc": DOC, "pages": [0]}, []))
     closers.append(_ask(share, "redaction_apply", {"doc": DOC, "marks": None}, []))
