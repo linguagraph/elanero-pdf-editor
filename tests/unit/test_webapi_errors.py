@@ -16,6 +16,7 @@ from pdfeditor.engine.base import (
     OpenError,
     PasswordRequired,
     SaveError,
+    TextTooLarge,
     UnsupportedFeature,
 )
 from pdfeditor.webapi.errors import (
@@ -52,6 +53,13 @@ def test_engine_exceptions_map_to_their_code_and_keep_the_message(
     failure = failure_for(exc)
     assert failure.code == code
     assert failure.message == (str(exc) or code)
+
+
+def test_a_page_over_the_text_limit_is_refused_with_its_message() -> None:
+    failure = failure_for(TextTooLarge(2, 300_000, 250_000))
+
+    assert failure.code == REFUSED
+    assert "page 3 has too much text" in failure.message
 
 
 def test_password_required_is_checked_before_open_error() -> None:

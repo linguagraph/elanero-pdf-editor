@@ -20,6 +20,7 @@ from pdfeditor.engine.base import (
     OutlineTooDeep,
     PasswordRequired,
     SaveError,
+    TextTooLarge,
     UnsupportedFeature,
 )
 
@@ -138,6 +139,10 @@ def map_exception(exc: BaseException) -> ToolError:
     # set_outline refuses an outline the caller sent too deep: bad input, so INVALID_ARGS.
     if isinstance(exc, OutlineSetTooDeep):
         return ToolError("INVALID_ARGS", "outline_too_deep")
+    # A page whose text is over the engine's limit (issue #1026): the file is too large for the
+    # one page, and a retry gets the same refusal, so the code is not retryable.
+    if isinstance(exc, TextTooLarge):
+        return ToolError("FILE_TOO_LARGE", "page_text_too_large")
     if isinstance(exc, OpenError):
         return ToolError("OPEN_FAILED")
     if isinstance(exc, SaveError):
