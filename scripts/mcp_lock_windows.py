@@ -10,11 +10,15 @@ records, after one untimed warm-up and ``RUNS`` timed walks:
   including holds the proxy cannot see;
 - peak working set of the process (Windows; ``ru_maxrss`` elsewhere).
 
-The corpus is built into a temporary folder that is the server's only allowed folder, and removed
-at the end. Run it from the repo root::
+Each (document, tool) result is appended to a JSON-lines file as soon as it is measured, so a run
+that fails part way keeps its finished rows. ``--resume`` continues such a run from the first row
+that is not recorded yet. The corpus is built once into a persistent work folder and reused.
+
+Run it from the repo root::
 
     uv run python scripts/mcp_lock_windows.py --quick          # 50 pages, a few seconds
-    uv run python scripts/mcp_lock_windows.py --out report.txt  # the full corpus, minutes
+    uv run python scripts/mcp_lock_windows.py --out report.txt  # the full corpus, hours
+    uv run python scripts/mcp_lock_windows.py --resume --out report.txt  # continue a failed run
     uv run python scripts/mcp_lock_windows.py --file real.pdf   # plus a real file (only its
                                                                 # page count and size are printed)
 """
@@ -23,12 +27,16 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
+import os
 import shutil
 import statistics
 import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -45,6 +53,7 @@ from mcp_perf import machine_lines
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "generated" / "perf_mixed_1000.pdf"
+DEFAULT_WORKDIR = Path(tempfile.gettempdir()) / "mcp_lock_windows"
 RUNS = 3
 PROBE_S = 0.002
 TOOLS = (
@@ -61,6 +70,9 @@ EXTRA_ARGS: dict[str, dict[str, Any]] = {"search": {"query": "zzz-absent"}}  # r
 TEXT = ("lorem ipsum dolor sit amet " * 90)[:2000]
 FULL = {"pages": 10_000, "annots": 20_000, "outline": 200_000, "attachments": 20_000}
 QUICK = {"pages": 50, "annots": 500, "outline": 1_000, "attachments": 500}
+STAT_KEYS = ("calls", "total", "windows", "p50", "p99", "max", "sum", "wait", "peak")
+
+Entry = tuple[str, Path, Callable[[], None]]  # label, file, makes the file if it is missing
 
 
 class _TimedLock:
@@ -231,9 +243,11 @@ def measure(core: McpCore, doc: str, tool: str) -> dict[str, float]:
         entry.session.lock = proxy  # every engine call of the walk now goes through the proxy
         probe = _Probe()
         probe.start()
-        calls, total = walk(core, doc, tool)
-        probe.done.set()
-        probe.join()
+        try:
+            calls, total = walk(core, doc, tool)
+        finally:
+            probe.done.set()  # a failed walk must not leave the probe thread contending the lock
+            probe.join()
         if run == 0:
             continue  # the warm-up walk is not recorded
         windows = proxy.windows
@@ -256,8 +270,22 @@ def measure(core: McpCore, doc: str, tool: str) -> dict[str, float]:
     return summary
 
 
-def corpus(folder: Path, quick: bool, real: Path | None) -> list[tuple[str, Path]]:
-    """Builds the synthetic documents in ``folder`` and copies the optional real file there."""
+def _when_missing(path: Path, make: Callable[[Path], None]) -> Callable[[], None]:
+    """Builds the corpus file only when the work folder does not hold it yet."""
+
+    def ensure() -> None:
+        if not path.is_file():
+            make(path)
+
+    return ensure
+
+
+def corpus(folder: Path, quick: bool, real: Path | None) -> list[Entry]:
+    """The synthetic documents in ``folder``, then the optional fixture and real-file copies.
+
+    Nothing is built here: each entry builds its file when it is first needed, so a document whose
+    tools are all recorded already is never rebuilt or opened.
+    """
     sizes = QUICK if quick else FULL
     builds = (
         ("ordinary_10k", build_ordinary),
@@ -265,22 +293,115 @@ def corpus(folder: Path, quick: bool, real: Path | None) -> list[tuple[str, Path
         ("hostile_outline", build_hostile_outline),
         ("hostile_attachments", build_hostile_attachments),
     )
-    documents = []
+    entries: list[Entry] = []
     for label, build in builds:
         path = folder / f"{label}.pdf"
-        build(path, sizes)
-        documents.append((label, path))
+        entries.append((label, path, _when_missing(path, partial(build, sizes=sizes))))
     if FIXTURE.is_file():
-        copy = folder / "perf_mixed_1000.pdf"
-        shutil.copyfile(FIXTURE, copy)
-        documents.append(("perf_mixed_1000", copy))
+        path = folder / "perf_mixed_1000.pdf"
+        entries.append(
+            ("perf_mixed_1000", path, _when_missing(path, lambda p: shutil.copyfile(FIXTURE, p)))
+        )
     else:
-        print(f"note: {FIXTURE} is missing; run scripts/make_fixtures.py to include it")
+        print(f"note: {FIXTURE} is missing; run scripts/make_fixtures.py to include it", flush=True)
     if real is not None:
-        copy = folder / "real.pdf"
-        shutil.copyfile(real, copy)
-        documents.append(("real_file", copy))  # only its page count and size are printed
-    return documents
+        path = folder / "real.pdf"  # a per-run copy, removed at the end of the run
+        entries.append(("real_file", path, lambda: shutil.copyfile(real, path)))
+    return entries
+
+
+def check_sizes(workdir: Path, quick: bool) -> bool:
+    """Records the corpus sizes in the work folder; refuses a folder built with other sizes."""
+    current = {"kind": "quick" if quick else "full", "sizes": QUICK if quick else FULL}
+    path = workdir / "sizes.json"
+    if not path.is_file():
+        path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+        return True
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        existing = None
+    if existing != current:
+        print(
+            "refused: this work folder holds a corpus built with other sizes; "
+            "use another --workdir or delete the folder",
+            flush=True,
+        )
+        return False
+    return True
+
+
+class Results:
+    """Appends JSON lines to the results file and makes each one durable before returning."""
+
+    def __init__(self, path: Path, header: dict[str, Any] | None) -> None:
+        self._fh = None
+        if path.is_file() and path.stat().st_size > 0:
+            # A run killed mid-write leaves a torn last line; start the next record on a new line.
+            with path.open("rb") as check:
+                check.seek(-1, os.SEEK_END)
+                torn = check.read(1) != b"\n"
+            self._fh = path.open("a", encoding="utf-8")
+            if torn:
+                self._fh.write("\n")
+        else:
+            self._fh = path.open("a", encoding="utf-8")
+            if header is not None:
+                self.write(header)
+
+    def write(self, record: dict[str, Any]) -> None:
+        assert self._fh is not None
+        self._fh.write(json.dumps(record) + "\n")
+        self._fh.flush()
+        os.fsync(self._fh.fileno())
+
+    def close(self) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+
+
+def load_results(path: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Returns the header record (or None) and the measurement rows; torn lines are skipped."""
+    header: dict[str, Any] | None = None
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue  # the torn last line of an interrupted run; its row is measured again
+        if record.get("kind") == "header":
+            header = record
+        else:
+            rows.append(record)
+    return header, rows
+
+
+def banner(quick: bool) -> list[str]:
+    lines = ["MCP lock windows (#1025)"]
+    if quick:
+        lines.append(
+            "QUICK RUN: not a baseline; hostile windows and the cursor walk cost are not measured."
+        )
+    lines.extend(machine_lines())
+    lines.append(f"Corpus: {'quick' if quick else 'full'}; {RUNS} timed walks per tool")
+    lines.append(
+        f"{'document':<20}{'tool':<22}{'calls':>7}{'total s':>9}{'windows':>9}"
+        f"{'p50 ms':>9}{'p99 ms':>9}{'max ms':>9}{'sum ms':>10}{'wait ms':>10}{'peak MB':>9}"
+    )
+    return lines
+
+
+def format_row(row: dict[str, Any]) -> str:
+    if row["status"] != "ok":
+        return f"{row['document']:<20}{row['tool']:<22}error: {row['error_type']}"
+    return (
+        f"{row['document']:<20}{row['tool']:<22}{row['calls']:>7.0f}{row['total']:>9.2f}"
+        f"{row['windows']:>9.0f}{row['p50']:>9.2f}{row['p99']:>9.2f}{row['max']:>9.2f}"
+        f"{row['sum']:>10.2f}{row['wait']:>10.2f}{row['peak']:>9.0f}"
+    )
 
 
 def describe(path: Path) -> str:
@@ -288,55 +409,123 @@ def describe(path: Path) -> str:
         return f"{doc.page_count} pages, {path.stat().st_size / 2**20:.1f} MB"
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--quick", action="store_true", help="a reduced corpus (50 pages)")
-    parser.add_argument("--file", type=Path, help="a real file to add to the corpus")
-    parser.add_argument("--out", type=Path, help="also write the report to this file")
-    args = parser.parse_args(argv)
-
-    lines = ["MCP lock windows (#1025)"]
-    if args.quick:
-        lines.append(
-            "QUICK RUN: not a baseline; hostile windows and the cursor walk cost are not measured."
-        )
-    lines.extend(machine_lines())
-    lines.append(f"Corpus: {'quick' if args.quick else 'full'}; {RUNS} timed walks per tool")
-    lines.append(
-        f"{'document':<20}{'tool':<22}{'calls':>7}{'total s':>9}{'windows':>9}"
-        f"{'p50 ms':>9}{'p99 ms':>9}{'max ms':>9}{'sum ms':>10}{'wait ms':>10}{'peak MB':>9}"
-    )
-    folder = Path(tempfile.mkdtemp(prefix="mcp_lock_windows_"))
-    try:
-        for label, path in corpus(folder, args.quick, args.file):
-            core = McpCore(ServerConfig(allowed_dirs=(folder,)), catalogue_module.TOOLS)
-            try:
-                doc = str(core_open(core, path)["doc"])
-                for tool in TOOLS:
-                    s = measure(core, doc, tool)
-                    lines.append(
-                        f"{label:<20}{tool:<22}{s['calls']:>7.0f}{s['total']:>9.2f}"
-                        f"{s['windows']:>9.0f}{s['p50']:>9.2f}{s['p99']:>9.2f}{s['max']:>9.2f}"
-                        f"{s['sum']:>10.2f}{s['wait']:>10.2f}{s['peak']:>9.0f}"
-                    )
-            finally:
-                core.close()
-            if label == "real_file":  # its name and path are never printed
-                lines.append(f"  (real file: {describe(path)})")
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
-    report = "\n".join(lines)
-    print(report)
-    if args.out is not None:
-        args.out.write_text(report + "\n", encoding="utf-8")
-    return 0
-
-
 def core_open(core: McpCore, path: Path) -> dict[str, Any]:
     outcome = core.call_tool(
         "open_document", {"path": str(path)}, ClientInfo(), NO_PROGRESS, CancelToken()
     )
     return dict(outcome.structured)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--quick", action="store_true", help="a reduced corpus (50 pages)")
+    parser.add_argument("--file", type=Path, help="a real file to add to the corpus")
+    parser.add_argument("--out", type=Path, help="also write the report to this file")
+    parser.add_argument(
+        "--workdir",
+        type=Path,
+        default=DEFAULT_WORKDIR,
+        help="persistent folder for the corpus and results (kept after the run)",
+    )
+    parser.add_argument(
+        "--results", type=Path, help="JSON-lines results file (default: <workdir>/results.jsonl)"
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--resume", action="store_true", help="skip rows already recorded")
+    group.add_argument("--fresh", action="store_true", help="delete the results file first")
+    args = parser.parse_args(argv)
+
+    workdir: Path = args.workdir
+    results_path: Path = args.results or workdir / "results.jsonl"
+    corpus_kind = "quick" if args.quick else "full"
+    workdir.mkdir(parents=True, exist_ok=True)
+    if not check_sizes(workdir, args.quick):
+        return 2
+    if args.fresh and results_path.is_file():
+        results_path.unlink()
+
+    header, rows = load_results(results_path) if results_path.is_file() else (None, [])
+    if rows and not args.resume:
+        print(
+            "refused: the results file already has rows. Pass --resume to continue the run, "
+            "or --fresh to delete it and start over.",
+            flush=True,
+        )
+        return 2
+    if header is not None and header.get("corpus") != corpus_kind:
+        print(
+            "refused: the results file was written for the other corpus (quick or full); "
+            "use another --results or --fresh",
+            flush=True,
+        )
+        return 2
+    done = {(row.get("document"), row.get("tool")) for row in rows}
+
+    for line in banner(args.quick):
+        print(line, flush=True)
+    new_header = {
+        "kind": "header",
+        "machine": machine_lines(),
+        "corpus": corpus_kind,
+        "runs": RUNS,
+    }
+    results = Results(results_path, new_header)
+    measured = failed = 0
+    try:
+        for label, path, ensure in corpus(workdir, args.quick, args.file):
+            remaining = [tool for tool in TOOLS if (label, tool) not in done]
+            if not remaining:
+                continue  # every tool is recorded: the document is neither built nor opened
+            core = McpCore(ServerConfig(allowed_dirs=(workdir,)), catalogue_module.TOOLS)
+            try:
+                try:
+                    ensure()
+                    doc = str(core_open(core, path)["doc"])
+                except Exception as exc:
+                    # Without the document no tool can run: each remaining tool gets an error row.
+                    for tool in remaining:
+                        failed += 1
+                        _record_error(results, label, tool, exc)
+                    continue
+                for tool in remaining:
+                    try:
+                        summary = measure(core, doc, tool)
+                    except Exception as exc:
+                        failed += 1
+                        _record_error(results, label, tool, exc)
+                        continue
+                    row = {"document": label, "tool": tool, "status": "ok"}
+                    row.update({key: summary[key] for key in STAT_KEYS})
+                    results.write(row)
+                    measured += 1
+                    print(format_row(row), flush=True)
+            finally:
+                core.close()
+    finally:
+        results.close()
+        if args.file is not None:
+            (workdir / "real.pdf").unlink(missing_ok=True)
+
+    _, all_rows = load_results(results_path)
+    if args.out is not None:
+        lines = banner(args.quick) + [format_row(row) for row in all_rows]
+        if any(row.get("document") == "real_file" for row in all_rows) and args.file is not None:
+            lines.append(f"  (real file: {describe(args.file)})")  # its name is never printed
+        args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(
+        f"done: {measured} rows measured this run, {failed} failed; "
+        f"{len(all_rows)} rows in the results file"
+        + ("; report written" if args.out is not None else "; no --out report requested"),
+        flush=True,
+    )
+    return 0
+
+
+def _record_error(results: Results, label: str, tool: str, exc: Exception) -> None:
+    """Records one failed (document, tool) by its exception class only: never its message."""
+    name = type(exc).__name__
+    results.write({"document": label, "tool": tool, "status": "error", "error_type": name})
+    print(f"{label} {tool}: tool failed ({name}); continuing", flush=True)
 
 
 if __name__ == "__main__":
