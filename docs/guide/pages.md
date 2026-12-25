@@ -21,6 +21,7 @@ The **Pages** group works on the selected pages (in the page view, the current p
 
 - **Insert Pages…** (**Ctrl+Shift+I**): choose **Blank page**, **From file** (pages of another PDF
   or an image), or **Image from clipboard**, and whether to insert before or after the current page.
+  An image over the editor's pixel limit is refused before it is added.
 - **Delete Pages** (**Ctrl+Shift+D**): removes the selected pages.
 - **Duplicate Pages**: adds a copy of each selected page.
 - **Rotate Pages Left** (**Ctrl+Shift+Left**) and **Rotate Pages Right** (**Ctrl+Shift+Right**) turn

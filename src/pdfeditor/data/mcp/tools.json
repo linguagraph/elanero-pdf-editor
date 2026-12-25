@@ -3122,7 +3122,7 @@
         "readOnlyHint": false,
         "title": "Insert pages from a file"
       },
-      "description": "Insert the pages of a PDF file in an allowed folder. Encrypted files are refused.",
+      "description": "Insert the pages of a PDF file, or a page made from an image, in an allowed folder. Encrypted files are refused.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

@@ -44,6 +44,7 @@ IMAGE_PATH_FIELDS = frozenset(
         ("annotations.create", "image"),
         ("marks.watermark", "spec.image"),
         ("pages.insert_image", "data"),
+        ("pages.insert_file", "data"),
     }
 )
 

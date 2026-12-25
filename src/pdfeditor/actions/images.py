@@ -39,6 +39,33 @@ def check_image(data: bytes) -> None:
         raise Refused(too_many_pixels(caps.max_image_pixels), reason="image_too_many_pixels")
 
 
+def check_page_image(data: bytes) -> None:
+    """Refuse an image a page is made from before the engine decodes it (#1027). Page insertion
+    takes every format the engine reads (D2), so only the size and the pixel count are checked.
+    An unreadable header is refused only where a pixel cap applies: without one the engine
+    decides, as it does on the desktop."""
+    caps = platform.current()
+    if caps.max_image_bytes is not None and len(data) > caps.max_image_bytes:
+        raise Refused(
+            f"This image is larger than {caps.max_image_bytes // 1024**2} MB.",
+            reason="image_too_large",
+        )
+    try:
+        probe = probe_image(data)
+    except ImageTooManyPixels:
+        raise Refused(
+            too_many_pixels(caps.max_image_pixels), reason="image_too_many_pixels"
+        ) from None
+    if probe is None:
+        if caps.max_image_pixels is not None:
+            raise Refused(
+                "This file is not an image the editor can read.", reason="image_unreadable"
+            )
+        return
+    if caps.max_image_pixels is not None and probe.width * probe.height > caps.max_image_pixels:
+        raise Refused(too_many_pixels(caps.max_image_pixels), reason="image_too_many_pixels")
+
+
 def too_many_pixels(limit: int | None) -> str:
     if limit is None:
         return "This image has too many pixels for the editor."

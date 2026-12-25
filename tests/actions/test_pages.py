@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import struct
 import sys
 import threading
+import zlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -36,8 +39,10 @@ from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.base import PasswordRequired
 from pdfeditor.engine.registry import get_engine
+from pdfeditor.model import platform as model_platform
 from pdfeditor.model.geometry import Rect
 from pdfeditor.model.pages import LabelStyle, PageLabelRule
+from pdfeditor.webapi.platform import configure_web
 from tests.actions.conftest import Opener
 from tests.hostcheck import record
 
@@ -701,3 +706,120 @@ def test_round_trip_set_labels(open_copy: Opener, tmp_path: Path) -> None:
             reopened.document.close()
     record("catalog_has_key_pikepdf", out, key="/PageLabels")
     assert_reads_everywhere(out, s.page_count)
+
+
+# -- the pixel limit on images a page is made from (#1027) ----------------------------------
+
+
+def header_png(width: int, height: int) -> bytes:
+    """A PNG whose header declares the size and whose image data is missing. Pillow reads only
+    the header, so nothing is decoded (as in tests/mcp/test_image_pixels.py)."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IEND", b"")
+
+
+@pytest.fixture
+def web_platform() -> Iterator[None]:
+    previous = model_platform.current()
+    configure_web()
+    try:
+        yield
+    finally:
+        model_platform.configure(previous)
+
+
+def spy_engine(monkeypatch: pytest.MonkeyPatch, session: DocumentSession) -> list[int]:
+    """Record each call that reaches the engine's insert; the picture is not inserted, so a
+    header-only image never has to decode."""
+    calls: list[int] = []
+    engine_document = type(session.document)
+
+    def spy(self: object, at: int, data: bytes) -> None:
+        calls.append(at)
+
+    monkeypatch.setattr(engine_document, "insert_image_page", spy)
+    return calls
+
+
+def test_web_refuses_a_48_mp_image_before_the_engine(
+    open_copy: Opener, web_platform: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = open_copy("text_multipage")
+    count = s.page_count
+    calls = spy_engine(monkeypatch, s)
+    data = header_png(8000, 6000)  # 48 MP, over the web's 25 MP
+    with pytest.raises(Refused) as by_image:
+        page_actions.insert_image(s, InsertImage(at=0, data=data, label="Insert Image"))
+    assert by_image.value.reason == "image_too_many_pixels"
+    with pytest.raises(Refused) as by_file:
+        page_actions.insert_file(s, InsertFile(data, "scan.png", at=0))
+    assert by_file.value.reason == "image_too_many_pixels"
+    assert calls == [] and s.page_count == count
+    assert not s.undo()  # no undo step was made
+
+
+def test_web_refuses_an_image_over_the_byte_cap_or_unreadable(
+    open_copy: Opener, web_platform: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = open_copy("text_multipage")
+    calls = spy_engine(monkeypatch, s)
+    with pytest.raises(Refused) as too_large:
+        page_actions.insert_image(
+            s, InsertImage(at=0, data=b"\0" * (60 * 1024**2), label="Insert Image")
+        )
+    assert too_large.value.reason == "image_too_large"
+    with pytest.raises(Refused) as unreadable:
+        page_actions.insert_image(s, InsertImage(at=0, data=b"not an image", label="Insert Image"))
+    assert unreadable.value.reason == "image_unreadable"
+    assert calls == []
+
+
+def test_the_desktop_refuses_only_a_pillow_bomb(
+    open_copy: Opener, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = open_copy("text_multipage")
+    calls = spy_engine(monkeypatch, s)
+    with pytest.raises(Refused) as bomb:
+        page_actions.insert_image(
+            s, InsertImage(at=0, data=header_png(20000, 10000), label="Insert Image")
+        )
+    assert bomb.value.reason == "image_too_many_pixels"
+    assert calls == []
+    # 48 MP is not refused by the check: the call reaches the engine (the spy stops it there).
+    page_actions.insert_image(
+        s, InsertImage(at=0, data=header_png(8000, 6000), label="Insert Image")
+    )
+    assert calls == [0]
+
+
+@pytest.mark.parametrize("web", [False, True], ids=["desktop", "web"])
+@pytest.mark.parametrize("image_format", ["PNG", "JPEG"])
+def test_a_1_mp_image_still_inserts_and_round_trips(
+    open_copy: Opener,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    web: bool,
+    image_format: str,
+) -> None:
+    if web:
+        request.getfixturevalue("web_platform")
+    s = open_copy("text_multipage")
+    count = s.page_count
+    buf = io.BytesIO()
+    Image.new("RGB", (1000, 1000), "white").save(buf, image_format)  # 1 MP
+    page_actions.insert_image(s, InsertImage(at=1, data=buf.getvalue(), label="Insert Image"))
+    assert s.page_count == count + 1
+    out = s.save(tmp_path / f"image-{web}-{image_format}.pdf")
+    reopened = DocumentSession.open(out)
+    try:
+        assert reopened.page_count == count + 1
+    finally:
+        with reopened.lock:
+            reopened.document.close()
+    assert_reads_everywhere(out, count + 1)

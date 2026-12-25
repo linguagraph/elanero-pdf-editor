@@ -760,7 +760,8 @@ ALLOWED: tuple[ToolDef, ...] = (
     _act(
         "pages.insert_file",
         "Insert pages from a file",
-        "Insert the pages of a PDF file in an allowed folder. Encrypted files are refused.",
+        "Insert the pages of a PDF file, or a page made from an image, in an allowed folder. "
+        "Encrypted files are refused.",
         paths={"data": "data_path"},
         fixed={"password": None, "name": None},
     ),

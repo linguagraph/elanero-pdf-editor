@@ -272,7 +272,8 @@ message saying whether it was added.
   selected), the same size as the page before it. Duplicate puts a copy of each selected page right
   after the last one. Insert from file adds the pages of a PDF, or one image, after the last selected
   page (or at the end when nothing is selected); an encrypted PDF asks for its
-  password, up to five times. Insert from file on the Organize tab's ribbon cannot open the file
+  password, up to five times. An image over 50 MB or 25 megapixels is refused before it is added.
+  Insert from file on the Organize tab's ribbon cannot open the file
   chooser by itself (the browser allows it only from a press in the panel), so it shows a hint:
   press Insert from file in the panel. Replace (Organize tab, Assemble group) opens a Replace pages
   dialog: choose a PDF with its own button, then give the source pages (a range such as 4-5, which
