@@ -4,6 +4,7 @@ import pytest
 
 from pdfeditor.core.jobs import Cancelled, CancelToken
 from pdfeditor.core.session import DocumentSession
+from pdfeditor.engine import base
 from pdfeditor.model.geometry import Point
 from pdfeditor.model.text import SearchOptions
 from pdfeditor.services.pages import format_page_ranges, parse_page_ranges
@@ -210,3 +211,43 @@ def test_max_pages_still_applies_to_short_pages(session) -> None:
         capped.get(i)
     assert len(capped) == 2
     assert capped.cached_chars == len(capped.get(3)) + len(capped.get(4))
+
+
+@pytest.fixture
+def hostile(fixture_pdf, monkeypatch):
+    """One page of about 240,000 characters, which the lowered limit makes too large to build."""
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 1000)
+    s = DocumentSession.open(fixture_pdf("adversarial_huge_page"))
+    yield s
+    s.close()
+
+
+def test_over_limit_page_is_withheld_and_cached(hostile: DocumentSession) -> None:
+    cache = TextIndexCache(hostile)
+    index = cache.get(0)
+    assert index.withheld is not None
+    assert index.withheld.page_index == 0
+    assert len(index) == 0 and index.text == ""
+    assert cache.cached_chars == 0  # a withheld page counts nothing toward the budget
+    assert cache.get(0) is index  # no re-extraction on a second get
+
+
+def test_withheld_page_is_rebuilt_after_revision_changes(hostile: DocumentSession) -> None:
+    cache = TextIndexCache(hostile)
+    first = cache.get(0)
+    hostile.document.mark_page_changed(0)
+    second = cache.get(0)
+    assert second is not first
+    assert second.withheld is not None  # still over the limit, so it is withheld again
+
+
+def test_page_under_limit_is_not_withheld(session, monkeypatch) -> None:
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 10_000)
+    assert TextIndexCache(session).get(0).withheld is None
+
+
+def test_search_skips_withheld_page_and_reports_it(hostile: DocumentSession) -> None:
+    skipped: list[int] = []
+    hits = search_document(TextIndexCache(hostile), SearchQuery("lorem"), skipped=skipped)
+    assert hits == []
+    assert skipped == [0]

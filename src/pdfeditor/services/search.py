@@ -68,11 +68,14 @@ def search_document(
     progress: ProgressFn = no_progress,
     on_page: Callable[[int, list[SearchHit]], None] | None = None,
     start_page: int = 0,
+    skipped: list[int] | None = None,
 ) -> list[SearchHit]:
     """Search pages in order starting at ``start_page`` (wrapping around).
 
     ``on_page`` is called after each page so results can stream into the UI. Each page takes the
-    session lock separately, so rendering stays responsive during a long search.
+    session lock separately, so rendering stays responsive during a long search. A page the engine
+    refused as too large is not searched; its index number is appended to ``skipped`` so the caller
+    can tell the user, instead of reporting a clean search.
     """
     pattern = compile_query(query)
     count = cache.session.page_count
@@ -86,7 +89,10 @@ def search_document(
     for done, page in enumerate(pages, 1):
         if token is not None:
             token.check()
-        hits = search_index(cache.get(page), pattern)
+        index = cache.get(page)
+        if index.withheld is not None and skipped is not None:
+            skipped.append(page)
+        hits = search_index(index, pattern)
         results.extend(hits)
         if on_page is not None:
             on_page(page, hits)

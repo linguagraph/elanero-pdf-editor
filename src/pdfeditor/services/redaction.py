@@ -6,7 +6,7 @@ import io
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from pdfeditor.engine.base import Document, UnsupportedFeature
+from pdfeditor.engine.base import Document, TextTooLarge, UnsupportedFeature
 from pdfeditor.model.annotations import AnnotationModel, AnnotationType
 from pdfeditor.model.color import BLACK, WHITE, Color
 from pdfeditor.model.geometry import Quad, Rect
@@ -41,19 +41,30 @@ def luhn_ok(digits: str) -> bool:
 
 
 def find_sensitive(
-    cache: TextIndexCache, patterns: Sequence[str], pages: Sequence[int] | None = None
+    cache: TextIndexCache,
+    patterns: Sequence[str],
+    pages: Sequence[int] | None = None,
+    *,
+    skipped: list[int] | None = None,
 ) -> list[SearchHit]:
-    """Matches of the given regexes (preset names or raw patterns); card numbers Luhn-checked."""
+    """Matches of the given regexes (preset names or raw patterns); card numbers Luhn-checked.
+
+    Pages whose text is too large to search are appended to ``skipped`` (once each): a mark the
+    search never found must be reported, not silently absent.
+    """
     hits: list[SearchHit] = []
+    seen_skipped: list[int] = []
     for pattern in patterns:
         regex = PRESETS.get(pattern, pattern)
         options = SearchOptions(
             case_sensitive=True, regex=True, page_indices=tuple(pages) if pages else None
         )
-        found = search_document(cache, SearchQuery(regex, options))
+        found = search_document(cache, SearchQuery(regex, options), skipped=seen_skipped)
         if pattern == "Credit card numbers":
             found = [h for h in found if luhn_ok(h.text)]
         hits.extend(found)
+    if skipped is not None:
+        skipped.extend(p for p in dict.fromkeys(seen_skipped) if p not in skipped)
     # the same text can match several presets: keep one mark per area
     unique: dict[tuple[int, tuple[float, ...]], SearchHit] = {}
     for h in hits:
@@ -134,7 +145,13 @@ def verify(
     report = VerificationReport()
     for index, rects in areas.items():
         page = doc.page(index)
-        chars = page.text_page(with_chars=True).chars()
+        try:
+            chars = page.text_page(with_chars=True).chars()
+        except TextTooLarge:
+            # Not "ok": the text under the marks was never read, so the page is reported as
+            # unverified, and its images are not inspected either.
+            report.unverified.append(f"page {index + 1}: text couldn't be checked (too much text)")
+            continue
         for rect in rects:
             report.areas += 1
             inner = rect.inflated(-0.5)
