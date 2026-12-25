@@ -1,4 +1,4 @@
-# Use Elanero with Claude Desktop
+# Agent access (MCP)
 
 Elanero can work as a tool for an AI assistant. Claude Desktop, on Windows, can read, search and
 edit the PDF files you allow it to reach, using Elanero's own engine. Elanero itself makes no
@@ -248,10 +248,22 @@ works on the file itself and reports these as not supported.
 
 - **Elanero does not appear in Claude Desktop.** Check that Claude Desktop is up to date, then install
   the bundle again. Elanero needs Windows; the bundle does not run on other systems. The bundle's
-  install dialog and Claude Desktop's own steps were not verified in this check.
+  install dialog and Claude Desktop's own steps were not verified in this check. Restart the host
+  after any change in Preferences, because the folders are read when the host starts Elanero.
 - **The host cannot start Elanero.** Run the command the host uses, or `Elanero.exe --mcp-config
   claude-code` from a terminal, and read the messages it prints on stderr. Not verified: a host
-  started from a window with no terminal, and the exact message each host shows.
+  started from a window with no terminal, and the exact message each host shows. The message the
+  host shows when it cannot find the program is To confirm.
+- **The one-file `Elanero.exe` is not supported.** Its settings are followed by the warning "This is
+  the portable one-file Elanero.exe, which is not supported for agent access: ...". When the server
+  starts from it, stderr also says "Running from the one-file build, which is not supported for agent
+  access; see the guide, 'Which copy of Elanero to use'." Use the installed Elanero, the Store version
+  or the bundle instead.
+- **Every path is refused: agent access is off.** A tool returns `PATH_NOT_ALLOWED` with the reason
+  `no_allowed_folders`, and stderr says "Agent access is off in Preferences; every path tool will
+  refuse its path." This happens to a config copied from Preferences (`--mcp` alone) while the
+  switch is off or no folder is listed. Turn on **Let AI agents use Elanero (MCP)**, add a folder,
+  then restart the host. A config that names its folders with `--allow-dir` ignores Preferences.
 - **Microsoft Store build: "inside AppData" or "parent of AppData" refusals.** The Store version
   refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and a folder that
   contains them. In the Preferences page the folder is not added and the reason is shown as
@@ -268,15 +280,30 @@ works on the file itself and reports these as not supported.
   exist". On the command line, a network path, a relative path or an unfilled `${...}` placeholder
   stops `--mcp-config` with an error, such as `--allow-dir: a folder is not an absolute local path`.
   A tool call on a path outside the allowed folders fails with `PATH_NOT_ALLOWED`, "The path is not
-  in an allowed folder.", and the reason token (for example `outside`, `unc` or `relative`) says why.
-- **One-file exe is not supported.** Elanero's one-file `Elanero.exe` unpacks itself on every start,
-  and the settings it prints warn about it. Use the installed Elanero, the Store version or the
-  bundle instead. The unpacking time and the `%TEMP%` leftovers were not measured in this check.
+  in an allowed folder.", and the `reason` field of the error says why. The reason tokens are
+  `outside`, `unc`, `relative`, `short_name`, `link`, `missing_parent`, `reserved_name`, `device`,
+  `stream`, `too_long`, `bad_name` and `invalid_char`. Two are easy to fix:
+  - `short_name`: the path uses a short 8.3 name such as `PROGRA~1`. Use the full folder name.
+  - `link`: the path passes through a junction or a link. Use the real folder instead.
+  The unpacking time and the `%TEMP%` leftovers of the one-file build were not measured in this check.
 - **The assistant cannot open a file.** The file must be in one of the folders you picked during the
   install. Move the file into one of those folders, or install the bundle again with the folder added.
 - **The assistant cannot replace a file.** Replacing needs a folder in the overwrite list. Otherwise
-  it saves a new file. If the assistant's program does not support asking you to confirm a replace
-  (form elicitation), a replace stops with a missing-capability error and no file is changed.
+  it saves a new file. A replace in a folder that is not on the list fails with
+  `OVERWRITE_NOT_ALLOWED`, "Replacing files is not allowed in this folder.". If the assistant's
+  program does not support asking you to confirm a replace (form elicitation), the call fails with
+  "The client must declare form elicitation for this tool." and no file is changed. Save as a new
+  file instead, or use a host that supports the confirmation.
+- **Live mode errors.** These appear when a document is shared with **File ▸ Share with Agent**:
+  - `LIVE_UNAVAILABLE`, "No Elanero window is sharing a document with agents.": share the open tab
+    with **File ▸ Share with Agent**, then ask the assistant again.
+  - `LIVE_ENDED`, "The user stopped sharing the document.": you pressed **Stop** or closed the tab.
+    Share the document again to let the assistant continue.
+  - `NEEDS_CONFIRMATION`, "Confirm in the Elanero window, then call the tool again with the same
+    arguments.": answer the question in the Elanero window, then ask the assistant to repeat the call
+    with the same arguments.
+- **A long call stops early.** Long tools send progress, but a host may end a call after a fixed
+  time. Whether a host does this, and which setting changes the time, is To confirm.
 
 If a problem stays, report it on the
 [issue tracker](https://github.com/linguagraph/elanero-pdf-editor/issues) with the Claude Desktop
@@ -310,7 +337,7 @@ Choose the folders deliberately, as in the install steps above. Elanero uses onl
 name with `--allow-dir`, and `--allow-overwrite` names the folders where it may replace files. With
 no `--allow-dir`, Elanero uses your Documents folder, and the printed JSON shows that folder before you
 use it. A folder that does not exist yet is kept in the output with a warning; Elanero skips it until
-it appears. A relative path, a network share (`\server\share`) or a placeholder that was not filled in
+it appears. A relative path, a network share (`\\server\share`) or a placeholder that was not filled in
 stops the command with an error.
 
 Two cases change the settings:
@@ -324,7 +351,8 @@ Two cases change the settings:
   assistant look. Pick a folder such as Documents instead. See
   [Which copy of Elanero to use](#which-copy-of-elanero-to-use).
 - **One-file build:** Elanero prints the settings, then a warning on stderr that starts "This is the
-  one-file build." The settings still work, but use the installed Elanero or the bundle instead (see
+  portable one-file Elanero.exe, which is not supported for agent access:". The settings still work,
+  but use the installed Elanero or the bundle instead (see
   [Which copy of Elanero to use](#which-copy-of-elanero-to-use)).
 
 Elanero itself makes no network calls. The settings only name the program and the folders; when the

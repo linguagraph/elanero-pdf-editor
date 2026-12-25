@@ -55,6 +55,9 @@ GitHub.
 **Translation doesn't work.** Open **Preferences ▸ Translation**, check that the service is selected
 and that its key and address are right, and click **Test Connection**.
 
+**An AI assistant cannot open, save or edit files.** See the troubleshooting section of
+[Agent access (MCP)](mcp.md#troubleshooting).
+
 **Converting Office files fails.** The conversion needs LibreOffice, installed separately. See
 [Export and conversion](export.md#create-a-pdf-from-an-office-file).
 
