@@ -1,6 +1,6 @@
 # Issue #1027: a pixel cap for images inserted as pages
 
-**Status: approved by the owner; slice 1027-1 in PR (number pending).**
+**Status: approved by the owner; slice 1027-1 in PR #1052.**
 
 Issue: [#1027](https://github.com/linguagraph/elanero-pdf-editor/issues/1027), part of #884 (M6). It is
 the verification that [security-fixes.md](security-fixes.md) section 3.5 and question Q4 asked for
