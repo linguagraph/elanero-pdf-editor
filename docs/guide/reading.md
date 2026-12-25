@@ -68,7 +68,8 @@ To change Elanero's own colors, choose **View ▸ Theme ▸ System**, **Light** 
 If nothing matches, the panel says so. Try other words, or turn off **Match case** and **Whole
 words**.
 
-Search works on text. A scanned page has no text until you run [OCR](ocr.md).
+Search works on text. A scanned page has no text until you run [OCR](ocr.md). A page with more than
+250,000 characters of text is not searched, and the panel says how many pages were skipped.
 
 ## Copy and select text
 

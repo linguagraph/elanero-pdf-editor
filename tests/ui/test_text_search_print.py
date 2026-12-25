@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication, QGraphicsView
 
+from pdfeditor.engine import base as engine_base
 from pdfeditor.model.geometry import Rect
 from pdfeditor.services.text import LINE_SEP, TextPos, TextSelection
 from pdfeditor.ui.dialogs.print_dialog import PrintDialog
@@ -260,3 +261,18 @@ def test_rendered_selection_is_visible(qtbot, make_view) -> None:
     pos = _word_pos(view, 0, "Lorem", 0)
     color = image.pixelColor(pos.x() + 2, pos.y())
     assert color.blue() > color.red()  # tinted by the blue selection overlay
+
+
+def test_search_panel_says_when_a_page_was_not_searched(
+    qtbot, window: MainWindow, fixture_pdf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The middle page is over the text limit (issue #1026): the status line names it, so the
+    search does not look clean."""
+    monkeypatch.setattr(engine_base, "MAX_PAGE_TEXT_CHARS", 500)
+    window.open_path(fixture_pdf("text_three_pages"))
+    panel = window.search_panel
+    panel.query_edit.setText("heading")
+    with qtbot.waitSignal(panel.search_finished, timeout=10000):
+        panel.start_search()
+    assert panel.results.count() == 2
+    assert panel.status.text() == "2 results. 1 page not searched: too much text."

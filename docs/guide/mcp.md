@@ -132,7 +132,8 @@ In a browser without the API, the web app works as usual. It offers no tools and
 - See the open documents: the file name, the page count, whether there are unsaved changes, and which
   tab is active.
 - Read a document: page details, text, search results, the outline, comments, redaction marks, page
-  objects and attachments.
+  objects and attachments. A page with more than 250,000 characters of text is left out of `get_text`
+  (an omitted block) and listed in `skipped_pages` by `search`; the other pages are still read.
 - Change a document with the same operations the app offers, such as pages, comments, text, images,
   redaction and document cleanup. A long operation shows the app's progress bar, and you can cancel it
   there.

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 
+from pdfeditor.engine import base as engine_base
 from pdfeditor.model.annotations import AnnotationType
 from pdfeditor.model.color import Color
 from pdfeditor.model.geometry import Point
@@ -174,3 +175,18 @@ def test_sanitize_hidden_layers_and_undo(qtbot, window: MainWindow, fixture_pdf,
     with view.session.lock:
         names = [layer.name for layer in view.session.document.layers()]
     assert names == ["Shown layer", "Secret layer"]
+
+
+def test_mark_text_dialog_says_which_pages_were_not_searched(
+    window: MainWindow, fixture_pdf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The middle page is over the text limit (issue #1026): the dialog names it, so the user
+    checks it by hand instead of reading "0 matches" as a clean document."""
+    monkeypatch.setattr(engine_base, "MAX_PAGE_TEXT_CHARS", 500)
+    path = tmp_path / "three.pdf"
+    shutil.copy2(fixture_pdf("text_three_pages"), path)
+    view = window.open_path(path)
+    dialog = window.protect.mark_dialog(view)
+    dialog.preset_boxes["Email addresses"].setChecked(True)
+    dialog.search_button.click()
+    assert "Pages 2 were not searched because they hold too much text." in dialog.summary.text()

@@ -17,6 +17,7 @@ from mcp import types
 from PIL import Image
 
 from pdfeditor.core.jobs import CancelToken
+from pdfeditor.engine import base as engine_base
 from pdfeditor.mcp import ServerConfig, cursor, read_tools
 from pdfeditor.mcp import catalogue as catalogue_module
 from pdfeditor.mcp.core import NO_PROGRESS, ClientInfo, McpCore
@@ -575,3 +576,36 @@ def test_the_cursor_codec_refuses_another_scope_and_a_non_text_scope() -> None:
     with pytest.raises(ToolError) as malformed:
         cursor.decode(odd, "search", "doc_x", 0)
     assert (malformed.value.code, malformed.value.reason) == ("INVALID_ARGS", "cursor")
+
+
+def test_a_page_over_the_text_limit_is_omitted_and_the_walk_goes_on(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three pages, the middle one about 1,600 characters, with the limit at 500 (issue #1026): the
+    middle block is omitted with no text, the walk reads the pages on either side, and search
+    names the skipped page in skipped_pages."""
+    monkeypatch.setattr(engine_base, "MAX_PAGE_TEXT_CHARS", 500)
+    config, path = _open_folder(tmp_path, fixture_pdf, "text_three_pages")
+
+    async def scenario(client: Any) -> tuple[dict, dict, dict]:
+        doc = await _open(client, path)
+        text = await client.call_tool("get_text", {"doc": doc})
+        hits = await client.call_tool("search", {"doc": doc, "query": "heading"})
+        clean = await client.call_tool("search", {"doc": doc, "query": "heading", "pages": [0, 2]})
+        return (
+            text.structured_content or {},
+            hits.structured_content or {},
+            clean.structured_content or {},
+        )
+
+    text, hits, clean = _run(config, scenario)
+
+    blocks = text["document_text"]
+    assert [b["index"] for b in blocks] == [0, 1, 2]
+    assert "omitted" not in blocks[0] and blocks[0]["text"]
+    assert blocks[1] == {"index": 1, "text": "", "omitted": "page_text_too_large"}
+    assert "omitted" not in blocks[2] and blocks[2]["text"]
+    assert "nextCursor" not in text and text["truncated"] is False
+    assert hits["skipped_pages"] == [1]
+    assert sorted({h["index"] for h in hits["hits"]}) == [0, 2]
+    assert "skipped_pages" not in clean

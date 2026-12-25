@@ -66,6 +66,20 @@ def text_multipage() -> None:
     _save(doc, "text_multipage.pdf")
 
 
+def text_three_pages() -> None:
+    """A short page, a page of about 1,600 characters and a short page. A test lowers the text
+    limit (``base.MAX_PAGE_TEXT_CHARS``) below the middle page, so only that page is withheld
+    (issue #1026)."""
+    doc = pymupdf.open()
+    for i in range(3):
+        page = doc.new_page(width=A4.width, height=A4.height)
+        page.insert_text((72, 72), f"Page {i + 1} heading", fontsize=20, fontname="hebo")
+        if i == 1:
+            rect = pymupdf.Rect(72, 100, A4.width - 72, A4.height - 72)
+            page.insert_textbox(rect, (LOREM + "\n\n") * 4, fontsize=11, fontname="helv")
+    _save(doc, "text_three_pages.pdf")
+
+
 def many_pages() -> None:
     """25 pages of 60 lines, each with one "needle" hit: past the get_text page and character caps
     and the search hit cap (M1.3a)."""
@@ -1944,6 +1958,7 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "broken_xref": broken_xref,
     "xref_gap": xref_gap,
     "text_multipage": text_multipage,
+    "text_three_pages": text_three_pages,
     "many_pages": many_pages,
     "big_page": big_page,
     "images": images,

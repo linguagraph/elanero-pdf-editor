@@ -190,7 +190,8 @@ TOOLS: tuple[ToolDef, ...] = (
         name="get_text",
         title="Get text",
         description="The text of the pages, in reading order. Up to 20 pages and 50,000 "
-        "characters per call; nextCursor resumes.",
+        "characters per call; nextCursor resumes. A page with too much text is returned as an "
+        "omitted block with no text, and the other pages are still read.",
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:get_text",
         input_schema=_read_schema(pages=True),
@@ -199,7 +200,8 @@ TOOLS: tuple[ToolDef, ...] = (
         name="search",
         title="Search text",
         description="Find text in the document. The query is literal, not a pattern. Up to 200 "
-        "hits per call, fewer when entries are long; nextCursor resumes.",
+        "hits per call, fewer when entries are long; nextCursor resumes. skipped_pages lists the "
+        "pages of this call that had too much text to search.",
         annotations=Annotations(read_only=True),
         handler="pdfeditor.mcp.read_tools:search",
         input_schema={
