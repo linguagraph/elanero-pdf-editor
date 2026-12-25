@@ -216,14 +216,55 @@ def build_ordinary(path: Path, sizes: dict[str, int]) -> None:
     _save(doc, path)
 
 
+def _attach_in_one_pass(doc: pymupdf.Document, count: int, size: int) -> None:
+    """Same files as ``_attach``, written as objects and one name tree: ``embfile_add`` rebuilds
+    the tree on every call, which takes minutes at 20,000 entries."""
+    names = []
+    for k in range(count):
+        name = f"a{k}.bin"
+        stream = doc.get_new_xref()
+        doc.update_object(stream, "<< /Type /EmbeddedFile >>")
+        doc.update_stream(stream, b"x" * size)
+        spec = doc.get_new_xref()
+        doc.update_object(
+            spec, f"<< /Type /Filespec /F ({name}) /UF ({name}) /EF << /F {stream} 0 R >> >>"
+        )
+        names.append((name, spec))
+    names.sort()  # a name tree must be sorted by key
+    entries = " ".join(f"({name}) {spec} 0 R" for name, spec in names)
+    doc.xref_set_key(doc.pdf_catalog(), "Names", f"<< /EmbeddedFiles << /Names [{entries}] >> >>")
+
+
+def _text_annots_in_one_pass(
+    doc: pymupdf.Document, page: pymupdf.Page, count: int, point: Callable[[int], tuple[int, int]]
+) -> None:
+    """Writes ``count`` text annotations (contents "n", 16 pt icons as ``add_text_annot``) and
+    sets the page's /Annots once: ``add_text_annot`` is quadratic in the annotations on the page."""
+    height = page.rect.height
+    refs = []
+    for j in range(count):
+        x, y = point(j)
+        xref = doc.get_new_xref()
+        doc.update_object(
+            xref,
+            f"<< /Type /Annot /Subtype /Text /Rect [{x} {height - y - 16} {x + 16} {height - y}]"
+            f" /Contents (n) /Name /Note /F 4 /P {page.xref} 0 R >>",
+        )
+        refs.append(f"{xref} 0 R")
+    doc.xref_set_key(page.xref, "Annots", "[" + " ".join(refs) + "]")
+
+
 def build_hostile_page(path: Path, sizes: dict[str, int]) -> None:
     """Ten pages; page 5 holds the annotations, so one page fetch is one long window."""
     doc = pymupdf.open()
     for _ in range(10):
         doc.new_page(width=612, height=792)
-    page = doc[4]
-    for j in range(sizes["annots"]):
-        page.add_text_annot(pymupdf.Point(20 + (j % 50) * 10, 20 + (j // 50) % 60 * 10), "n")
+    _text_annots_in_one_pass(
+        doc,
+        doc[4],
+        sizes["annots"],
+        lambda j: (20 + (j % 50) * 10, 20 + (j // 50) % 60 * 10),
+    )
     _save(doc, path)
 
 
@@ -241,7 +282,7 @@ def build_hostile_attachments(path: Path, sizes: dict[str, int]) -> None:
     doc = pymupdf.open()
     for _ in range(10):
         doc.new_page(width=612, height=792)
-    _attach(doc, sizes["attachments"], 16)
+    _attach_in_one_pass(doc, sizes["attachments"], 16)
     _save(doc, path)
 
 
