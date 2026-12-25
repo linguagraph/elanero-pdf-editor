@@ -13,6 +13,7 @@ import logging
 import sys
 import threading
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any, Protocol, cast
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -223,7 +224,7 @@ class LiveShare(QObject):
         the ticket; No, Escape or the close button declines it. The window only asks: the host
         runs the call, and its own ticket decides whether it still may (D99)."""
         number, tool, arguments, answer = _unpack_ask(payload)
-        title, text, action = _question(tool, arguments)
+        title, text, action = _question(tool, arguments, self._shared_name())
         dialog = ConfirmDialog(title, text, action, self._window)
         dialog.accepted.connect(lambda: answer(True))
         dialog.rejected.connect(lambda: answer(False))
@@ -231,6 +232,11 @@ class LiveShare(QObject):
         self._asks[number] = dialog
         dialog.open()  # not exec(): the agent's calls and the window's own work go on
         dialog.setWindowModality(Qt.WindowModality.NonModal)
+
+    def _shared_name(self) -> str:
+        """The shared file's name (never its folder), for the questions that replace it (D81)."""
+        session = self._session
+        return session.path.name if session is not None and session.path is not None else ""
 
     def _on_close_ask(self, number: object) -> None:
         """The ticket closed (a cancel, a decline, Stop, the TTL): its dialog hides without an
@@ -275,13 +281,27 @@ def _pages(pages: object) -> str:
     return "pages " + ", ".join(str(n) for n in numbers)
 
 
-def _question(tool: str, arguments: Mapping[str, Any]) -> tuple[str, str, str]:
-    """The dialog's title, text and action for a call that needs the user (section 5)."""
+def _question(tool: str, arguments: Mapping[str, Any], shared: str) -> tuple[str, str, str]:
+    """The dialog's title, text and action for a call that needs the user (section 5). ``shared``
+    is the shared file's name; a save_as names the file it would replace, by its name only."""
     if tool == "pages_delete":
         return (
             "Delete pages",
             f"The agent asks to delete {_pages(arguments.get('pages'))} from the document.",
             "Delete",
+        )
+    if tool == "save":
+        return (
+            f"Save over {shared}",
+            f"The agent asks to save the document over {shared}. The file on disk changes.",
+            "Save",
+        )
+    if tool == "save_as":
+        target = Path(str(arguments.get("path", ""))).name
+        return (
+            f"Replace {target}",
+            f"The agent asks to replace {target} with a copy of the document.",
+            "Replace",
         )
     marks = arguments.get("marks")
     what = "every mark in the document" if marks is None else f"{len(marks)} marks"

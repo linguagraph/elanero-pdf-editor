@@ -353,17 +353,9 @@ def test_with_no_live_confirm_the_refusal_stays(make_host: Any) -> None:
     ):
         error = _refused(host, name, args)
         assert (error.code, error.reason) == ("NOT_SUPPORTED", "needs_confirmation")
-    error = _refused(host, "save", {"doc": host.handle})  # save is not asked in this slice
-    assert (error.code, error.reason) == ("NOT_SUPPORTED", "save_not_in_this_slice")
+    error = _refused(host, "save", {"doc": host.handle})  # D100: save needs the window too
+    assert (error.code, error.reason) == ("NOT_SUPPORTED", "needs_confirmation")
     assert session.undo_stack.version == before
-
-
-def test_save_stays_refused_even_with_a_live_confirm(make_host: Any) -> None:
-    confirm = _FakeConfirm(auto=True)
-    host, _session, _path = make_host(confirm=confirm)
-    error = _refused(host, "save", {"doc": host.handle})
-    assert (error.code, error.reason) == ("NOT_SUPPORTED", "save_not_in_this_slice")
-    assert confirm.asks == []
 
 
 def test_redaction_leaves_no_text_under_the_marks_after_yes(make_host: Any, tmp_path: Path) -> None:
