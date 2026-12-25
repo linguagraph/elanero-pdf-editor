@@ -10,15 +10,19 @@ level.
 
 from __future__ import annotations
 
+import io
 import json
+import struct
+import zlib
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from PIL import Image
 
 from pdfeditor.core.jobs import CancelToken
 from pdfeditor.engine.base import EngineError
-from pdfeditor.engine.registry import get_engine
+from pdfeditor.engine.registry import DEFAULT_ENGINE, get_engine
 from pdfeditor.model import platform as model_platform
 from pdfeditor.webapi import dispatch, jobs, jobworker, limits
 from pdfeditor.webapi.errors import (
@@ -816,3 +820,80 @@ def test_mark_saved_makes_the_saved_size_the_baseline(web: None, fixture_pdf: An
     assert ok(call("save.mark_saved", {"handle": handle}))["saved"] is True
     prepared, _ = prepare(handle, "reduce_size", {"preset": "screen"})
     assert prepared["baseline"] == len(saved)
+
+
+# -- merge: image sources are probed before the job starts (#1027 slice 2) ---------------------
+
+
+def _header_png(width: int, height: int) -> bytes:
+    """A PNG whose header declares ``width`` by ``height`` pixels and carries no image data."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IEND", b"")
+
+
+def _small_png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (120, 80), (200, 30, 30)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _run_merge_job(
+    args: dict[str, Any], buffers: list[bytes]
+) -> tuple[dict[str, Any], list[bytes]]:
+    """job.run for merge (it takes no document), called directly in this process."""
+    request = json.dumps(
+        {"v": 1, "id": 5, "method": "job.run", "params": {"job": "merge", "args": args}}
+    )
+    reply_json, out = jobworker.dispatch(request, buffers)
+    reply: dict[str, Any] = json.loads(reply_json)
+    return reply, out
+
+
+@pytest.mark.parametrize(
+    "picture",
+    [_header_png(8000, 6000), b"not an image at all"],
+    ids=["48-megapixel-header", "unreadable"],
+)
+def test_a_merge_image_source_the_web_cannot_decode_is_refused_before_the_job(
+    web: None, fixture_pdf: Any, monkeypatch: pytest.MonkeyPatch, picture: bytes
+) -> None:
+    def no_merge(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("the merge job must not start for a refused source")
+
+    monkeypatch.setattr(jobs, "merge", no_merge)
+    pdf = fixture_pdf("text_multipage").read_bytes()
+    args = {
+        "sources": [
+            {"name": "text.pdf", "data": {"$bin": 0}},
+            {"name": "scan.png", "data": {"$bin": 1}},
+        ]
+    }
+    reply, _ = _run_merge_job(args, [pdf, picture])
+    err = error(reply)
+    assert err["code"] == INVALID_ARGS
+    assert err["details"]["path"] == "args.sources[1].data"
+    assert "args.sources[1].data" in err["message"]
+
+
+@pytest.mark.usefixtures("web")
+def test_a_small_png_source_merges_and_round_trips(fixture_pdf: Any) -> None:
+    pdf = fixture_pdf("text_multipage").read_bytes()
+    picture = _small_png()
+    args = {
+        "sources": [
+            {"name": "text.pdf", "data": {"$bin": 0}},
+            {"name": "picture.png", "data": {"$bin": 1}},
+        ]
+    }
+    reply, out = _run_merge_job(args, [pdf, picture])
+    merged = binary(ok(reply)["document"], out)
+    expected = get_engine(DEFAULT_ENGINE).open(pdf).page_count + 1
+    record("page_count_pikepdf", merged, pages=expected)
+    record("page_count_pdfium", merged, pages=expected)
+    record("render_pdfium", merged, page=expected - 1, scale=1.0)

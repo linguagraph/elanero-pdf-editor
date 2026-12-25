@@ -71,6 +71,7 @@ from pdfeditor.services.export.images import (
     extract_images,
     oversized_images,
 )
+from pdfeditor.services.image_input import ImageTooManyPixels, probe_image
 from pdfeditor.services.optimize import PRESETS, ReduceOptions, preset, reduce_size
 from pdfeditor.services.optimize import audit as space_audit
 from pdfeditor.services.pages import PageRangeError, parse_page_ranges
@@ -679,6 +680,27 @@ def split_plan(params: dto.SplitPlanParams) -> dto.SplitPlanResult:
     return dto.SplitPlanResult(parts=parts)
 
 
+def _check_merge_image(data: bytes, path: str) -> None:
+    # The merge job worker decodes an image source, so its header is read here, before the job
+    # starts: the web's byte and pixel caps, and an unreadable header is refused (the watermark
+    # rule, _check_watermark_picture).
+    if len(data) > limits.MAX_IMAGE_BYTES:
+        mb = limits.MAX_IMAGE_BYTES // 1024**2
+        raise RpcFailure(INVALID_ARGS, f"{path}: larger than {mb} MB", {"path": path})
+    try:
+        probe = probe_image(data)
+    except ImageTooManyPixels:
+        probe = None
+        too_many = True
+    else:
+        too_many = probe is not None and probe.width * probe.height > limits.MAX_IMAGE_PIXELS
+    if too_many:
+        megapixels = limits.MAX_IMAGE_PIXELS // 1_000_000
+        raise RpcFailure(INVALID_ARGS, f"{path}: more than {megapixels} megapixels", {"path": path})
+    if probe is None:
+        raise RpcFailure(INVALID_ARGS, f"{path}: not an image the editor can read", {"path": path})
+
+
 def _convert_merge(data: object, buffers: BufferTable) -> dto.MergeArgs:
     args: dto.MergeArgs = from_json(dto.MergeArgs, data, buffers, "args")
     if not args.sources:
@@ -701,6 +723,8 @@ def _convert_merge(data: object, buffers: BufferTable) -> dto.MergeArgs:
                 )
             if len(source.ranges) > MERGE_RANGES_MAX_CHARS:
                 raise RpcFailure(INVALID_ARGS, f"{path}: too long", {"path": path})
+        if is_image(Path(source.name)):
+            _check_merge_image(source.data, f"args.sources[{index}].data")
         total += len(source.data)
     if total > limits.MAX_JOB_BYTES:
         raise RpcFailure(
