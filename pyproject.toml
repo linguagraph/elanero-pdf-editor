@@ -58,7 +58,7 @@ dev = [
     "pre-commit>=3.6",
     "pyyaml>=6.0.5",  # the guide tests read mkdocs.yml and the docs workflow
     "numpy>=2.5.5",  # pixel comparisons in tests only (the app itself uses Pillow)
-    "pip-audit>=2.7",  # dependency audit, nightly security-audit.yml only; Apache-2.0
+    "pip-audit>=2.10.1",  # dependency audit, nightly security-audit.yml only; Apache-2.0
 ]
 
 [project.scripts]
