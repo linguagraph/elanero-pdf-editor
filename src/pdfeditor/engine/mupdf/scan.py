@@ -32,6 +32,7 @@ from PIL import Image, ImageStat
 from pdfeditor.engine.contentstream.parser import Name, Operation, parse, write
 from pdfeditor.engine.mupdf.content import _remove_text, _write_ops
 from pdfeditor.engine.mupdf.pagecopy import _clone_object, _clone_stream
+from pdfeditor.engine.mupdf.textlimit import checked_textpage
 from pdfeditor.model.color import BLACK, Color
 from pdfeditor.model.geometry import Point, Rect
 from pdfeditor.model.scan import (
@@ -103,7 +104,8 @@ def info(page: MuPage) -> ScanInfo:
             r = pymupdf.Rect(image["bbox"]) & pymupdf.Rect(0, 0, box.width, box.height)
             coverage = max(coverage, r.width * r.height / area)
     visible = invisible = 0
-    for block in fz.get_text("dict", flags=_TEXT_FLAGS)["blocks"]:
+    tp = checked_textpage(fz, _TEXT_FLAGS)
+    for block in fz.get_text("dict", flags=_TEXT_FLAGS, textpage=tp)["blocks"]:
         for line in block.get("lines", ()):
             for span in line["spans"]:
                 n = len("".join(span["text"].split()))
@@ -128,7 +130,8 @@ def _invisible_lines(fz: pymupdf.Page, to_visible: pymupdf.Matrix) -> list[list[
     that aren't roughly horizontal there are skipped."""
     lin = pymupdf.Matrix(to_visible.a, to_visible.b, to_visible.c, to_visible.d, 0, 0)
     blocks: list[list[_Line]] = []
-    for block in fz.get_text("dict", flags=_TEXT_FLAGS)["blocks"]:
+    tp = checked_textpage(fz, _TEXT_FLAGS)
+    for block in fz.get_text("dict", flags=_TEXT_FLAGS, textpage=tp)["blocks"]:
         lines: list[_Line] = []
         for line in block.get("lines", ()):
             spans = [s for s in line["spans"] if s.get("alpha", 255) == 0]

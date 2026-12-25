@@ -18,6 +18,7 @@ from pdfeditor.engine.base import (
     OutlineSetTooDeep,
     PasswordRequired,
     SaveError,
+    TextTooLarge,
     UnsupportedFeature,
 )
 from pdfeditor.mcp.errors import ALL_CODES, RESERVED, ToolError, map_exception
@@ -78,6 +79,15 @@ def test_each_exception_maps_to_its_code(exc: BaseException, code: str) -> None:
     assert error.code == code
     assert error.message  # a fixed message, never the exception's own text
     assert "private" not in error.message
+
+
+def test_a_page_over_the_text_limit_is_file_too_large_and_not_retryable() -> None:
+    error = map_exception(TextTooLarge(3, 300_000, 250_000))
+
+    assert error.code == "FILE_TOO_LARGE"
+    assert error.reason == "page_text_too_large"
+    assert error.retryable is False
+    assert "300000" not in error.message  # the count stays out of the client message
 
 
 def test_a_too_deep_outline_to_write_is_invalid_args_with_a_fixed_reason() -> None:

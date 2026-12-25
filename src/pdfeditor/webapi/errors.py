@@ -24,6 +24,7 @@ from pdfeditor.engine.base import (
     OpenError,
     PasswordRequired,
     SaveError,
+    TextTooLarge,
     UnsupportedFeature,
 )
 
@@ -132,6 +133,7 @@ _MAPPING: tuple[tuple[type[BaseException], str], ...] = (
     (InvalidArgs, INVALID_ARGS),
     (StaleObject, STALE_OBJECT),
     (NotSupported, NOT_SUPPORTED),
+    (TextTooLarge, REFUSED),  # a page whose text is over the limit (issue #1026)
     (EngineError, ENGINE_ERROR),
     (MemoryError, OUT_OF_MEMORY),
 )

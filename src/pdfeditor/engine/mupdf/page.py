@@ -13,6 +13,7 @@ import pymupdf
 from pdfeditor.engine.base import ColorMode, PageBoxes, RenderRequest, RenderResult
 from pdfeditor.engine.mupdf import annots, content, marks, ocr, pages, scan, space
 from pdfeditor.engine.mupdf import convert as cv
+from pdfeditor.engine.mupdf.textlimit import checked_textpage
 from pdfeditor.model.annotations import (
     STANDARD_STAMPS,
     AnnotationModel,
@@ -151,7 +152,9 @@ class MuPage:
 
     def text_page(self, with_chars: bool = True) -> TextPage:
         mode = "rawdict" if with_chars else "dict"
-        data = self.fz.get_text(mode, flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
+        flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
+        tp = checked_textpage(self.fz, flags)  # refuses an over-limit page before the expansion
+        data = self.fz.get_text(mode, flags=flags, textpage=tp)
         m = self._vis_matrix()
         blocks: list[Block] = []
         for b in data["blocks"]:

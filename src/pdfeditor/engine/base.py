@@ -48,6 +48,30 @@ class PasswordRequired(OpenError):
     """The document is encrypted and no (or a wrong) password was supplied."""
 
 
+# The most characters one page's text may hold (design issue-1026 2.1, decision D3). Building a
+# page's text costs about 8 microseconds and 650 bytes a character, all under the engine lock, so
+# a hostile page of millions of characters would hold the lock for seconds and exhaust memory. A
+# dense A4 page holds 3,000 to 4,000; this is about 60 of those. One constant for desktop, MCP and
+# web: a page that passes always fits one MCP handle's text cache.
+MAX_PAGE_TEXT_CHARS = 250_000
+
+
+class TextTooLarge(EngineError):
+    """A page's text is longer than MAX_PAGE_TEXT_CHARS, so the engine refuses to build it.
+
+    Refused rather than truncated: a cut prefix looks complete to a caller that does not check, and
+    find-sensitive or redaction verification would silently miss text on that page.
+    """
+
+    def __init__(self, page_index: int, chars: int, limit: int) -> None:
+        super().__init__(
+            f"page {page_index + 1} has too much text ({chars} characters; the limit is {limit})"
+        )
+        self.page_index = page_index
+        self.chars = chars
+        self.limit = limit
+
+
 # The deepest outline a file may have. MuPDF loads an outline recursively in C, and a deep enough
 # one overflows the stack and ends the process, which takes every open document with it (design
 # m6-followups 2.1). The crash starts near 10,500 levels on Windows; real outlines are a few deep.
@@ -214,7 +238,10 @@ class Page(Protocol):
 
     def render(self, request: RenderRequest) -> RenderResult: ...
 
-    def text_page(self, with_chars: bool = True) -> TextPage: ...
+    def text_page(self, with_chars: bool = True) -> TextPage:
+        """The page's text. Raises :class:`TextTooLarge` when its plain text is longer than
+        :data:`MAX_PAGE_TEXT_CHARS`, before the text is built."""
+        ...
 
     def search(self, needle: str, case_sensitive: bool = False) -> list[Quad]:
         """Plain-text search on this page; regex/whole-word are done by the search service."""

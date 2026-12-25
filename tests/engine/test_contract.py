@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from pdfeditor.engine import base
 from pdfeditor.engine.base import (
     ColorMode,
     Document,
@@ -21,6 +22,7 @@ from pdfeditor.engine.base import (
     RenderRequest,
     SaveError,
     SaveOptions,
+    TextTooLarge,
 )
 from pdfeditor.model.annotations import AnnotationType
 from pdfeditor.model.geometry import Matrix, Rect
@@ -155,6 +157,31 @@ def test_text_page_structure(engine: Engine, fixture_pdf) -> None:
     chars = tp.chars()
     assert chars and all(tp.width >= c.bbox.x0 >= 0 for c in chars)
     assert "".join(c.c for c in chars).startswith("Page 1 heading")
+    doc.close()
+
+
+def test_text_page_over_the_limit_is_refused(
+    engine: Engine, fixture_pdf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The limit is read at call time, so a small one stands in for a 250,000-character page.
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 10)
+    doc = engine.open(fixture_pdf("text_multipage"))
+    for with_chars in (True, False):
+        with pytest.raises(TextTooLarge) as info:
+            doc.page(0).text_page(with_chars=with_chars)
+        assert info.value.page_index == 0
+        assert info.value.limit == 10
+        assert info.value.chars > 10
+    doc.close()
+
+
+def test_text_page_under_the_limit_is_unchanged(
+    engine: Engine, fixture_pdf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = engine.open(fixture_pdf("text_multipage"))
+    default = doc.page(0).text_page()
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 10**9)
+    assert doc.page(0).text_page() == default
     doc.close()
 
 
