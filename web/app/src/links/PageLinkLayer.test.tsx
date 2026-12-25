@@ -88,9 +88,11 @@ describe('PageLinkLayer', () => {
   it('lists the links in reading order', async () => {
     await render(cacheAt(1));
     expect(spans().map((span) => span.dataset.link)).toEqual(['0', '1', '2', '3']);
-    expect(spans().map((span) => span.style.top)).toEqual(
-      ['100', '300', '400', '420'].map((points) => `${pointsToCss(Number(points), 1)}px`),
-    );
+    // jsdom 31 rounds CSS lengths differently, so compare the positions as numbers, not strings.
+    const tops = spans().map((span) => parseFloat(span.style.top));
+    const expected = ['100', '300', '400', '420'].map((points) => pointsToCss(Number(points), 1));
+    expect(tops).toHaveLength(expected.length);
+    expected.forEach((top, i) => expect(tops[i]).toBeCloseTo(top, 2));
   });
 
   it('names each link by where it goes, with the page label when the document has one', async () => {

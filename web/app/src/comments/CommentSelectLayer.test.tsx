@@ -363,7 +363,8 @@ describe('CommentSelectLayer', () => {
     });
     const outline = layer.querySelector<HTMLDivElement>('.comment-select-outline');
     // The outline's left edge moved 10 points (x0 10 to 20), at zoom 1.
-    expect(parseFloat(outline?.style.left ?? '')).toBeCloseTo(20 * CSS_PX_PER_POINT, 6);
+    // jsdom 31 serialises the CSS length to three decimals, so allow that rounding.
+    expect(parseFloat(outline?.style.left ?? '')).toBeCloseTo(20 * CSS_PX_PER_POINT, 3);
     expect(runCall).not.toHaveBeenCalled();
     await act(async () => {
       pointerOnWindow('pointerup', 25, 35);

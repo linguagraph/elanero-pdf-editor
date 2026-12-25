@@ -94,7 +94,10 @@ describe('AgentConfirmDialog', () => {
 
   it('takes Cancel as the initial focus, so Enter does not allow the change', async () => {
     await ask();
-    expect(document.activeElement).toBe(button(t('webmcp.confirm.cancel')));
+    // react-aria moves focus on a short timer after mount; wait for it rather than assume it ran.
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(button(t('webmcp.confirm.cancel')));
+    });
   });
 
   it('Allow resolves true', async () => {
