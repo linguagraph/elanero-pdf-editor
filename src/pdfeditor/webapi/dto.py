@@ -335,6 +335,8 @@ class TextLayerResult:
     # char, Float32 x 4 (x0, y0, x1, y1; zeros for line separators), all chars first, then Uint32
     # per char (the line it belongs to): 20 bytes a char, split on the web side at 16 * chars.
     chars: bytes
+    # True when the engine refused the page's text as too large (issue #1026): the layer is empty.
+    omitted: bool
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -407,6 +409,8 @@ class SearchResult:
     pages_done: int
     total: int  # pages in the document
     done: bool
+    # The pages of this slice that were not searched because their text is too large (issue #1026).
+    skipped_pages: tuple[int, ...]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -988,6 +988,7 @@ export interface SearchResult {
   /** pages in the document */
   total: number;
   done: boolean;
+  skipped_pages: number[];
 }
 
 /**
@@ -1042,6 +1043,7 @@ export interface TextLayerResult {
   text: string;
   line_rects: RectDto[];
   chars: ArrayBuffer;
+  omitted: boolean;
 }
 
 export interface TextPosition {
@@ -2809,13 +2811,14 @@ export function decodeSearchResult(
   path: string,
 ): SearchResult {
   const o = expectObject(value, path);
-  checkKeys(o, ['hits', 'cursor', 'pages_done', 'total', 'done'], path);
+  checkKeys(o, ['hits', 'cursor', 'pages_done', 'total', 'done', 'skipped_pages'], path);
   return {
     hits: expectArray(field(o, 'hits', path), `${path}.hits`).map((item1, index1) => decodeSearchHitDto(item1, ctx, `${`${path}.hits`}[${index1}]`)),
     cursor: orNull(field(o, 'cursor', path), `${path}.cursor`, (v1, p1) => expectString(v1, p1)),
     pages_done: expectInteger(field(o, 'pages_done', path), `${path}.pages_done`),
     total: expectInteger(field(o, 'total', path), `${path}.total`),
     done: expectBoolean(field(o, 'done', path), `${path}.done`),
+    skipped_pages: expectArray(field(o, 'skipped_pages', path), `${path}.skipped_pages`).map((item1, index1) => expectInteger(item1, `${`${path}.skipped_pages`}[${index1}]`)),
   };
 }
 
@@ -2897,12 +2900,13 @@ export function decodeTextLayerResult(
   path: string,
 ): TextLayerResult {
   const o = expectObject(value, path);
-  checkKeys(o, ['revision', 'text', 'line_rects', 'chars'], path);
+  checkKeys(o, ['revision', 'text', 'line_rects', 'chars', 'omitted'], path);
   return {
     revision: expectInteger(field(o, 'revision', path), `${path}.revision`),
     text: expectString(field(o, 'text', path), `${path}.text`),
     line_rects: expectArray(field(o, 'line_rects', path), `${path}.line_rects`).map((item1, index1) => decodeRectDto(item1, ctx, `${`${path}.line_rects`}[${index1}]`)),
     chars: takeBinary(field(o, 'chars', path), ctx, `${path}.chars`),
+    omitted: expectBoolean(field(o, 'omitted', path), `${path}.omitted`),
   };
 }
 

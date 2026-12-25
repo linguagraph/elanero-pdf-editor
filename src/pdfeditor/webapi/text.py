@@ -22,6 +22,7 @@ from array import array
 from typing import Any, NoReturn
 
 from pdfeditor.core.session import DocumentSession
+from pdfeditor.engine.base import TextTooLarge
 from pdfeditor.model.geometry import Quad, Rect
 from pdfeditor.model.text import SearchHit, SearchOptions
 from pdfeditor.services.search import SearchQuery, compile_query, search_index
@@ -40,7 +41,10 @@ def text_layer(params: dto.PageParams) -> dto.TextLayerResult:
         _check_page(session, params.page, "params.page")
         page = session.document.page(params.page)
         revision = page.revision
-        index = PageTextIndex(page.text_page(with_chars=True))
+        try:
+            index = PageTextIndex(page.text_page(with_chars=True))
+        except TextTooLarge as exc:  # withheld like the desktop's index (issue #1026): no text
+            index = PageTextIndex.withheld_for(params.page, exc)
     boxes: array[float] = array("f")
     numbers: array[int] = array("I")
     for ch in index.chars:
@@ -54,6 +58,7 @@ def text_layer(params: dto.PageParams) -> dto.TextLayerResult:
         text=index.text,
         line_rects=tuple(_rect(r) for r in index.line_rects),
         chars=_little_endian(boxes).tobytes() + _little_endian(numbers).tobytes(),
+        omitted=index.withheld is not None,
     )
 
 
@@ -121,12 +126,15 @@ def search(params: dto.SearchParams) -> dto.SearchResult:
             _bad("params.cursor", "the cursor is malformed")
     cache = TextIndexCache(session)
     hits: list[dto.SearchHitDto] = []
+    skipped: list[int] = []
     began = time.monotonic()
     pages = 0
     while offset < count:
         page = (start + offset) % count
         with session.lock:
             index = cache.get(page)
+        if index.withheld is not None:  # too much text (issue #1026): not searched, and reported
+            skipped.append(page)
         hits.extend(_hit(hit) for hit in search_index(index, pattern))
         offset += 1
         pages += 1
@@ -141,6 +149,7 @@ def search(params: dto.SearchParams) -> dto.SearchResult:
         pages_done=offset,
         total=count,
         done=done,
+        skipped_pages=tuple(skipped),
     )
 
 

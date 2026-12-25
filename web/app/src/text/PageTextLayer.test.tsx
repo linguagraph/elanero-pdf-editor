@@ -19,6 +19,7 @@ function joinChars(boxes: Float32Array, numbers: Uint32Array): ArrayBuffer {
 // One line "hi" at 72 points from the left and top: at zoom 1 that is 96 CSS px.
 function layerReply(): Methods['text.layer']['result'] {
   return {
+    omitted: false,
     revision: 0,
     text: 'hi',
     line_rects: [],

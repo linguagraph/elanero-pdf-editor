@@ -852,6 +852,7 @@ export function App({
               model: () => view.selectedAreas(),
               clearModel: () => view.clearTextSelection(),
               loadPages: (pages) => view.loadTextPages(pages),
+              omittedPages: () => view.omittedTextPages(),
               selection: window.getSelection(),
               lookup: (page) => view.cachedLines(page),
             });

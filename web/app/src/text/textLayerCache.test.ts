@@ -13,6 +13,7 @@ function charData(boxes: Float32Array, numbers: Uint32Array): ArrayBuffer {
 function layerReply(text: string): Methods['text.layer']['result'] {
   return {
     revision: 0,
+    omitted: false,
     text,
     line_rects: [],
     chars: charData(new Float32Array(text.length * 4).fill(1), new Uint32Array(text.length)),

@@ -252,8 +252,9 @@ message saying whether it was added.
   Those buttons, and Search, Previous match, Next match and Stop, are icons: hover over one, or
   focus it, to see its name. A pressed option is on.
   A long search runs in parts: **Stop** ends it and keeps the matches found so far, and a new search
-  replaces it. Pages with no text, such as scanned pages, have nothing to find. Searching only reads
-  the document, so it is not part of Undo.
+  replaces it. Pages with no text, such as scanned pages, have nothing to find. A page with more than
+  250,000 characters of text is not read: the search skips it and says how many pages it skipped.
+  Searching only reads the document, so it is not part of Undo.
 - **Comments.** The **Comments** button on the left rail lists the document's comments, one entry
   per thread, with the replies under their comment. Each entry shows its page, type, author, date,
   status and text. Search the text and authors, or choose a type, author or status to narrow the

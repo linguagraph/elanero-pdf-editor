@@ -18,8 +18,9 @@ export type SearchRun = 'done' | 'stopped';
 
 // Runs text.search for the whole document in slices, starting at startPage and wrapping round to
 // the first page (the desktop's order, W1.4 section 10). Each slice's hits go to onSlice in that
-// order. Stopping the signal ends the run after the call in flight; the caller decides what the
-// hits so far mean. An error from the engine is thrown, except when the run was stopped.
+// order, with the pages it had to skip (their text is too large, issue #1026). Stopping the signal
+// ends the run after the call in flight; the caller decides what the hits so far mean. An error
+// from the engine is thrown, except when the run was stopped.
 export async function collectSearch(
   rpc: Pick<PageRpc, 'chunked'>,
   handle: string,
@@ -27,7 +28,12 @@ export async function collectSearch(
   options: SearchOptionsDto,
   startPage: number,
   signal: AbortSignal,
-  onSlice: (hits: readonly SearchHitDto[], pagesDone: number, total: number) => void,
+  onSlice: (
+    hits: readonly SearchHitDto[],
+    pagesDone: number,
+    total: number,
+    skipped: readonly number[],
+  ) => void,
 ): Promise<SearchRun> {
   try {
     for await (const slice of rpc.chunked(
@@ -36,7 +42,7 @@ export async function collectSearch(
       { signal },
     )) {
       if (signal.aborted) return 'stopped';
-      onSlice(slice.hits, slice.pages_done, slice.total);
+      onSlice(slice.hits, slice.pages_done, slice.total, slice.skipped_pages);
       if (slice.done) return 'done';
     }
     return 'done';

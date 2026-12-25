@@ -240,6 +240,8 @@ export interface DocumentViewHandle {
   selectedPageSpan(): number;
   // The areas of the model's selection, one per page (Mark Text). `off` as selectedText.
   selectedAreas(): ModelRead<PageArea[]>;
+  // The pages of the model's selection whose text the engine withheld as too large (issue #1026).
+  omittedTextPages(): readonly number[];
   // The text of the model's selection, for a bookmark's default title (W5.2 S3). Built from the text
   // already loaded, with no engine call: '' when nothing is selected, under Hand, while Select All
   // waits, or when a covered page's text has not arrived (the title then falls back to the page).
@@ -1431,6 +1433,15 @@ export function DocumentView({
         );
         if (read.state !== 'ready') return read;
         return { state: 'ready', value: modelSelectionAreas(sel, read.value) };
+      },
+      omittedTextPages: (): number[] => {
+        const sel = selectingNow.current ? modelSelection.current : null;
+        if (sel === null || sel.isEmpty) return [];
+        const pages: number[] = [];
+        for (let page = sel.start.page; page <= sel.end.page; page++) {
+          if (textLayers.omitted(page, scheduler.revisionOf(page))) pages.push(page);
+        }
+        return pages;
       },
       selectedText: (): string => {
         if (!selectingNow.current || selectAllPending.current !== null) return '';

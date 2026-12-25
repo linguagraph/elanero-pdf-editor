@@ -20,6 +20,7 @@ function joinChars(boxes: Float32Array, numbers: Uint32Array): ArrayBuffer {
 function twoLineLayer(): Methods['text.layer']['result'] {
   return {
     revision: 0,
+    omitted: false,
     text: 'ab\ncd',
     line_rects: [
       { x0: 72, y0: 72, x1: 84, y1: 84 },

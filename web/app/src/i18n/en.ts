@@ -698,6 +698,8 @@ export const EN = {
   'redact.selectionTooLarge':
     'Mark Text works on up to 300 pages at a time. Select fewer pages, or use Mark Pages.',
   'redact.selectTextFirst': 'Select some text on a page first, then press Mark Text.',
+  'redact.omittedPages':
+    'Pages {pages} hold too much text to read, so their text could not be marked.',
   'redact.notReady': 'The document is not ready yet. Press Mark Text again in a moment.',
   'redact.markedText': {
     one: 'Marked {count} selected area for redaction.',
@@ -1392,6 +1394,10 @@ export const EN = {
   },
   'search.failed': 'The search could not finish. Check the search text and try again.',
   'search.badQuery': 'This search cannot run: {reason}',
+  'search.skipped': {
+    one: '{count} page not searched: too much text.',
+    other: '{count} pages not searched: too much text.',
+  },
   'search.emptyHint':
     'Type text and press Enter to search this document. Pages with no text, such as scanned pages, have nothing to find.',
 

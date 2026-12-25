@@ -213,11 +213,14 @@ const search: ToolHandler = async (call) => {
   const { i } = decodeCursor(call.args.cursor, stamp);
   const enough = i + LIST_LIMIT + 1;
   const hits: { page: number; text: string; context: string; quads: unknown }[] = [];
+  // The allowed pages whose text is too large, so not searched (issue #1026), in the walk's order.
+  const skipped = new Set<number>();
   walk: for await (const slice of doc.session.rpc.chunked(
     'text.search',
     { handle: doc.tab.handle, query, options, start_page: 0, budget_ms: SEARCH_BUDGET_MS },
     { signal: call.signal },
   )) {
+    for (const page of slice.skipped_pages) if (allowed.has(page)) skipped.add(page);
     for (const hit of slice.hits) {
       if (!allowed.has(hit.page)) continue;
       hits.push(hit);
@@ -230,7 +233,10 @@ const search: ToolHandler = async (call) => {
       'context',
     ]),
   );
-  return readResult({ hits: rows }, nextCursor);
+  return readResult(
+    skipped.size > 0 ? { hits: rows, skipped_pages: [...skipped] } : { hits: rows },
+    nextCursor,
+  );
 };
 
 const getMetadata: ToolHandler = async (call) => {
