@@ -299,7 +299,10 @@ class ProtectController:
             self.w.notify(message.splitlines()[0], "success")
             self.last_message = message
         else:
-            self.last_message = "Some content may still be readable:\n\n" + "\n".join(report.leaks)
+            lines = list(report.leaks)
+            if report.text_unchecked:
+                lines += ["Not verified:", *report.unverified]
+            self.last_message = "Some content may still be readable:\n\n" + "\n".join(lines)
             QMessageBox.warning(self.w, "Redaction Check", self.last_message)
 
     def sanitize(self, dialog: SanitizeDialog | None = None) -> list[str]:

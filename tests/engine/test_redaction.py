@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from pdfeditor.core.session import DocumentSession
+from pdfeditor.engine import base
 from pdfeditor.engine.base import Engine, SaveOptions
 from pdfeditor.model.annotations import AnnotationType
 from pdfeditor.model.color import Color
@@ -24,6 +26,7 @@ from pdfeditor.services.redaction import (
     redaction_marks,
     verify,
 )
+from pdfeditor.services.text import TextIndexCache
 from tests.hostcheck import record
 
 
@@ -303,4 +306,45 @@ def test_verify_checks_each_line_of_a_multi_line_mark(
     (read_back,) = redaction_marks(doc)
     report = verify(doc, {0: mark_areas(read_back)})
     assert not report.ok and "Customer" in report.leaks[0]
+    doc.close()
+
+
+def test_find_sensitive_reports_withheld_page_once(
+    redactor: Engine, fixture_pdf, tmp_path: Path, monkeypatch
+) -> None:
+    _, path = _open(redactor, fixture_pdf, tmp_path)
+    session = DocumentSession.open(path)
+    try:
+        monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 10)  # every page is now over the limit
+        skipped: list[int] = []
+        hits = find_sensitive(
+            TextIndexCache(session), ["Email addresses", "Dates"], skipped=skipped
+        )
+        assert hits == []
+        assert skipped == list(range(session.page_count))  # two patterns, each page listed once
+    finally:
+        session.close()
+
+
+def test_verify_reports_withheld_page_as_unverified(
+    redactor: Engine, fixture_pdf, tmp_path: Path, monkeypatch
+) -> None:
+    doc, _ = _open(redactor, fixture_pdf, tmp_path)
+    area = Rect(10, 10, 200, 40)
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 10)
+    report = verify(doc, {0: [area]})
+    assert report.leaks == []  # the text was never read, so nothing is claimed about it
+    assert any("text couldn't be checked" in u for u in report.unverified)
+    assert report.text_unchecked == [1]
+    assert not report.ok  # a withheld page must never pass the check
+    doc.close()
+
+
+def test_verify_ok_when_every_page_is_under_the_limit(
+    redactor: Engine, fixture_pdf, tmp_path: Path
+) -> None:
+    doc, _ = _open(redactor, fixture_pdf, tmp_path)
+    report = verify(doc, {0: [Rect(10, 10, 200, 40)]})
+    assert report.text_unchecked == []
+    assert report.ok
     doc.close()

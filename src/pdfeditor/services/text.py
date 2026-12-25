@@ -11,6 +11,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 
 from pdfeditor.core.session import DocumentSession
+from pdfeditor.engine.base import TextTooLarge
 from pdfeditor.model.geometry import Point, Rect
 from pdfeditor.model.text import TextPage
 
@@ -30,6 +31,11 @@ class PageTextIndex:
     Line breaks are represented by synthetic separator chars (``LINE_SEP``) whose bbox is empty,
     so offsets in ``text`` map 1:1 to ``chars`` and regex matches can span lines.
     """
+
+    # Set only for a page the engine refused as too large (issue #1026): the index is then empty
+    # and callers report the page as skipped. The error carries no traceback, because a traceback
+    # would keep PyMuPDF objects alive outside the engine lock while this index sits in the cache.
+    withheld: TextTooLarge | None = None
 
     def __init__(self, page: TextPage) -> None:
         self.page_index = page.page_index
@@ -52,6 +58,17 @@ class PageTextIndex:
         self.chars = chars
         self.line_rects = line_rects
         self.text = "".join(c.c for c in chars)
+
+    @classmethod
+    def withheld_for(cls, page_index: int, error: TextTooLarge) -> PageTextIndex:
+        """An empty index for a page whose text the engine refused; it holds no characters."""
+        index = cls.__new__(cls)
+        index.page_index = page_index
+        index.chars = []
+        index.line_rects = []
+        index.text = ""
+        index.withheld = error.with_traceback(None)
+        return index
 
     def __len__(self) -> int:
         return len(self.chars)
@@ -180,7 +197,12 @@ class TextIndexCache:
                 self._cache.move_to_end(page_index)
                 return hit[1]
         with self.session.lock:
-            index = PageTextIndex(page.text_page(with_chars=True))
+            try:
+                index = PageTextIndex(page.text_page(with_chars=True))
+            except TextTooLarge as exc:
+                # Cached like any index, so a second get for this revision does not rebuild it;
+                # a changed revision replaces it. It counts 0 characters toward the budget.
+                index = PageTextIndex.withheld_for(page_index, exc)
         with self._mutex:
             replaced = self._cache.get(page_index)
             if replaced is not None:  # a stale revision of this page is replaced, not kept
