@@ -126,10 +126,12 @@ class VerificationReport:
     images_checked: int = 0
     leaks: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
+    # 1-based pages whose text was withheld (too much text), so nothing under their marks was read
+    text_unchecked: list[int] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        return not self.leaks
+        return not self.leaks and not self.text_unchecked
 
 
 def verify(
@@ -148,8 +150,9 @@ def verify(
         try:
             chars = page.text_page(with_chars=True).chars()
         except TextTooLarge:
-            # Not "ok": the text under the marks was never read, so the page is reported as
-            # unverified, and its images are not inspected either.
+            # The text under the marks was never read, so the page is listed as not verified
+            # and ok is False (text_unchecked). Its images are not inspected either.
+            report.text_unchecked.append(index + 1)
             report.unverified.append(f"page {index + 1}: text couldn't be checked (too much text)")
             continue
         for rect in rects:

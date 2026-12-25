@@ -335,4 +335,16 @@ def test_verify_reports_withheld_page_as_unverified(
     report = verify(doc, {0: [area]})
     assert report.leaks == []  # the text was never read, so nothing is claimed about it
     assert any("text couldn't be checked" in u for u in report.unverified)
+    assert report.text_unchecked == [1]
+    assert not report.ok  # a withheld page must never pass the check
+    doc.close()
+
+
+def test_verify_ok_when_every_page_is_under_the_limit(
+    redactor: Engine, fixture_pdf, tmp_path: Path
+) -> None:
+    doc, _ = _open(redactor, fixture_pdf, tmp_path)
+    report = verify(doc, {0: [Rect(10, 10, 200, 40)]})
+    assert report.text_unchecked == []
+    assert report.ok
     doc.close()
