@@ -117,10 +117,15 @@ def test_a_relayed_call_shows_agent_is_editing_while_it_runs(
     original = LiveHost._locked
 
     def held(
-        self: LiveHost, tool: str, arguments: dict[str, Any], client: Any, version: Any
+        self: LiveHost,
+        tool: str,
+        arguments: dict[str, Any],
+        client: Any,
+        version: Any,
+        answer: Any = None,
     ) -> Any:
         gate.wait(10)
-        return original(self, tool, arguments, client, version)
+        return original(self, tool, arguments, client, version, answer)
 
     monkeypatch.setattr(LiveHost, "_locked", held)
     agent, handle = agent_hello(name)

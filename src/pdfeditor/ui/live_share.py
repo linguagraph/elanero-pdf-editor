@@ -235,8 +235,10 @@ class LiveShare(QObject):
 
     def _shared_name(self) -> str:
         """The shared file's name (never its folder), for the questions that replace it (D81)."""
-        session = self._session
-        return session.path.name if session is not None and session.path is not None else ""
+        # getattr: a session without a path (an unsaved document, or a test fake) must not make the
+        # lookup raise, or the question it names is lost in the Qt event loop.
+        path = getattr(self._session, "path", None)
+        return path.name if path is not None else ""
 
     def _on_close_ask(self, number: object) -> None:
         """The ticket closed (a cancel, a decline, Stop, the TTL): its dialog hides without an
