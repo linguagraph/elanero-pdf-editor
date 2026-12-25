@@ -328,6 +328,11 @@ describe('useReorderDrag', () => {
   it('a missing releasePointerCapture (jsdom) does not break a cancel', () => {
     const onDrop = vi.fn();
     render({ picked: [], onDrop });
+    // jsdom 31 implements releasePointerCapture, so hide it on this element to test the missing case.
+    Object.defineProperty(listbox(container), 'releasePointerCapture', {
+      value: undefined,
+      configurable: true,
+    });
     expect(
       (listbox(container) as { releasePointerCapture?: unknown }).releasePointerCapture,
     ).toBeUndefined();
