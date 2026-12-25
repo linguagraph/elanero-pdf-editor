@@ -161,6 +161,41 @@ def _attach(doc: pymupdf.Document, count: int, size: int) -> None:
         doc.embfile_add(f"a{k}.bin", b"x" * size)
 
 
+def _tmp_of(path: Path) -> Path:
+    """The name a corpus file is written under; it gets its final name only when complete."""
+    return path.with_name(path.name + ".tmp")
+
+
+def _save(doc: pymupdf.Document, path: Path) -> None:
+    """Saves to a temporary name and renames it: a build killed or cut short by a full disk
+    leaves a ``.tmp`` file, never a partial file under the name --resume would reuse."""
+    tmp = _tmp_of(path)
+    tmp.unlink(missing_ok=True)
+    doc.save(tmp)
+    doc.close()
+    os.replace(tmp, path)
+
+
+def _copy(src: Path, path: Path) -> None:
+    tmp = _tmp_of(path)
+    tmp.unlink(missing_ok=True)
+    shutil.copyfile(src, tmp)
+    os.replace(tmp, path)
+
+
+def _intact(path: Path, pages: int) -> bool:
+    """True when the file opens without repair and holds ``pages`` pages. Cheap: no text is read.
+
+    A file that MuPDF had to repair, or that opens with fewer pages, would silently measure a
+    different document, so it is rebuilt rather than reused.
+    """
+    try:
+        with pymupdf.open(path) as doc:
+            return doc.page_count == pages and not doc.is_repaired
+    except Exception:
+        return False
+
+
 def build_ordinary(path: Path, sizes: dict[str, int]) -> None:
     """Text on every page, two annotations per page, a text field every 10th page, attachments and
     a three-level outline with one entry per page (or per 1 when the document is small)."""
@@ -178,8 +213,7 @@ def build_ordinary(path: Path, sizes: dict[str, int]) -> None:
             page.add_widget(widget)
     _attach(doc, 100, 1024)
     doc.set_toc([[1 + i % 3, f"Entry {i}", i % sizes["pages"] + 1] for i in range(sizes["pages"])])
-    doc.save(path)
-    doc.close()
+    _save(doc, path)
 
 
 def build_hostile_page(path: Path, sizes: dict[str, int]) -> None:
@@ -190,8 +224,7 @@ def build_hostile_page(path: Path, sizes: dict[str, int]) -> None:
     page = doc[4]
     for j in range(sizes["annots"]):
         page.add_text_annot(pymupdf.Point(20 + (j % 50) * 10, 20 + (j // 50) % 60 * 10), "n")
-    doc.save(path)
-    doc.close()
+    _save(doc, path)
 
 
 def build_hostile_outline(path: Path, sizes: dict[str, int]) -> None:
@@ -200,8 +233,7 @@ def build_hostile_outline(path: Path, sizes: dict[str, int]) -> None:
     for _ in range(10):
         doc.new_page(width=612, height=792)
     doc.set_toc([[1, f"E{i}", i % 10 + 1] for i in range(sizes["outline"])])
-    doc.save(path)
-    doc.close()
+    _save(doc, path)
 
 
 def build_hostile_attachments(path: Path, sizes: dict[str, int]) -> None:
@@ -210,8 +242,7 @@ def build_hostile_attachments(path: Path, sizes: dict[str, int]) -> None:
     for _ in range(10):
         doc.new_page(width=612, height=792)
     _attach(doc, sizes["attachments"], 16)
-    doc.save(path)
-    doc.close()
+    _save(doc, path)
 
 
 def walk(core: McpCore, doc: str, tool: str) -> tuple[int, float]:
@@ -270,12 +301,14 @@ def measure(core: McpCore, doc: str, tool: str) -> dict[str, float]:
     return summary
 
 
-def _when_missing(path: Path, make: Callable[[Path], None]) -> Callable[[], None]:
-    """Builds the corpus file only when the work folder does not hold it yet."""
+def _when_missing(path: Path, make: Callable[[Path], None], pages: int) -> Callable[[], None]:
+    """Builds the corpus file unless the work folder already holds an intact copy of it."""
 
     def ensure() -> None:
-        if not path.is_file():
-            make(path)
+        if path.is_file() and _intact(path, pages):
+            return
+        path.unlink(missing_ok=True)
+        make(path)
 
     return ensure
 
@@ -288,20 +321,21 @@ def corpus(folder: Path, quick: bool, real: Path | None) -> list[Entry]:
     """
     sizes = QUICK if quick else FULL
     builds = (
-        ("ordinary_10k", build_ordinary),
-        ("hostile_page", build_hostile_page),
-        ("hostile_outline", build_hostile_outline),
-        ("hostile_attachments", build_hostile_attachments),
+        ("ordinary_10k", build_ordinary, sizes["pages"]),
+        ("hostile_page", build_hostile_page, 10),
+        ("hostile_outline", build_hostile_outline, 10),
+        ("hostile_attachments", build_hostile_attachments, 10),
     )
     entries: list[Entry] = []
-    for label, build in builds:
+    for label, build, pages in builds:
         path = folder / f"{label}.pdf"
-        entries.append((label, path, _when_missing(path, partial(build, sizes=sizes))))
+        entries.append((label, path, _when_missing(path, partial(build, sizes=sizes), pages)))
     if FIXTURE.is_file():
         path = folder / "perf_mixed_1000.pdf"
-        entries.append(
-            ("perf_mixed_1000", path, _when_missing(path, lambda p: shutil.copyfile(FIXTURE, p)))
-        )
+        with pymupdf.open(FIXTURE) as fixture:
+            fixture_pages = fixture.page_count
+        ensure = _when_missing(path, partial(_copy, FIXTURE), fixture_pages)
+        entries.append(("perf_mixed_1000", path, ensure))
     else:
         print(f"note: {FIXTURE} is missing; run scripts/make_fixtures.py to include it", flush=True)
     if real is not None:
