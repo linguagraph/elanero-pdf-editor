@@ -30,6 +30,8 @@ are on the [Elanero website](https://linguagraph.github.io/elanero-pdf-editor/).
 - [PDF/A and accessibility](pdfa-accessibility.md): archival checks and accessibility checks.
 - [Digital signatures](signing.md): sign with a certificate, request signatures, and check them.
 - [Translation](translation.md): translate selected text with an online service.
+- [Agent access (MCP)](mcp.md): let an AI assistant such as Claude Desktop open and edit your PDFs,
+  with troubleshooting.
 
 ## Settings and reference
 
