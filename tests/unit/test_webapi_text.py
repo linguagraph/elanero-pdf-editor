@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from pdfeditor.engine import base
 from pdfeditor.model import platform as model_platform
 from pdfeditor.services.text import LINE_SEP, TextIndexCache, TextPos, TextSelection
 from pdfeditor.webapi import dispatch, limits
@@ -611,3 +612,41 @@ def test_same_request_twice_gives_identical_replies(web: None, fixture_pdf: Any)
         _, second, second_out = call_raw(method, params)
         assert first == second, method
         assert first_out == second_out, method
+
+
+def test_over_limit_page_has_an_empty_text_layer(
+    web: None, fixture_pdf: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #1026: a page whose text is over the limit has no text and no char boxes, and says so.
+    handle = open_bytes(fixture_pdf, "text_multipage")
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 1)
+    reply, _, out = call_raw("text.layer", {"handle": handle, "page": 2})
+    result = ok(reply)
+    assert result["omitted"] is True
+    assert result["text"] == "" and result["line_rects"] == []
+    box_bytes, line_bytes = split_chars(out)
+    assert box_bytes == b"" and line_bytes == b""
+
+
+def test_text_layer_of_a_normal_page_is_not_omitted(web: None, fixture_pdf: Any) -> None:
+    handle = open_bytes(fixture_pdf, "text_multipage")
+    reply = layer(handle, 2)
+    assert reply["omitted"] is False
+    assert "needle-3" in reply["text"]
+
+
+def test_search_reports_every_over_limit_page_as_skipped(
+    web: None, fixture_pdf: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handle = open_bytes(fixture_pdf, "text_multipage")
+    monkeypatch.setattr(base, "MAX_PAGE_TEXT_CHARS", 1)
+    slices = search_all(handle, "heading")
+    assert hits_of(slices) == []
+    assert sorted(p for s in slices for p in s["skipped_pages"]) == [0, 1, 2, 3, 4]
+    assert slices[-1]["done"] is True
+
+
+def test_search_skips_nothing_for_normal_pages(web: None, fixture_pdf: Any) -> None:
+    handle = open_bytes(fixture_pdf, "text_multipage")
+    slices = search_all(handle, "heading")
+    assert all(s["skipped_pages"] == [] for s in slices)

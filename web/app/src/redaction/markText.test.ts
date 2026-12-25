@@ -104,6 +104,16 @@ describe('markSelectedText on the model selection (W5.4)', () => {
     expect(store.getState().visible[0]?.text).toBe(tp('redact.markedText', 1));
   });
 
+  it('names the pages whose text was withheld when nothing can be marked', async () => {
+    const store = createToastStore();
+    const controller = fakeController();
+    await markSelectedText(
+      deps({ controller, store, model: () => ready([]), omittedPages: () => [1, 3] }),
+    );
+    expect(controller.markAreas).not.toHaveBeenCalled();
+    expect(store.getState().visible[0]?.text).toBe(t('redact.omittedPages', { pages: '2, 4' }));
+  });
+
   it('shows selectTextFirst for an empty model selection, without reading the browser', async () => {
     const store = createToastStore();
     const controller = fakeController();

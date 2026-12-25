@@ -22,6 +22,7 @@ function joinChars(boxes: Float32Array, numbers: Uint32Array): ArrayBuffer {
 const LAYERS: Record<number, Methods['text.layer']['result']> = {
   0: {
     revision: 0,
+    omitted: false,
     text: 'ab\ncd',
     line_rects: [],
     chars: joinChars(
@@ -33,6 +34,7 @@ const LAYERS: Record<number, Methods['text.layer']['result']> = {
   },
   1: {
     revision: 0,
+    omitted: false,
     text: 'ef',
     line_rects: [],
     chars: joinChars(

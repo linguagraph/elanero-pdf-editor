@@ -18,6 +18,8 @@ export const MAX_TEXT_LAYERS = 300;
 export interface TextLayerEntry {
   readonly index: PageTextIndex;
   readonly lines: TextLine[];
+  // The engine refused the page's text as too large (issue #1026): it has no text to select.
+  readonly omitted: boolean;
 }
 
 export class TextLayerCache {
@@ -50,6 +52,11 @@ export class TextLayerCache {
     return this.arrived.get(`${page}:${revision}`)?.index;
   }
 
+  // Whether the engine withheld a page's text at a revision. False until the layer has arrived.
+  omitted(page: number, revision: number): boolean {
+    return this.arrived.get(`${page}:${revision}`)?.omitted === true;
+  }
+
   private entry(page: number, revision: number): Promise<TextLayerEntry> {
     const key = `${page}:${revision}`;
     const known = this.entries.get(key);
@@ -63,6 +70,7 @@ export class TextLayerCache {
         const entry: TextLayerEntry = {
           index: PageTextIndex.fromLayer(layer),
           lines: decodeTextLayer(layer),
+          omitted: reply.omitted,
         };
         if (this.entries.get(key) === pending) this.arrived.set(key, entry);
         return entry;

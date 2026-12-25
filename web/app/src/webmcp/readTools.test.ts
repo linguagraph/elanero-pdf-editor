@@ -224,8 +224,14 @@ describe('search', () => {
             hits: [{ page: 0, text: 'cat', context: 'a cat', quads: [] }],
             cursor: 'k',
             done: false,
+            skipped_pages: [],
           },
-          { hits: [{ page: 2, text: 'cat', context: 'cat', quads: [] }], cursor: null, done: true },
+          {
+            hits: [{ page: 2, text: 'cat', context: 'cat', quads: [] }],
+            cursor: null,
+            done: true,
+            skipped_pages: [],
+          },
         ],
       },
       log,
@@ -239,6 +245,24 @@ describe('search', () => {
       { index: 2, text: 'cat', context: 'cat', quads: [] },
     ]);
     expect(log).toEqual(['text.search']);
+  });
+
+  it('passes the pages it did not search through, for the pages the call covers', async () => {
+    const rpc = fakeRpc(
+      {
+        'text.search': () => [
+          { hits: [], cursor: 'k', done: false, skipped_pages: [0, 1] },
+          { hits: [], cursor: null, done: true, skipped_pages: [3] },
+        ],
+      },
+      [],
+    );
+    tabs = { tabs: [tabOf(1, HA, 4)], activeId: 1, nextId: 2 };
+    openSession(1, HA, rpc);
+    const { call } = harness();
+    const reply = await call('search', { doc: `doc_${HA}`, query: 'cat', pages: [1, 2, 3] });
+    expect(reply.hits).toEqual([]);
+    expect(reply.skipped_pages).toEqual([1, 3]);
   });
 
   it('stops the walk once it holds the cursor window plus one hit, and pages on from there', async () => {
@@ -257,6 +281,7 @@ describe('search', () => {
             })),
             cursor: null,
             done: slice === 999,
+            skipped_pages: [],
           };
         }
       },
@@ -496,7 +521,12 @@ describe('the document strings cut at 1,024 characters', () => {
     const big = 'c'.repeat(3_000);
     const rpc = fakeRpc({
       'text.search': () => [
-        { hits: [{ page: 0, text: big, context: big, quads: [] }], cursor: null, done: true },
+        {
+          hits: [{ page: 0, text: big, context: big, quads: [] }],
+          cursor: null,
+          done: true,
+          skipped_pages: [],
+        },
       ],
     });
     const call = oneDoc(rpc);

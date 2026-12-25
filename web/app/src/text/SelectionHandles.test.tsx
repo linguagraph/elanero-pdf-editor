@@ -37,6 +37,7 @@ function layerReply(): Methods['text.layer']['result'] {
   joined.set(new Uint8Array(boxes.buffer), 0);
   joined.set(new Uint8Array(numbers.buffer), boxes.byteLength);
   return {
+    omitted: false,
     revision: 0,
     text: LAYER.text,
     line_rects: LAYER.line_rects,

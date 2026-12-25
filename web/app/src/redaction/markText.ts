@@ -23,11 +23,25 @@ export interface MarkTextDeps {
   readonly clearModel: () => void;
   // Asks for the indexes a `loading` read names, and resolves once they have been asked for.
   readonly loadPages: (pages: readonly number[]) => Promise<void>;
+  // The pages of the model's selection whose text the engine withheld (issue #1026); named when
+  // nothing can be marked, so the user knows why.
+  readonly omittedPages?: () => readonly number[];
   // The window's selection, or null when there is none to read (the browser path only).
   readonly selection: Selection | null;
   // The text lines of a page as they are shown (the view's cachedLines), for the browser path.
   readonly lookup: TextLineLookup;
   readonly store?: Pick<ToastStore, 'push'>;
+}
+
+// Says why nothing was marked: the pages whose text is too large to read, or the usual hint.
+function nothingToMark(deps: MarkTextDeps, store: Pick<ToastStore, 'push'>): void {
+  const pages = deps.omittedPages?.() ?? [];
+  store.push(
+    'info',
+    pages.length > 0
+      ? t('redact.omittedPages', { pages: pages.map((page) => page + 1).join(', ') })
+      : t('redact.selectTextFirst'),
+  );
 }
 
 // Marks the selected text. Ignored while an apply runs. The selection is cleared once it is marked,
@@ -54,7 +68,7 @@ export async function markSelectedText(deps: MarkTextDeps): Promise<void> {
   }
   if (read.state === 'ready') {
     if (read.value.length === 0) {
-      store.push('info', t('redact.selectTextFirst'));
+      nothingToMark(deps, store);
       return;
     }
     const added = await deps.controller.markAreas(read.value);
@@ -65,7 +79,7 @@ export async function markSelectedText(deps: MarkTextDeps): Promise<void> {
   }
   const areas = domSelectionAreas(deps.selection, deps.lookup);
   if (areas.length === 0) {
-    store.push('info', t('redact.selectTextFirst'));
+    nothingToMark(deps, store);
     return;
   }
   const added = await deps.controller.markAreas(areas);

@@ -22,7 +22,14 @@ function hit(page: number, x = 10): SearchHitDto {
 }
 
 function slice(hits: SearchHitDto[], pagesDone: number, done: boolean) {
-  return { hits, cursor: done ? null : `c${pagesDone}`, pages_done: pagesDone, total: 4, done };
+  return {
+    hits,
+    cursor: done ? null : `c${pagesDone}`,
+    pages_done: pagesDone,
+    total: 4,
+    done,
+    skipped_pages: [],
+  };
 }
 
 describe('nextHit and previousHit', () => {
@@ -64,6 +71,24 @@ describe('hitRects and marksOnPage', () => {
 });
 
 describe('collectSearch', () => {
+  it('passes the pages each slice skipped to the caller', async () => {
+    const chunked = vi.fn(async function* () {
+      yield { ...slice([], 2, false), skipped_pages: [1] };
+      yield { ...slice([hit(3)], 4, true), skipped_pages: [] };
+    });
+    const skipped: (readonly number[])[] = [];
+    await collectSearch(
+      { chunked } as unknown as Pick<PageRpc, 'chunked'>,
+      'doc-1',
+      'cat',
+      OPTIONS,
+      0,
+      new AbortController().signal,
+      (_hits, _done, _total, pages) => skipped.push(pages),
+    );
+    expect(skipped).toEqual([[1], []]);
+  });
+
   it('passes each slice to the caller in order, and reports done', async () => {
     const chunked = vi.fn(async function* () {
       yield slice([hit(0)], 2, false);

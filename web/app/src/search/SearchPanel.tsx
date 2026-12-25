@@ -58,6 +58,8 @@ interface RunView {
   readonly total: number;
   // The engine's reason for a refused query (status badQuery).
   readonly reason: string;
+  // The pages not searched because their text is too large (issue #1026), in the order they came.
+  readonly skipped: readonly number[];
 }
 
 const IDLE: RunView = {
@@ -68,6 +70,7 @@ const IDLE: RunView = {
   pagesDone: 0,
   total: 0,
   reason: '',
+  skipped: [],
 };
 
 const NO_OPTIONS: SearchOptionsDto = { case_sensitive: false, whole_word: false, regex: false };
@@ -215,7 +218,7 @@ export function SearchPanel({
       options,
       currentPage,
       controller.signal,
-      (sliceHits, pagesDone, total) => {
+      (sliceHits, pagesDone, total, sliceSkipped) => {
         if (runRef.current !== controller) return;
         const first = found.length === 0 && sliceHits.length > 0;
         found = [...found, ...sliceHits];
@@ -230,6 +233,7 @@ export function SearchPanel({
           current: first ? 0 : previous.current,
           pagesDone,
           total,
+          skipped: [...previous.skipped, ...sliceSkipped],
         }));
       },
     ).then(
@@ -316,6 +320,9 @@ export function SearchPanel({
       <p role="status" aria-live="polite" className="search-status">
         {statusText(view)}
       </p>
+      {view.skipped.length > 0 ? (
+        <p className="search-status">{tp('search.skipped', view.skipped.length)}</p>
+      ) : null}
       {count > 0 ? (
         <ol className="search-results panel-fill" tabIndex={0} aria-label={t('search.results')}>
           {view.hits.map((hit, index) => (

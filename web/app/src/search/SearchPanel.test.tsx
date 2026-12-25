@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageRpc } from '../engine/engineConnection';
+import { tp } from '../i18n/t';
 import type { RectDto, SearchHitDto } from '../rpc/generated';
 import { RpcError } from '../rpc/client';
 import { type FindRequest, SearchPanel, type SearchPanelProps } from './SearchPanel';
@@ -29,7 +30,14 @@ function hit(page: number, context: string): SearchHitDto {
 }
 
 function slice(hits: SearchHitDto[], pagesDone: number, done: boolean) {
-  return { hits, cursor: done ? null : `c${pagesDone}`, pages_done: pagesDone, total: 4, done };
+  return {
+    hits,
+    cursor: done ? null : `c${pagesDone}`,
+    pages_done: pagesDone,
+    total: 4,
+    done,
+    skipped_pages: [],
+  };
 }
 
 // A fake engine for text.search. It yields the scripted slices in order and stops when the signal is
@@ -308,6 +316,29 @@ describe('SearchPanel', () => {
     expect(statusText()).toBe('2 of 2 matches');
     request({ direction: -1, id: 2 });
     expect(statusText()).toBe('1 of 2 matches');
+  });
+
+  it('says how many pages were not searched because their text is too large', async () => {
+    const { rpc } = fakeRpc([
+      { ...slice([hit(0, '[cat] on the mat')], 2, false), skipped_pages: [1] },
+      { ...slice([], 4, true), skipped_pages: [3] },
+    ]);
+    render(rpc);
+    typeQuery('cat');
+    submit();
+    await flush();
+    const notices = [...host.querySelectorAll('.search-status')].map((p) => p.textContent);
+    expect(notices).toContain(tp('search.skipped', 2));
+    expect(resultTexts()).toEqual(['Page 1[cat] on the mat']);
+  });
+
+  it('reports no skipped pages when every page was searched', async () => {
+    const { rpc } = fakeRpc(twoPages);
+    render(rpc);
+    typeQuery('cat');
+    submit();
+    await flush();
+    expect(host.querySelectorAll('.search-status')).toHaveLength(1);
   });
 
   it('reports no matches when the search finds none', async () => {
