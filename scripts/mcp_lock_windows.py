@@ -306,7 +306,7 @@ def percentile(values: list[float], share: float) -> float:
     return ordered[min(len(ordered) - 1, round(share * (len(ordered) - 1)))] if ordered else 0.0
 
 
-def measure(core: McpCore, doc: str, tool: str) -> dict[str, float]:
+def measure(core: McpCore, doc: str, tool: str, document: str = "") -> dict[str, float]:
     """One warm-up walk, then ``RUNS`` timed ones: medians, and the max of the peaks."""
     entry = core.handles.get(doc)
     rows: list[dict[str, float]] = []
@@ -321,7 +321,9 @@ def measure(core: McpCore, doc: str, tool: str) -> dict[str, float]:
             probe.done.set()  # a failed walk must not leave the probe thread contending the lock
             probe.join()
         if run == 0:
+            print(f"  warm-up walk {document} {tool}: {calls} calls, {total:.1f} s", flush=True)
             continue  # the warm-up walk is not recorded
+        print(f"  walk {run}/{RUNS} {document} {tool}: {calls} calls, {total:.1f} s", flush=True)
         windows = proxy.windows
         rows.append(
             {
@@ -354,13 +356,23 @@ def _when_missing(path: Path, make: Callable[[Path], None], pages: int) -> Calla
     return ensure
 
 
-def corpus(folder: Path, quick: bool, real: Path | None) -> list[Entry]:
+def corpus_sizes(quick: bool, hostile_annots: int | None) -> dict[str, int]:
+    """The corpus sizes of a run; ``hostile_annots`` replaces the annotation count of the page."""
+    sizes = dict(QUICK if quick else FULL)
+    if hostile_annots is not None:
+        sizes["annots"] = hostile_annots
+    return sizes
+
+
+def corpus(
+    folder: Path, quick: bool, real: Path | None, hostile_annots: int | None = None
+) -> list[Entry]:
     """The synthetic documents in ``folder``, then the optional fixture and real-file copies.
 
     Nothing is built here: each entry builds its file when it is first needed, so a document whose
     tools are all recorded already is never rebuilt or opened.
     """
-    sizes = QUICK if quick else FULL
+    sizes = corpus_sizes(quick, hostile_annots)
     builds = (
         ("ordinary_10k", build_ordinary, sizes["pages"]),
         ("hostile_page", build_hostile_page, 10),
@@ -385,9 +397,9 @@ def corpus(folder: Path, quick: bool, real: Path | None) -> list[Entry]:
     return entries
 
 
-def check_sizes(workdir: Path, quick: bool) -> bool:
+def check_sizes(workdir: Path, quick: bool, hostile_annots: int | None = None) -> bool:
     """Records the corpus sizes in the work folder; refuses a folder built with other sizes."""
-    current = {"kind": "quick" if quick else "full", "sizes": QUICK if quick else FULL}
+    current = {"kind": "quick" if quick else "full", "sizes": corpus_sizes(quick, hostile_annots)}
     path = workdir / "sizes.json"
     if not path.is_file():
         path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
@@ -454,7 +466,7 @@ def load_results(path: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]
     return header, rows
 
 
-def banner(quick: bool) -> list[str]:
+def banner(quick: bool, hostile_annots: int) -> list[str]:
     lines = ["MCP lock windows (#1025)"]
     if quick:
         lines.append(
@@ -462,6 +474,7 @@ def banner(quick: bool) -> list[str]:
         )
     lines.extend(machine_lines())
     lines.append(f"Corpus: {'quick' if quick else 'full'}; {RUNS} timed walks per tool")
+    lines.append(f"hostile annotations: {hostile_annots}")
     lines.append(
         f"{'document':<20}{'tool':<22}{'calls':>7}{'total s':>9}{'windows':>9}"
         f"{'p50 ms':>9}{'p99 ms':>9}{'max ms':>9}{'sum ms':>10}{'wait ms':>10}{'peak MB':>9}"
@@ -495,6 +508,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--quick", action="store_true", help="a reduced corpus (50 pages)")
     parser.add_argument("--file", type=Path, help="a real file to add to the corpus")
+    parser.add_argument(
+        "--hostile-annots",
+        type=int,
+        default=None,
+        help="annotations on the hostile page (default: 20,000 full, 500 quick); a new workdir",
+    )
     parser.add_argument("--out", type=Path, help="also write the report to this file")
     parser.add_argument(
         "--workdir",
@@ -514,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
     results_path: Path = args.results or workdir / "results.jsonl"
     corpus_kind = "quick" if args.quick else "full"
     workdir.mkdir(parents=True, exist_ok=True)
-    if not check_sizes(workdir, args.quick):
+    if not check_sizes(workdir, args.quick, args.hostile_annots):
         return 2
     if args.fresh and results_path.is_file():
         results_path.unlink()
@@ -536,7 +555,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     done = {(row.get("document"), row.get("tool")) for row in rows}
 
-    for line in banner(args.quick):
+    annots = corpus_sizes(args.quick, args.hostile_annots)["annots"]
+    for line in banner(args.quick, annots):
         print(line, flush=True)
     new_header = {
         "kind": "header",
@@ -547,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     results = Results(results_path, new_header)
     measured = failed = 0
     try:
-        for label, path, ensure in corpus(workdir, args.quick, args.file):
+        for label, path, ensure in corpus(workdir, args.quick, args.file, args.hostile_annots):
             remaining = [tool for tool in TOOLS if (label, tool) not in done]
             if not remaining:
                 continue  # every tool is recorded: the document is neither built nor opened
@@ -564,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 for tool in remaining:
                     try:
-                        summary = measure(core, doc, tool)
+                        summary = measure(core, doc, tool, label)
                     except Exception as exc:
                         failed += 1
                         _record_error(results, label, tool, exc)
@@ -583,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _, all_rows = load_results(results_path)
     if args.out is not None:
-        lines = banner(args.quick) + [format_row(row) for row in all_rows]
+        lines = banner(args.quick, annots) + [format_row(row) for row in all_rows]
         if any(row.get("document") == "real_file" for row in all_rows) and args.file is not None:
             lines.append(f"  (real file: {describe(args.file)})")  # its name is never printed
         args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
