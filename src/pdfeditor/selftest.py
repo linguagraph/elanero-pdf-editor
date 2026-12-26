@@ -670,8 +670,8 @@ def _checks(workdir: Path) -> list[tuple[str, Check]]:
         from pdfeditor.mcp import ServerConfig, build_server
 
         sdk_version = version("mcp")
-        if not sdk_version.startswith("2.3."):
-            raise AssertionError(f"mcp {sdk_version}, expected 2.3.x (metadata not bundled?)")
+        if not sdk_version.startswith("2.4."):
+            raise AssertionError(f"mcp {sdk_version}, expected 2.4.x (metadata not bundled?)")
         expected = len(json.loads(data_path("mcp", "tools.json").read_text("utf-8"))["tools"])
         # The server refuses 8.3 short names (PROGRA~1). %TEMP% on CI runners is one
         # (C:\Users\RUNNER~1\...), so the folder is spelled out in full first.
