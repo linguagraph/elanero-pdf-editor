@@ -68,7 +68,9 @@ TOOLS = (
 )
 EXTRA_ARGS: dict[str, dict[str, Any]] = {"search": {"query": "zzz-absent"}}  # reads every page
 TEXT = ("lorem ipsum dolor sit amet " * 90)[:2000]
-FULL = {"pages": 10_000, "annots": 20_000, "outline": 200_000, "attachments": 20_000}
+# Realistic large office document. The outline stays under the engine's MAX_OUTLINE_VISITS
+# (100,000), so every tool's open succeeds and its walks can be timed.
+FULL = {"pages": 2_000, "annots": 2_000, "outline": 20_000, "attachments": 200}
 QUICK = {"pages": 50, "annots": 500, "outline": 1_000, "attachments": 500}
 STAT_KEYS = ("calls", "total", "windows", "p50", "p99", "max", "sum", "wait", "peak")
 
