@@ -36,15 +36,15 @@ dependencies = [
 
 [project.optional-dependencies]
 # The MCP SDK and jsonschema ship in the executable (M3.1, D37), so the build installs them too.
-build = ["pyinstaller>=6.22.3", "mcp>=2.3,<2.4", "jsonschema>=4.26.0"]
+build = ["pyinstaller>=6.22.3", "mcp>=2.4.0,<2.5", "jsonschema>=4.26.0"]
 # The user guide site (docs/guide, mkdocs.yml). Docs tooling only: never a runtime dependency.
 # Pinned: the docs workflow installs exactly these. Both are MIT.
 docs = ["mkdocs==1.6.1", "mkdocs-material==9.8.3"]
 # The MCP server (pdfeditor.mcp, Phase M). Optional: the desktop app runs without it. The SDK is
 # pinned to the 2.3 line that the M0 design verified; jsonschema validates tool arguments (MIT).
-mcp = ["mcp>=2.3,<2.4", "jsonschema>=4.26.0"]
+mcp = ["mcp>=2.4.0,<2.5", "jsonschema>=4.26.0"]
 dev = [
-    "mcp>=2.3,<2.4",  # tests/mcp/ run in CI's checks and test-windows jobs (D13)
+    "mcp>=2.4.0,<2.5",  # tests/mcp/ run in CI's checks and test-windows jobs (D13)
     "jsonschema>=4.26.0",
     "pytest>=9.2.0,<9.3",  # 9.2 breaks pytest-benchmark 5.3 (Function._nodeid)
     "pytest-qt>=4.3",
