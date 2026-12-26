@@ -37,7 +37,10 @@ def test_old_style_ocr_form_is_hidden_and_convertible(fixture_pdf, tmp_path: Pat
     fz = pymupdf.open(fixture_pdf("scanned"))
     page = fz[0]
     page.show_pdf_page(page.rect, pymupdf.open("pdf", _layer(fixture_pdf("scanned"))), 0)
-    assert [x[1] for x in page.get_xobjects() if not x[2]] == ["fzFrm0"]  # the OCR form
+    # The OCR form is the only form XObject; PyMuPDF 2.3 generates its name (fzFrm-<random>), so
+    # assert the prefix, not the exact name.
+    names = [x[1] for x in page.get_xobjects() if not x[2]]
+    assert len(names) == 1 and names[0].startswith("fzFrm")
     fz.save(tmp_path / "old.pdf")
     fz.close()
     doc = _open(tmp_path / "old.pdf")

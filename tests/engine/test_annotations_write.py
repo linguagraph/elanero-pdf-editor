@@ -568,7 +568,9 @@ def test_degenerate_box_is_refused_and_leaves_the_square_unchanged(
     with pytest.raises(EngineError):
         page.add_annotation(AnnotationModel(AnnotationType.CIRCLE, 0, Rect(10, 10, 10, 50)))
     after = next(a for a in page.annotations() if a.name == sq.name)
-    _assert_rect(after.rect, BOX)
+    # Compare with the read-back taken before the refusal: PyMuPDF 2.3 reads a box back inset by
+    # half its border width, so BOX itself is not what the square reads as.
+    _assert_rect(after.rect, before.rect)
     assert after.color == before.color == RED
     assert len(page.annotations()) == 1  # the refused add left no annotation behind
     doc.close()
