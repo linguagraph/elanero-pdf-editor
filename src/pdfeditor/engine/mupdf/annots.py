@@ -147,7 +147,8 @@ def _check_box(rect: Rect) -> None:
 def _write_box(doc: pymupdf.Document, geo: _Geo, xref: int, model: AnnotationModel) -> None:
     """Store a box annotation's visible rect as its /Rect, exactly.
 
-    Read-back is ``annot.rect``, which is /Rect, so the rect written is the rect read.
+    Read-back is the stored /Rect (``stored_rect``), not ``annot.rect``: on PyMuPDF 2.3
+    ``annot.rect`` is /Rect minus /RD, so an inner rect would be read back and shrink on every edit.
     """
     _check_box(model.rect)
     doc.xref_set_key(xref, "Rect", _nums(_pdf_rect(geo, model.rect)))
@@ -177,12 +178,35 @@ def _write_callout(doc: pymupdf.Document, geo: _Geo, xref: int, model: Annotatio
     doc.xref_set_key(xref, "RD", _nums(rd))
 
 
-def callout_box(doc: pymupdf.Document, annot: pymupdf.Annot) -> pymupdf.Rect | None:
+def stored_rect(doc: pymupdf.Document, fz_page: pymupdf.Page, xref: int) -> pymupdf.Rect | None:
+    """The stored /Rect in MuPDF's unrotated page space, or ``None`` if missing or malformed.
+
+    It is the exact inverse of ``_pdf_rect``, the conversion every box write uses. ``annot.rect``
+    means /Rect minus /RD on PyMuPDF 2.3 but plain /Rect on 2.2, so the engine reads /Rect itself.
+    A caller falls back to ``annot.rect`` on ``None``.
+    """
+    kind, value = doc.xref_get_key(xref, "Rect")
+    if kind != "array":
+        return None
+    try:
+        vals = [float(v) for v in value.strip("[]").split()]
+    except ValueError:
+        return None
+    if len(vals) != 4 or not all(math.isfinite(v) for v in vals):
+        return None
+    pdf = pymupdf.Rect(vals[0], vals[1], vals[2], vals[3]).normalize()
+    return pdf * ~space.visible_to_pdf(fz_page) * fz_page.derotation_matrix
+
+
+def callout_box(
+    doc: pymupdf.Document, fz_page: pymupdf.Page, annot: pymupdf.Annot
+) -> pymupdf.Rect | None:
     """A callout's text box in MuPDF's unrotated page space, or ``None`` if not a callout."""
     xref = annot.xref
     if doc.xref_get_key(xref, "CL")[0] != "array":
         return None
-    r = pymupdf.Rect(annot.rect)
+    stored = stored_rect(doc, fz_page, xref)
+    r = pymupdf.Rect(stored if stored is not None else annot.rect)
     rd = _array(doc, xref, "RD")
     if rd is None or len(rd) != 4:
         return r

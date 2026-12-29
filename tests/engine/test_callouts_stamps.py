@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import shutil
 from pathlib import Path
@@ -138,6 +139,53 @@ def test_callout_move_and_detach(writable: Engine, fixture_pdf, tmp_path: Path) 
     doc.save()
     doc.close()
     record("annot_lacks_keys_pikepdf", path, subtype="/FreeText", keys=["/CL", "/IT"])
+
+
+def test_callout_with_its_line_beside_the_box_keeps_its_box(
+    writable: Engine, fixture_pdf, tmp_path: Path
+) -> None:
+    # A leader line beside the box (not above or below it) once read back shifted by /RD on
+    # PyMuPDF 2.3, and each edit moved it again. The box and the line must stay put.
+    doc, path = _open(writable, fixture_pdf, tmp_path)
+    page = doc.page(0)
+    box = Rect(100, 100, 250, 160)
+    line = (Point(70, 130), Point(85, 130), Point(100, 130))  # three points, as callout_line makes
+    stored = page.add_annotation(
+        AnnotationModel(
+            AnnotationType.FREE_TEXT,
+            0,
+            box,
+            contents="Beside",
+            color=RED,
+            text_color=RED,
+            border_width=1.5,
+            font_size=12,
+            vertices=line,
+            line_endings=("OpenArrow", "None"),
+        )
+    )
+    assert stored.is_callout
+    read = stored
+    for _ in range(3):
+        read = page.update_annotation(dataclasses.replace(read, contents="Beside"))
+        assert _rect_within(read.rect, box, 0.01)
+        assert all(_near(g, w, 0.01) for g, w in zip(read.vertices, line, strict=True))
+    doc.save()
+    doc.close()
+    record("callout_annot_pikepdf", path, page=0)
+
+    again = writable.open(path)
+    back = next(a for a in again.page(0).annotations() if a.name == stored.name)
+    assert back.is_callout
+    assert _rect_within(back.rect, box, 0.01)
+    assert all(_near(g, w, 0.01) for g, w in zip(back.vertices, line, strict=True))
+    again.close()
+
+
+def _rect_within(actual: Rect, expected: Rect, tol: float) -> bool:
+    got = (actual.x0, actual.y0, actual.x1, actual.y1)
+    want = (expected.x0, expected.y0, expected.x1, expected.y1)
+    return all(abs(g - w) <= tol for g, w in zip(got, want, strict=True))
 
 
 @pytest.mark.parametrize("fmt", ["PNG", "JPEG"])

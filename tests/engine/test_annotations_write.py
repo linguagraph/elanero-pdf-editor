@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -458,6 +459,7 @@ def test_saved_unnamed_comments_stay_addressable(
 # pikepdf and rendered in pypdfium2.
 
 BOX = Rect(100, 100, 200, 160)
+CROPPED_PAGES = tuple(range(8))  # rotated_cropped pages 0-7 (crop off the origin, /Rotate 0-270)
 
 
 def _assert_rect(actual: Rect, expected: Rect) -> None:
@@ -493,15 +495,17 @@ def _save_and_reopen(
     return engine.open(path)
 
 
+# Width 6 gives /RD [3 3 3 3] on PyMuPDF 2.3, the case that drifted by more than 1 pt per edit.
+@pytest.mark.parametrize("width", [0, 2, 6])
 @pytest.mark.parametrize(
     "kind", [AnnotationType.SQUARE, AnnotationType.CIRCLE], ids=["square", "circle"]
 )
 def test_bordered_box_reads_back_the_rect_it_was_written_with(
-    writable: Engine, fixture_pdf, tmp_path: Path, kind: AnnotationType
+    writable: Engine, fixture_pdf, tmp_path: Path, kind: AnnotationType, width: float
 ) -> None:
     doc, path = _open(writable, fixture_pdf, tmp_path)
     page = doc.page(0)
-    stored = page.add_annotation(AnnotationModel(kind, 0, BOX, color=RED, border_width=2))
+    stored = page.add_annotation(AnnotationModel(kind, 0, BOX, color=RED, border_width=width))
     _assert_rect(stored.rect, BOX)  # add
     read = next(a for a in page.annotations() if a.name == stored.name)
     _assert_rect(read.rect, BOX)
@@ -519,8 +523,84 @@ def test_bordered_box_reads_back_the_rect_it_was_written_with(
     again = _save_and_reopen(writable, doc, path, f"/{kind.value}", present=("/Rect",))
     reopened = next(a for a in again.page(0).annotations() if a.name == recreated.name)
     _assert_rect(reopened.rect, BOX)
-    assert reopened.border_width == pytest.approx(2)
+    assert reopened.border_width == pytest.approx(width)
     again.close()
+
+
+@pytest.mark.parametrize("page_index", CROPPED_PAGES)
+def test_bordered_box_on_a_rotated_cropped_page_stays_put(
+    writable: Engine, fixture_pdf, tmp_path: Path, page_index: int
+) -> None:
+    # rotated_cropped: pages 0-7 have a crop box off the origin, at every /Rotate.
+    doc, path = _open(writable, fixture_pdf, tmp_path, "rotated_cropped")
+    page = doc.page(page_index)
+    stored = page.add_annotation(
+        AnnotationModel(AnnotationType.SQUARE, page_index, BOX, color=RED, fill=RED, border_width=6)
+    )
+    _assert_rect(stored.rect, BOX)
+    read = stored
+    for _ in range(3):
+        read = page.update_annotation(dataclasses.replace(read, contents="moved"))
+        _assert_rect(read.rect, BOX)
+    doc.save()
+    doc.close()
+    record("annot_keys_pikepdf", path, subtype="/Square", page=page_index, present=["/Rect"])
+    record("red_bbox_pdfium", path, page=page_index, expected=_box_bbox(BOX, 6), tol=3)
+    again = writable.open(path)
+    reopened = next(a for a in again.page(page_index).annotations() if a.name == stored.name)
+    _assert_rect(reopened.rect, BOX)
+    again.close()
+
+
+def _box_bbox(box: Rect, width: float) -> list[float]:
+    """The visible bbox of a stroked box, grown by half its border on every side."""
+    half = width / 2
+    return [box.x0 - half, box.y0 - half, box.x1 + half, box.y1 + half]
+
+
+def test_reading_vertex_annotations_warns_nothing_and_keeps_their_rect(
+    writable: Engine, fixture_pdf, tmp_path: Path
+) -> None:
+    # On PyMuPDF 2.3, annot.rect of a vertex type warns "using annot bounds" on every read.
+    doc, path = _open(writable, fixture_pdf, tmp_path)
+    page = doc.page(0)
+    added = [
+        page.add_annotation(
+            AnnotationModel(
+                AnnotationType.LINE,
+                0,
+                Rect(0, 0, 0, 0),
+                color=RED,
+                vertices=(Point(100, 300), Point(200, 350)),
+            )
+        ),
+        page.add_annotation(
+            AnnotationModel(
+                AnnotationType.POLYGON,
+                0,
+                Rect(0, 0, 0, 0),
+                color=BLUE,
+                vertices=(Point(100, 400), Point(200, 410), Point(150, 480)),
+            )
+        ),
+        page.add_annotation(
+            AnnotationModel(
+                AnnotationType.INK,
+                0,
+                Rect(0, 0, 0, 0),
+                color=RED,
+                ink=((Point(350, 300), Point(400, 330), Point(450, 320)),),
+            )
+        ),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        read = {a.name: a for a in page.annotations()}
+    for stored in added:
+        _assert_rect(read[stored.name].rect, stored.rect)
+    doc.save()
+    doc.close()
+    record("annot_keys_pikepdf", path, subtype="/Line", present=["/Rect"])
 
 
 def test_no_fill_removes_the_interior_colour(writable: Engine, fixture_pdf, tmp_path: Path) -> None:
