@@ -464,13 +464,17 @@ class MuPage:
                 state = ReviewState.NONE
         ends = annot.line_ends or (0, 0)
         line_endings = (_line_end_name(ends[0]), _line_end_name(ends[1]))
-        rect = annot.rect
+        # annot.rect is read only as a fallback: on PyMuPDF 2.3 it warns for vertex types.
+        stored = None
+        if atype in _STORED_RECT_TYPES:
+            stored = annots.stored_rect(self._doc.fz, self.fz, annot.xref)
+        rect = stored if stored is not None else annot.rect
         text_color = None
         if atype in (AnnotationType.FREE_TEXT, AnnotationType.REDACT):
             # A redaction mark's overlay text colour is the fill colour of its /DA string.
             text_color = _freetext_color(self._doc.fz.xref_get_key(annot.xref, "DA")[1])
         if atype is AnnotationType.FREE_TEXT:
-            box = annots.callout_box(self._doc.fz, annot)
+            box = annots.callout_box(self._doc.fz, self.fz, annot)
             if box is not None and len(vertices) >= 2:
                 rect = box
                 line_endings = (annots.callout_ending(self._doc.fz, annot.xref), "None")
@@ -523,6 +527,25 @@ class MuPage:
         )
 
 
+# Types whose read-back is the stored /Rect (``annots.stored_rect``), not ``annot.rect``. Squares
+# and circles are written with /Rect exactly; the vertex types have /Rect derived by MuPDF, and
+# reading it directly keeps 2.3 from warning on every read. Other box types are written with
+# set_rect(), which matches ``annot.rect`` on both versions, so they stay on ``annot.rect``.
+_STORED_RECT_TYPES = frozenset(
+    {
+        AnnotationType.SQUARE,
+        AnnotationType.CIRCLE,
+        AnnotationType.LINE,
+        AnnotationType.POLYGON,
+        AnnotationType.POLYLINE,
+        AnnotationType.INK,
+        AnnotationType.HIGHLIGHT,
+        AnnotationType.UNDERLINE,
+        AnnotationType.SQUIGGLY,
+        AnnotationType.STRIKEOUT,
+        AnnotationType.REDACT,
+    }
+)
 _LINE_END_NAMES = {
     pymupdf.PDF_ANNOT_LE_NONE: "None",
     pymupdf.PDF_ANNOT_LE_SQUARE: "Square",
