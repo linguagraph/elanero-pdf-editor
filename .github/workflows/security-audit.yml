@@ -45,4 +45,5 @@ jobs:
           uv venv --python 3.12 .venv
           uv pip install -e ".[dev]"
       - name: Audit the installed packages
-        run: uv run --no-sync pip-audit --desc on
+        # Pillow 13.0.0 advisory with no fixed release on PyPI yet (checked 2026-12-29); remove this ignore when Pillow ships a fix.
+        run: uv run --no-sync pip-audit --desc on --ignore-vuln CVE-2026-137940
