@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from pdfeditor.core.session import DocumentSession
+from tests.annotation_names import canonical_comment_names
 
 Opener = Callable[[str], DocumentSession]
 
@@ -31,6 +32,8 @@ def open_copy(fixture_pdf, tmp_path: Path) -> Iterator[Opener]:
     def open_copy(name: str) -> DocumentSession:
         path = tmp_path / f"{name}-{len(sessions)}.pdf"
         shutil.copy2(fixture_pdf(name), path)
+        if name == "annotations":
+            canonical_comment_names(path)  # PyMuPDF 2.3 names unnamed comments at random
         session = DocumentSession.open(path)
         sessions.append(session)
         return session
