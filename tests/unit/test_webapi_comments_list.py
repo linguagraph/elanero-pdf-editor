@@ -72,7 +72,8 @@ def test_comments_come_back_in_page_order_with_author_date_page_and_text(
     assert (note_b["page"], note_b["author"], note_b["contents"]) == (0, "Cy", "Check the heading")
     assert note_b["type"] == "Text"
     assert note_b["created"].startswith("2026-01-01T11:00:00")
-    assert note_b["rect"] == {"x0": 72.0, "y0": 80.0, "x1": 88.0, "y1": 96.0}
+    # The stored /Rect (20 pt box); PyMuPDF 2.2 read the 16 pt icon here instead.
+    assert note_b["rect"] == {"x0": 72.0, "y0": 80.0, "x1": 92.0, "y1": 100.0}
 
     assert (note_a["page"], note_a["author"], note_a["contents"]) == (
         0,

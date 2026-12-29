@@ -37,7 +37,8 @@ def test_old_style_ocr_form_is_hidden_and_convertible(fixture_pdf, tmp_path: Pat
     fz = pymupdf.open(fixture_pdf("scanned"))
     page = fz[0]
     page.show_pdf_page(page.rect, pymupdf.open("pdf", _layer(fixture_pdf("scanned"))), 0)
-    assert [x[1] for x in page.get_xobjects() if not x[2]] == ["fzFrm0"]  # the OCR form
+    forms = [x[1] for x in page.get_xobjects() if not x[2] and x[1].startswith("fzFrm")]
+    assert len(forms) == 1  # the OCR form, whatever number MuPDF gives it
     fz.save(tmp_path / "old.pdf")
     fz.close()
     doc = _open(tmp_path / "old.pdf")

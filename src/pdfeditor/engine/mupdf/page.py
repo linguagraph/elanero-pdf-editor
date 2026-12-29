@@ -529,10 +529,13 @@ class MuPage:
 
 # Types whose read-back is the stored /Rect (``annots.stored_rect``), not ``annot.rect``. Squares
 # and circles are written with /Rect exactly; the vertex types have /Rect derived by MuPDF, and
-# reading it directly keeps 2.3 from warning on every read. Other box types are written with
-# set_rect(), which matches ``annot.rect`` on both versions, so they stay on ``annot.rect``.
+# reading it directly keeps 2.3 from warning on every read. A Text note reads its stored box
+# (on 2.2 it read the 16 pt icon, so existing Text boxes change size on the next edit). Other box
+# types are written with set_rect(), which matches ``annot.rect`` on both versions, so they stay
+# on ``annot.rect``.
 _STORED_RECT_TYPES = frozenset(
     {
+        AnnotationType.TEXT,
         AnnotationType.SQUARE,
         AnnotationType.CIRCLE,
         AnnotationType.LINE,
