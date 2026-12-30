@@ -8,7 +8,12 @@ records, after one untimed warm-up and ``RUNS`` timed walks:
   proxy that wraps ``ENGINE_LOCK``): count, p50, p99, max and their sum;
 - the probe thread's waits for ``ENGINE_LOCK`` (max): what a renderer waiting on the lock sees,
   including holds the proxy cannot see;
+- a ``gc`` row per document: the holds of ``engine_lock.collect()`` that the server runs during
+  the walks (its own collections take ``ENGINE_LOCK`` directly, so the proxy cannot see them);
 - peak working set of the process (Windows; ``ru_maxrss`` elsewhere).
+
+Automatic cyclic GC is turned off as the app and the server turn it off (``install_manual_gc``),
+so only the server's own collections run during the timed walks.
 
 Each (document, tool) result is appended to a JSON-lines file as soon as it is measured, so a run
 that fails part way keeps its finished rows. ``--resume`` continues such a run from the first row
@@ -21,11 +26,14 @@ Run it from the repo root::
     uv run python scripts/mcp_lock_windows.py --resume --out report.txt  # continue a failed run
     uv run python scripts/mcp_lock_windows.py --file real.pdf   # plus a real file (only its
                                                                 # page count and size are printed)
+    uv run python scripts/mcp_lock_windows.py --scale 2 --workdir <other folder>  # rule 2's growth
+                                                                # check: double the hostile counts
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import json
 import os
@@ -35,7 +43,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
@@ -70,11 +78,17 @@ EXTRA_ARGS: dict[str, dict[str, Any]] = {"search": {"query": "zzz-absent"}}  # r
 TEXT = ("lorem ipsum dolor sit amet " * 90)[:2000]
 # Realistic large office document. The outline stays under the engine's MAX_OUTLINE_VISITS
 # (100,000), so every tool's open succeeds and its walks can be timed.
-FULL = {"pages": 2_000, "annots": 2_000, "outline": 20_000, "attachments": 200}
-QUICK = {"pages": 50, "annots": 500, "outline": 1_000, "attachments": 500}
+FULL = {"pages": 2_000, "annots": 2_000, "outline": 20_000, "attachments": 2_000, "widgets": 2_000}
+QUICK = {"pages": 50, "annots": 500, "outline": 1_000, "attachments": 500, "widgets": 500}
+# The counts that --scale multiplies (rule 2's growth check, D12); the page count stays.
+HOSTILE_KEYS = ("annots", "outline", "attachments", "widgets")
 STAT_KEYS = ("calls", "total", "windows", "p50", "p99", "max", "sum", "wait", "peak")
+GC_TOOL = "gc"  # the row for the server's own collections, one per document
 
 Entry = tuple[str, Path, Callable[[], None]]  # label, file, makes the file if it is missing
+
+# Every ``engine_lock.collect()`` seen while the timer is installed, in seconds (see timed_collect).
+GC_HOLDS: list[float] = []
 
 
 class _TimedLock:
@@ -156,6 +170,30 @@ def peak_mb() -> float:
 
     scale = 1024 if sys.platform.startswith("linux") else 1024 * 1024
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / scale
+
+
+@contextlib.contextmanager
+def timed_collect() -> Iterator[None]:
+    """Times each ``engine_lock.collect()`` the server makes into ``GC_HOLDS``.
+
+    The server calls it through the module attribute after tool calls (``McpCore``), so replacing
+    the attribute times those holds. Its lock is taken inside ``collect``, which the session proxy
+    cannot see, so this is the only record of them.
+    """
+    real = engine_lock.collect
+
+    def timed() -> int:
+        start = time.perf_counter()
+        try:
+            return real()
+        finally:
+            GC_HOLDS.append(time.perf_counter() - start)
+
+    engine_lock.collect = timed
+    try:
+        yield
+    finally:
+        engine_lock.collect = real
 
 
 def _attach(doc: pymupdf.Document, count: int, size: int) -> None:
@@ -270,6 +308,32 @@ def build_hostile_page(path: Path, sizes: dict[str, int]) -> None:
     _save(doc, path)
 
 
+def build_hostile_fields(path: Path, sizes: dict[str, int]) -> None:
+    """Ten pages; page 5 holds the widgets (text fields), so one page read is one long window.
+
+    Written as objects in one pass, as the annotations are: ``add_widget`` rebuilds the page's
+    annotations on every call.
+    """
+    doc = pymupdf.open()
+    for _ in range(10):
+        doc.new_page(width=612, height=792)
+    page = doc[4]
+    height = page.rect.height
+    refs = []
+    for j in range(sizes["widgets"]):
+        x, y = 20 + (j % 40) * 14, 20 + (j // 40) % 50 * 14  # top-left, in points
+        xref = doc.get_new_xref()
+        doc.update_object(
+            xref,
+            f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (f{j}) /DA (/Helv 0 Tf 0 g)"
+            f" /Rect [{x} {height - y - 12} {x + 12} {height - y}] /F 4 /P {page.xref} 0 R >>",
+        )
+        refs.append(f"{xref} 0 R")
+    doc.xref_set_key(page.xref, "Annots", "[" + " ".join(refs) + "]")
+    doc.xref_set_key(doc.pdf_catalog(), "AcroForm", "<< /Fields [" + " ".join(refs) + "] >>")
+    _save(doc, path)
+
+
 def build_hostile_outline(path: Path, sizes: dict[str, int]) -> None:
     """Ten pages and a flat outline of many entries: the whole tree is loaded in one call."""
     doc = pymupdf.open()
@@ -308,8 +372,13 @@ def percentile(values: list[float], share: float) -> float:
     return ordered[min(len(ordered) - 1, round(share * (len(ordered) - 1)))] if ordered else 0.0
 
 
-def measure(core: McpCore, doc: str, tool: str, document: str = "") -> dict[str, float]:
-    """One warm-up walk, then ``RUNS`` timed ones: medians, and the max of the peaks."""
+def measure(
+    core: McpCore, doc: str, tool: str, document: str = "", gc_timed: list[float] | None = None
+) -> dict[str, float]:
+    """One warm-up walk, then ``RUNS`` timed ones: medians, and the max of the peaks.
+
+    The server's collections made during the timed walks are added to ``gc_timed``.
+    """
     entry = core.handles.get(doc)
     rows: list[dict[str, float]] = []
     for run in range(RUNS + 1):
@@ -317,6 +386,7 @@ def measure(core: McpCore, doc: str, tool: str, document: str = "") -> dict[str,
         entry.session.lock = proxy  # every engine call of the walk now goes through the proxy
         probe = _Probe()
         probe.start()
+        gc_mark = len(GC_HOLDS)
         try:
             calls, total = walk(core, doc, tool)
         finally:
@@ -325,6 +395,8 @@ def measure(core: McpCore, doc: str, tool: str, document: str = "") -> dict[str,
         if run == 0:
             print(f"  warm-up walk {document} {tool}: {calls} calls, {total:.1f} s", flush=True)
             continue  # the warm-up walk is not recorded
+        if gc_timed is not None:
+            gc_timed.extend(GC_HOLDS[gc_mark:])
         print(f"  walk {run}/{RUNS} {document} {tool}: {calls} calls, {total:.1f} s", flush=True)
         windows = proxy.windows
         rows.append(
@@ -358,28 +430,78 @@ def _when_missing(path: Path, make: Callable[[Path], None], pages: int) -> Calla
     return ensure
 
 
-def corpus_sizes(quick: bool, hostile_annots: int | None) -> dict[str, int]:
-    """The corpus sizes of a run; ``hostile_annots`` replaces the annotation count of the page."""
+def _scale(text: str) -> int:
+    """argparse type for ``--scale``: a whole number of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("the scale must be at least 1")
+    return value
+
+
+def corpus_sizes(quick: bool, hostile_annots: int | None, scale: int = 1) -> dict[str, int]:
+    """The corpus sizes of a run; ``hostile_annots`` replaces the annotation count of the page,
+    then ``scale`` multiplies every hostile count (annotations, outline, attachments, widgets)."""
     sizes = dict(QUICK if quick else FULL)
     if hostile_annots is not None:
         sizes["annots"] = hostile_annots
+    for key in HOSTILE_KEYS:
+        sizes[key] *= scale
     return sizes
 
 
+def corpus_kind(quick: bool, scale: int) -> str:
+    """The name of a run's corpus in the results file and the banner; ``x2`` marks a scaled run."""
+    kind = "quick" if quick else "full"
+    return kind if scale == 1 else f"{kind} x{scale}"
+
+
+def gc_row(document: str, holds: list[float]) -> dict[str, Any]:
+    """The ``gc`` row of a document: its collections during the timed walks, in the same columns.
+
+    ``wait`` is the longest collection: a renderer asking during a collection waits for all of it.
+    The server collects at most once a second after a call, so a short walk has no collection; the
+    row then shows zero calls rather than being left out.
+    """
+    ms = [hold * 1000 for hold in holds]
+    longest = max(ms, default=0.0)
+    return {
+        "document": document,
+        "tool": GC_TOOL,
+        "status": "ok",
+        "calls": len(holds),
+        "total": sum(holds),
+        "windows": len(holds),
+        "p50": percentile(ms, 0.5),
+        "p99": percentile(ms, 0.99),
+        "max": longest,
+        "sum": sum(ms),
+        "wait": longest,
+        "peak": peak_mb(),
+    }
+
+
 def corpus(
-    folder: Path, quick: bool, real: Path | None, hostile_annots: int | None = None
+    folder: Path,
+    quick: bool,
+    real: Path | None,
+    hostile_annots: int | None = None,
+    scale: int = 1,
 ) -> list[Entry]:
     """The synthetic documents in ``folder``, then the optional fixture and real-file copies.
 
     Nothing is built here: each entry builds its file when it is first needed, so a document whose
     tools are all recorded already is never rebuilt or opened.
     """
-    sizes = corpus_sizes(quick, hostile_annots)
+    sizes = corpus_sizes(quick, hostile_annots, scale)
     builds = (
         ("ordinary_10k", build_ordinary, sizes["pages"]),
         ("hostile_page", build_hostile_page, 10),
         ("hostile_outline", build_hostile_outline, 10),
         ("hostile_attachments", build_hostile_attachments, 10),
+        ("hostile_fields", build_hostile_fields, 10),
     )
     entries: list[Entry] = []
     for label, build, pages in builds:
@@ -399,9 +521,12 @@ def corpus(
     return entries
 
 
-def check_sizes(workdir: Path, quick: bool, hostile_annots: int | None = None) -> bool:
+def check_sizes(workdir: Path, quick: bool, hostile_annots: int | None, scale: int) -> bool:
     """Records the corpus sizes in the work folder; refuses a folder built with other sizes."""
-    current = {"kind": "quick" if quick else "full", "sizes": corpus_sizes(quick, hostile_annots)}
+    current = {
+        "kind": corpus_kind(quick, scale),
+        "sizes": corpus_sizes(quick, hostile_annots, scale),
+    }
     path = workdir / "sizes.json"
     if not path.is_file():
         path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
@@ -468,15 +593,15 @@ def load_results(path: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]
     return header, rows
 
 
-def banner(quick: bool, hostile_annots: int) -> list[str]:
+def banner(quick: bool, hostile_annots: int, scale: int) -> list[str]:
     lines = ["MCP lock windows (#1025)"]
     if quick:
         lines.append(
             "QUICK RUN: not a baseline; hostile windows and the cursor walk cost are not measured."
         )
     lines.extend(machine_lines())
-    lines.append(f"Corpus: {'quick' if quick else 'full'}; {RUNS} timed walks per tool")
-    lines.append(f"hostile annotations: {hostile_annots}")
+    lines.append(f"Corpus: {corpus_kind(quick, scale)}; {RUNS} timed walks per tool")
+    lines.append(f"hostile annotations: {hostile_annots}; hostile counts scaled x{scale}")
     lines.append(
         f"{'document':<20}{'tool':<22}{'calls':>7}{'total s':>9}{'windows':>9}"
         f"{'p50 ms':>9}{'p99 ms':>9}{'max ms':>9}{'sum ms':>10}{'wait ms':>10}{'peak MB':>9}"
@@ -516,6 +641,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="annotations on the hostile page (default: 20,000 full, 500 quick); a new workdir",
     )
+    parser.add_argument(
+        "--scale",
+        type=_scale,
+        default=1,
+        help="multiply the hostile counts (annotations, outline, attachments, widgets) by N, "
+        "for the growth check of rule 2; a new workdir and results file",
+    )
     parser.add_argument("--out", type=Path, help="also write the report to this file")
     parser.add_argument(
         "--workdir",
@@ -533,9 +665,9 @@ def main(argv: list[str] | None = None) -> int:
 
     workdir: Path = args.workdir
     results_path: Path = args.results or workdir / "results.jsonl"
-    corpus_kind = "quick" if args.quick else "full"
+    kind = corpus_kind(args.quick, args.scale)
     workdir.mkdir(parents=True, exist_ok=True)
-    if not check_sizes(workdir, args.quick, args.hostile_annots):
+    if not check_sizes(workdir, args.quick, args.hostile_annots, args.scale):
         return 2
     if args.fresh and results_path.is_file():
         results_path.unlink()
@@ -548,56 +680,66 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         return 2
-    if header is not None and header.get("corpus") != corpus_kind:
+    if header is not None and header.get("corpus") != kind:
         print(
-            "refused: the results file was written for the other corpus (quick or full); "
-            "use another --results or --fresh",
+            "refused: the results file was written for the other corpus (quick or full, and "
+            "its scale); use another --results or --fresh",
             flush=True,
         )
         return 2
     done = {(row.get("document"), row.get("tool")) for row in rows}
 
-    annots = corpus_sizes(args.quick, args.hostile_annots)["annots"]
-    for line in banner(args.quick, annots):
+    annots = corpus_sizes(args.quick, args.hostile_annots, args.scale)["annots"]
+    for line in banner(args.quick, annots, args.scale):
         print(line, flush=True)
     new_header = {
         "kind": "header",
         "machine": machine_lines(),
-        "corpus": corpus_kind,
+        "corpus": kind,
         "runs": RUNS,
     }
     results = Results(results_path, new_header)
     measured = failed = 0
+    # The server's automatic cyclic GC is off, as the app and the server run it (rule 6).
+    engine_lock.install_manual_gc()
     try:
-        for label, path, ensure in corpus(workdir, args.quick, args.file, args.hostile_annots):
-            remaining = [tool for tool in TOOLS if (label, tool) not in done]
-            if not remaining:
-                continue  # every tool is recorded: the document is neither built nor opened
-            core = McpCore(ServerConfig(allowed_dirs=(workdir,)), catalogue_module.TOOLS)
-            try:
+        with timed_collect():
+            for label, path, ensure in corpus(
+                workdir, args.quick, args.file, args.hostile_annots, args.scale
+            ):
+                remaining = [tool for tool in TOOLS if (label, tool) not in done]
+                if not remaining:
+                    continue  # every tool is recorded: the document is neither built nor opened
+                core = McpCore(ServerConfig(allowed_dirs=(workdir,)), catalogue_module.TOOLS)
+                gc_timed: list[float] = []
                 try:
-                    ensure()
-                    doc = str(core_open(core, path)["doc"])
-                except Exception as exc:
-                    # Without the document no tool can run: each remaining tool gets an error row.
-                    for tool in remaining:
-                        failed += 1
-                        _record_error(results, label, tool, exc)
-                    continue
-                for tool in remaining:
                     try:
-                        summary = measure(core, doc, tool, label)
+                        ensure()
+                        doc = str(core_open(core, path)["doc"])
                     except Exception as exc:
-                        failed += 1
-                        _record_error(results, label, tool, exc)
+                        # Without the document no tool can run: each remaining tool gets an error.
+                        for tool in remaining:
+                            failed += 1
+                            _record_error(results, label, tool, exc)
                         continue
-                    row = {"document": label, "tool": tool, "status": "ok"}
-                    row.update({key: summary[key] for key in STAT_KEYS})
-                    results.write(row)
-                    measured += 1
-                    print(format_row(row), flush=True)
-            finally:
-                core.close()
+                    for tool in remaining:
+                        try:
+                            summary = measure(core, doc, tool, label, gc_timed)
+                        except Exception as exc:
+                            failed += 1
+                            _record_error(results, label, tool, exc)
+                            continue
+                        row = {"document": label, "tool": tool, "status": "ok"}
+                        row.update({key: summary[key] for key in STAT_KEYS})
+                        results.write(row)
+                        measured += 1
+                        print(format_row(row), flush=True)
+                    if (label, GC_TOOL) not in done:
+                        row = gc_row(label, gc_timed)
+                        results.write(row)
+                        print(format_row(row), flush=True)
+                finally:
+                    core.close()
     finally:
         results.close()
         if args.file is not None:
@@ -605,7 +747,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _, all_rows = load_results(results_path)
     if args.out is not None:
-        lines = banner(args.quick, annots) + [format_row(row) for row in all_rows]
+        lines = banner(args.quick, annots, args.scale) + [format_row(row) for row in all_rows]
         if any(row.get("document") == "real_file" for row in all_rows) and args.file is not None:
             lines.append(f"  (real file: {describe(args.file)})")  # its name is never printed
         args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
