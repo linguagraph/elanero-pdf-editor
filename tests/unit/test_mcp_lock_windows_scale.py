@@ -11,6 +11,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "scripts"))
 import mcp_lock_windows
 
+# The module imports the dev script, which needs pdfeditor.mcp, which is not shipped to Pyodide.
+pytestmark = pytest.mark.desktop_only
+
 
 @pytest.mark.parametrize("quick", [True, False])
 def test_scale_doubles_the_hostile_counts_and_keeps_the_pages(quick: bool) -> None:
