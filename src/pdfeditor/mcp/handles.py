@@ -9,9 +9,9 @@ from __future__ import annotations
 import logging
 import secrets
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pdfeditor.core.commands import Command
 from pdfeditor.core.engine_lock import ENGINE_LOCK
@@ -49,6 +49,10 @@ class Entry:
     text_cache: TextIndexCache  # page text for get_text and search (M1.3a)
     leak_command: Command | None = None  # the apply whose leak report was not clean (M1.7)
     adopted: bool = False  # a session another owner holds (live mode, M4.3b): never swept or closed
+    # A whole list a cursor walk reads (outline, attachments), keyed by tool name: the undo version
+    # it was read at and its plain rows, never engine objects (design 1025 D10). One per tool, so
+    # the memory is bounded to one list of each kind per open document.
+    list_cache: dict[str, tuple[int, list[Any]]] = field(default_factory=dict)
 
     @property
     def unsaved(self) -> bool:

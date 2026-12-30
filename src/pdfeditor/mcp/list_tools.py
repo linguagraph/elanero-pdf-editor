@@ -26,6 +26,7 @@ from pdfeditor.mcp.read_tools import (
     _position,
     _rect,
     _scope,
+    _whole_list,
 )
 from pdfeditor.model.annotations import AnnotationModel, AnnotationType
 from pdfeditor.model.objects import ObjectType
@@ -71,13 +72,15 @@ def _walk[T](
 
 
 def _flat[T](
-    ctx: CallContext, entry: Entry, tool: str, rows: list[T]
+    ctx: CallContext, entry: Entry, tool: str, rows: list[T], version: int | None = None
 ) -> tuple[list[T], str | None]:
     """One slice of a list that is not split by page, capped and resumable (as get_outline)."""
-    start, _ = _position(ctx, entry, tool, len(rows))
+    start, _ = _position(ctx, entry, tool, len(rows), version)
     chosen = _Budget().take(rows[start : start + LIST_LIMIT])
     end = start + len(chosen)
-    return chosen, (_next(tool, entry, end, scope=_scope(ctx)) if end < len(rows) else None)
+    if end >= len(rows):
+        return chosen, None
+    return chosen, _next(tool, entry, end, version=version, scope=_scope(ctx))
 
 
 def _with_cursor(structured: dict[str, Any], cursor_token: str | None) -> dict[str, Any]:
@@ -168,14 +171,18 @@ def list_page_objects(ctx: CallContext) -> ToolOutcome:
     return ToolOutcome(structured, text=text)
 
 
-def list_attachments(ctx: CallContext) -> ToolOutcome:
-    entry = _entry(ctx)
+def _attachment_rows(entry: Entry) -> list[Any]:
     with entry.session.lock:
         files = entry.session.document.embedded_files()
-    rows = [
+    return [
         _document_row({"size": f.size}, {"name": f.name, "file_name": f.filename}) for f in files
     ]
-    chosen, more = _flat(ctx, entry, "list_attachments", rows)
+
+
+def list_attachments(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    rows, version = _whole_list(entry, "list_attachments", lambda: _attachment_rows(entry))
+    chosen, more = _flat(ctx, entry, "list_attachments", rows, version)
     structured = _with_cursor({"attachments": chosen}, more)
     text = _labelled(f"{a['name']} ({a['file_name']}, {a['size']} bytes)" for a in chosen)
     return ToolOutcome(structured, text=text)

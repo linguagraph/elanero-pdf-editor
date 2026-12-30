@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, TypeVar
 
@@ -89,6 +89,26 @@ def _page_window(ctx: CallContext, entry: Entry, version: int) -> Iterator[None]
         if entry.session.undo_stack.version != version:
             raise ToolError("STALE_CURSOR")
         yield
+
+
+def _whole_list(entry: Entry, tool: str, build: Callable[[], list[Any]]) -> tuple[list[Any], int]:
+    """A whole list's rows and the undo version they were read at (design 1025 D10, rule 3).
+
+    A call at the version the list was last read at takes no lock and slices the cache, so a
+    cursor walk reads the list once per version. Otherwise ``build`` runs under the session lock,
+    with the version read under that same lock, and the cache entry is replaced. An edit bumps the
+    version, so the next call reads again; a cursor from before the edit is still ``STALE_CURSOR``
+    because its stamp is compared with the version the rows came from.
+    """
+    current = entry.session.undo_stack.version
+    held = entry.list_cache.get(tool)
+    if held is not None and held[0] == current:
+        return held[1], current
+    with entry.session.lock:
+        version = entry.session.undo_stack.version
+        rows = build()
+    entry.list_cache[tool] = (version, rows)
+    return rows, version
 
 
 def _scope(ctx: CallContext) -> str:
@@ -358,28 +378,35 @@ def get_metadata(ctx: CallContext) -> ToolOutcome:
     return ToolOutcome(structured, text=text)
 
 
-def get_outline(ctx: CallContext) -> ToolOutcome:
-    entry = _entry(ctx)
+def _outline_rows(entry: Entry) -> list[Any]:
+    """Every outline entry as a plain row, depth first, under the session lock (the tree is read
+    whole by the engine)."""
     with entry.session.lock:
         tree = entry.session.document.outline()
     flat = [pair for top in tree for pair in top.walk()]  # (level, item), depth first
-    start, _ = _position(ctx, entry, "get_outline", len(flat))
-    chosen = flat[start : start + OUTLINE_LIMIT]
-    rows = [
+    return [
         _document_row(
             {
-                "index": start + offset,
+                "index": index,
                 "level": level,
                 "page": item.dest.page_index if item.dest is not None else None,
             },
             {"title": item.title},
         )
-        for offset, (level, item) in enumerate(chosen)
+        for index, (level, item) in enumerate(flat)
     ]
-    rows = _Budget().take(rows)
+
+
+def get_outline(ctx: CallContext) -> ToolOutcome:
+    entry = _entry(ctx)
+    all_rows, version = _whole_list(entry, "get_outline", lambda: _outline_rows(entry))
+    start, _ = _position(ctx, entry, "get_outline", len(all_rows), version)
+    rows = _Budget().take(all_rows[start : start + OUTLINE_LIMIT])
     structured: dict[str, Any] = {"outline": rows}
     end = start + len(rows)
-    if end < len(flat):
-        structured["nextCursor"] = _next("get_outline", entry, end, scope=_scope(ctx))
+    if end < len(all_rows):
+        structured["nextCursor"] = _next(
+            "get_outline", entry, end, version=version, scope=_scope(ctx)
+        )
     text = _labelled(f"{row['level']} {row['title']}" for row in rows)
     return ToolOutcome(structured, text=text)
