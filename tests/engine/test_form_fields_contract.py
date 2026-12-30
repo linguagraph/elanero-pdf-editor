@@ -45,6 +45,13 @@ def test_lists_text_checkbox_and_read_only_fields(form_doc: Document) -> None:
     assert locked.read_only is True
 
 
+def test_document_list_is_the_page_lists_in_page_order(form_doc: Document) -> None:
+    by_page = [f for i in range(form_doc.page_count) for f in form_doc.page(i).form_fields()]
+    assert form_doc.form_fields() == by_page
+    assert [f.name for f in form_doc.page(0).form_fields()] == ["Name1", "Agree", "Id"]
+    assert [f.name for f in form_doc.page(1).form_fields()] == ["Rotated"]
+
+
 def test_rects_are_visible_space_points(form_doc: Document) -> None:
     fields = _fields_by_name(form_doc.form_fields())
     r = fields["Name1"].rect

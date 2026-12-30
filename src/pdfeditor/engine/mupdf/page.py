@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pymupdf
 
 from pdfeditor.engine.base import ColorMode, PageBoxes, RenderRequest, RenderResult
-from pdfeditor.engine.mupdf import annots, content, marks, ocr, pages, scan, space
+from pdfeditor.engine.mupdf import annots, content, forms, marks, ocr, pages, scan, space
 from pdfeditor.engine.mupdf import convert as cv
 from pdfeditor.engine.mupdf.textlimit import checked_textpage
 from pdfeditor.model.annotations import (
@@ -21,6 +21,7 @@ from pdfeditor.model.annotations import (
     ReviewState,
 )
 from pdfeditor.model.color import Color
+from pdfeditor.model.forms import FormFieldInfo
 from pdfeditor.model.geometry import Matrix, Point, Quad, Rect
 from pdfeditor.model.objects import FontChoice, PageObject, ShapeSpec, TextStyle
 from pdfeditor.model.outline import Destination, Link, LinkKind
@@ -433,6 +434,9 @@ class MuPage:
     def apply_redactions(self, ids: Sequence[int] | None, options: RedactOptions) -> int:
         self._doc.unshare_page(self._index)
         return annots.apply_redactions(self, ids, options)
+
+    def form_fields(self) -> list[FormFieldInfo]:
+        return forms.page_form_fields(self.fz)
 
     def annotations(self) -> list[AnnotationModel]:
         return [self._annot_model(a) for a in self.fz.annots()]

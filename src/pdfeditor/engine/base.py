@@ -249,6 +249,12 @@ class Page(Protocol):
 
     def links(self) -> list[Link]: ...
 
+    def form_fields(self) -> list[FormFieldInfo]:
+        """The form widgets of this page only, read only, in the order
+        ``Document.form_fields()`` gives them. A caller that lists a whole document reads one
+        page per engine lock window through this, not the whole document in one window."""
+        ...
+
     def annotations(self) -> list[AnnotationModel]:
         """Every annotation on the page, each with a non-empty ``name``.
 
@@ -471,6 +477,7 @@ class Document(Protocol):
     def form_fields(self) -> list[FormFieldInfo]:
         """Every form widget (name, type, value, read-only flag, page and rect), read only.
 
+        The concatenation of ``Page.form_fields()`` over every page, in page order.
         Widgets are not in ``Page.annotations()``, so this is the only reader. It exists for
         agents and forms-safety checks: form values are document content, and listing them must
         never change the document (no Command, no edit counter)."""
