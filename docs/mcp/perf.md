@@ -76,7 +76,7 @@ requests (the same rule as D1 to D5, design D90). The frozen builds are not budg
 
 Slice 1025-r records the lock windows of the MCP read tools before slice 1025-1 and after the
 list-read fixes (slices 1025-1 to 1025-4). The corpus, the columns and the decision rule are in
-[design/issue-1025.md](design/issue-1025.md); the script is `scripts/mcp_perf.py`
+[design/issue-1025.md](design/issue-1025.md); the script is `scripts/mcp_lock_windows.py`
 with its `--scale` option.
 
 ### Machine and runs
@@ -101,7 +101,7 @@ The three runs:
 
 1. **Ordinary and hostile windows at full corpus.** On the after run no walk takes over 1 s. The
    before run had 5 rows over 1000 ms max: `hostile_page` `list_annotations`, `hostile_page`
-   `list_redaction_marks` (max not recorded; its p50 is 3252.50 ms, so its max is above 1000 ms too),
+   `list_redaction_marks` (max 3254.11 ms),
    `hostile_outline` `get_outline`, `hostile_attachments` `list_attachments` and `hostile_fields`
    `list_form_fields`. Rule 1 (design section 2.3) for ordinary documents, judged on the window max
    column (under 100 ms): holds for `ordinary_10k` `get_text` and `search` on the after run (largest
@@ -123,10 +123,11 @@ Times in ms. The "before" and "after" columns are p50 and max of the window, ove
 | `hostile_outline` `get_outline` (20,000 entries) | 100 | 921.21 | 1030.52 | 0.00 | 0.00 (cached) |
 | `hostile_attachments` `list_attachments` (2000 attachments) | 10 | 9610.79 | 11990.12 | 0.00 | 0.00 (cached) |
 | `hostile_fields` `list_form_fields` (2000 widgets) | 10 | 3340.29 | 4378.93 | 134.69 | 187.32 |
-| `hostile_page` `list_redaction_marks` | 10 | 3252.50 | not recorded | 0.00 | 8.31 (p99 8.22; one walk, then cached) |
+| `hostile_page` `list_redaction_marks` | 10 | 0.01 | 3254.11 | 0.00 | 8.31 (p99 8.22; one walk, then cached) |
 
 The `list_redaction_marks` row is as the after run printed it: p50 0.00 ms, p99 8.22 ms, max 8.31 ms.
-Its before max is not in the run output used here.
+Its before run row: calls 1, total 3.25 s, windows 10, p50 0.01 ms, p99 3252.50 ms, max 3254.11 ms,
+sum 3252.62 ms (one walk of about 3.25 s; the other windows are cached).
 
 Unchanged within noise, from the `ordinary_10k` rows: `get_text` p50 4.63 ms before and 4.34 ms after;
 `search` p50 4.72 ms before and 4.66 ms after.
