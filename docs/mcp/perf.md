@@ -119,11 +119,11 @@ Times in ms. The "before" and "after" columns are p50 and max of the window, ove
 
 | Row (corpus) | Calls | Before p50 | Before max | After p50 | After max |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `hostile_page` `list_annotations` (2000 annotations) | 10 | 3219.55 | 4229.88 | 34.12 | 56.18 |
+| `hostile_page` `list_annotations` (2000 annotations) | 11 | 3219.55 | 4229.88 | 34.12 | 56.18 |
 | `hostile_outline` `get_outline` (20,000 entries) | 100 | 921.21 | 1030.52 | 0.00 | 0.00 (cached) |
 | `hostile_attachments` `list_attachments` (2000 attachments) | 10 | 9610.79 | 11990.12 | 0.00 | 0.00 (cached) |
 | `hostile_fields` `list_form_fields` (2000 widgets) | 10 | 3340.29 | 4378.93 | 134.69 | 187.32 |
-| `hostile_page` `list_redaction_marks` | 10 | 0.01 | 3254.11 | 0.00 | 8.31 (p99 8.22; one walk, then cached) |
+| `hostile_page` `list_redaction_marks` | 1 | 0.01 | 3254.11 | 0.00 | 8.31 (p99 8.22; one walk, then cached) |
 
 The `list_redaction_marks` row is as the after run printed it: p50 0.00 ms, p99 8.22 ms, max 8.31 ms.
 Its before run row: calls 1, total 3.25 s, windows 10, p50 0.01 ms, p99 3252.50 ms, max 3254.11 ms,
