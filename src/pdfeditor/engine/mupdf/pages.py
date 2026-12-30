@@ -193,7 +193,12 @@ def insert_image_page(doc: MuDocument, at: int, image: bytes) -> None:
     """A new page showing ``image`` at its native resolution (96 dpi if it has none)."""
     try:
         img = pymupdf.open(stream=image)
+        # A PDF opened here would have its pages copied in as "the image" (issue #1054).
+        if img.is_pdf or img.is_reflowable:
+            raise EngineError("not a supported image")
         pdf = pymupdf.open("pdf", img.convert_to_pdf())
+    except EngineError:
+        raise
     except Exception as exc:
         raise EngineError(f"not a supported image: {exc}") from exc
     at = min(max(at, 0), doc.page_count)

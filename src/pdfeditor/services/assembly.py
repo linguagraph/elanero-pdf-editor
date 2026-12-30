@@ -31,6 +31,76 @@ def is_image(path: Path) -> bool:
     return path.suffix.lower() in IMAGE_SUFFIXES
 
 
+SNIFF_BYTES = 1024  # enough for a PDF header behind some leading junk, as common readers accept
+_IMAGE_MAGIC = (
+    b"\x89PNG\r\n\x1a\n",  # PNG
+    b"\xff\xd8\xff",  # JPEG
+    b"GIF87a",
+    b"GIF89a",
+    b"BM",  # BMP
+    b"II*\x00",  # TIFF, little endian
+    b"MM\x00*",  # TIFF, big endian
+    b"II\xbc",  # JPEG XR
+)
+
+
+class SourceKind(Enum):
+    PDF = "pdf"
+    IMAGE = "image"
+
+
+def sniff_kind(head: bytes) -> SourceKind | None:
+    """The kind the leading bytes hold, or None for anything but a PDF or an image format Combine
+    takes. The content decides: MuPDF sniffs the bytes too, so a file name only promises a kind."""
+    head = head[:SNIFF_BYTES]
+    if b"%PDF-" in head:
+        return SourceKind.PDF
+    if head.startswith(_IMAGE_MAGIC) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP"):
+        return SourceKind.IMAGE
+    return None
+
+
+def name_kind(path: Path) -> SourceKind:
+    """The kind a file's name promises: an image suffix is an image, anything else a PDF, which is
+    the branch merge has always taken for it."""
+    return SourceKind.IMAGE if is_image(path) else SourceKind.PDF
+
+
+def read_head(path: Path) -> bytes:
+    with path.open("rb") as f:
+        return f.read(SNIFF_BYTES)
+
+
+class SourceKindError(ValueError):
+    """A source's content is not the kind its name promises (issue #1054). ``index`` is its place
+    in the merge; ``detail`` says what the file holds, e.g. "named .pdf but holds an image"."""
+
+    def __init__(self, index: int, detail: str) -> None:
+        super().__init__(f"source {index + 1} is {detail}")
+        self.index = index
+        self.detail = detail
+
+
+def kind_mismatch(path: Path, head: bytes) -> str | None:
+    """Why the file's content does not match its name, or None when it does."""
+    expected = name_kind(path)
+    found = sniff_kind(head)
+    if found is expected:
+        return None
+    if found is None:
+        holds = "neither a PDF nor an image"
+    else:
+        holds = "a PDF" if found is SourceKind.PDF else "an image"
+    return f"named {path.suffix.lower()} but holds {holds}"
+
+
+def check_source_kind(index: int, path: Path, head: bytes) -> None:
+    """Refuse a source whose content is not what its name says, before any engine call opens it."""
+    detail = kind_mismatch(path, head)
+    if detail is not None:
+        raise SourceKindError(index, detail)
+
+
 @dataclass
 class MergeSource:
     path: Path
@@ -86,6 +156,15 @@ def describe_source(
     """
     if not path.is_file():
         return SourceInfo(error="file not found")
+    try:
+        head = read_head(path)
+    except OSError:
+        return SourceInfo(error="this file can't be read")
+    # A file of a known kind under the other kind's name is named here; unreadable content keeps
+    # the message the open below gives it (merge refuses that content too).
+    mismatch = kind_mismatch(path, head)
+    if mismatch is not None and sniff_kind(head) is not None:
+        return SourceInfo(error=f"this file is {mismatch}")
     if is_image(path):
         doc = engine.new_document()
         try:
@@ -174,12 +253,14 @@ def merge(
             start = out.page_count
             if is_image(source.path):
                 picture = source.path.read_bytes()
+                check_source_kind(n, source.path, picture)
                 if check is not None:
                     check(source, None, picture)
                 out.insert_image_page(start, picture)
                 if bookmarks:
                     outline.append(OutlineItem(source.path.stem, dest=Destination(start)))
             else:
+                check_source_kind(n, source.path, read_head(source.path))
                 try:
                     doc = engine.open(source.path, source.password)
                 except PasswordRequired as exc:

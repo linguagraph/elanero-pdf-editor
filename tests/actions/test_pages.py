@@ -227,6 +227,21 @@ def test_insert_file_image_adds_one_page(open_copy: Opener) -> None:
     assert s.undo() and s.page_count == count
 
 
+def test_a_pdf_named_as_an_image_is_refused_and_changes_nothing(
+    open_copy: Opener, fixture_pdf
+) -> None:
+    s = open_copy("text_multipage")
+    count = s.page_count
+    data = fixture_pdf("outline").read_bytes()
+    with pytest.raises(Refused) as caught:
+        page_actions.insert_file(s, InsertFile(data, "scan.png", at=0))
+    assert caught.value.reason == "image_unreadable"
+    with pytest.raises(Refused) as caught:
+        page_actions.insert_image(s, InsertImage(at=0, data=data))
+    assert caught.value.reason == "image_unreadable"
+    assert s.page_count == count
+
+
 def test_insert_file_asks_for_a_password_only_when_needed(open_copy: Opener, fixture_pdf) -> None:
     s = open_copy("text_multipage")
     count = s.page_count
@@ -552,8 +567,8 @@ BUSY_CASES: dict[str, object] = {
     "pages.duplicate": DuplicatePages((0,)),
     "pages.rotate": RotatePages((0,), 90),
     "pages.insert_blank": InsertBlankPage(at=0),
-    "pages.insert_file": InsertFile(b"", "scan.png", at=0),
-    "pages.insert_image": InsertImage(at=0, data=b""),
+    "pages.insert_file": InsertFile(png_bytes(), "scan.png", at=0),
+    "pages.insert_image": InsertImage(at=0, data=png_bytes()),
     "pages.replace": ReplacePages((0,), b"", (0,)),
     "pages.crop_margins": CropMargins((0,), 1, 1, 1, 1),
     "pages.crop_rect": CropRect((0,), Rect(0, 0, 10, 10)),

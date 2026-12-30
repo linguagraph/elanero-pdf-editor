@@ -98,3 +98,100 @@ def test_move_order() -> None:
     assert move_order(5, [3, 4], 0) == ([3, 4, 0, 1, 2], [0, 1])
     assert move_order(3, [1], 1) == ([0, 1, 2], [1])
     assert move_order(3, [0], 3) == ([1, 2, 0], [2])
+
+
+def _header_png(path: Path, width: int, height: int) -> Path:
+    """A PNG that declares ``width`` by ``height`` and carries no picture data (issue #1054)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr))
+    return path
+
+
+def test_sniff_kind_reads_content_not_name() -> None:
+    from pdfeditor.services.assembly import SourceKind, sniff_kind
+
+    assert sniff_kind(b"%PDF-1.7\n") is SourceKind.PDF
+    assert sniff_kind(b"leading junk\n%PDF-1.4") is SourceKind.PDF  # a reader accepts junk first
+    assert sniff_kind(b"\x89PNG\r\n\x1a\n....") is SourceKind.IMAGE
+    assert sniff_kind(b"\xff\xd8\xff\xe0....") is SourceKind.IMAGE
+    assert sniff_kind(b"GIF89a....") is SourceKind.IMAGE
+    assert sniff_kind(b"BM....") is SourceKind.IMAGE
+    assert sniff_kind(b"II*\x00....") is SourceKind.IMAGE
+    assert sniff_kind(b"MM\x00*....") is SourceKind.IMAGE
+    assert sniff_kind(b"RIFF\x00\x00\x00\x00WEBPVP8 ") is SourceKind.IMAGE
+    assert sniff_kind(b"<svg xmlns='http://www.w3.org/2000/svg'/>") is None
+    assert sniff_kind(b"") is None
+    assert sniff_kind(b"\x89PN") is None  # short input is not a magic
+    assert sniff_kind(b"x" * 2000 + b"%PDF-1.7") is None  # past the 1 KiB the check reads
+
+
+def test_merge_refuses_an_image_named_pdf_before_any_engine_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pdfeditor.services.assembly import SourceKindError
+
+    _header_png(tmp_path / "x.pdf", 8000, 6000)  # 48 MP, header only
+    opened: list[Path] = []
+    monkeypatch.setattr(ENGINE, "open", lambda p, *a, **k: opened.append(Path(p)))
+    with ENGINE_LOCK, pytest.raises(SourceKindError) as caught:
+        merge(ENGINE, [MergeSource(tmp_path / "x.pdf")])
+    assert caught.value.index == 0
+    assert "named .pdf but holds an image" in str(caught.value)
+    assert opened == []
+
+
+def test_merge_refuses_pdfs_named_as_images(fixture_pdf, tmp_path: Path) -> None:
+    from pdfeditor.services.assembly import SourceKindError
+
+    plain = tmp_path / "y.png"
+    plain.write_bytes(fixture_pdf("outline").read_bytes())  # three-plus pages, named .png
+    locked = tmp_path / "z.png"
+    locked.write_bytes(fixture_pdf("encrypted").read_bytes())  # owner password only (AES-256)
+    for path in (plain, locked):
+        with ENGINE_LOCK, pytest.raises(SourceKindError) as caught:
+            merge(ENGINE, [MergeSource(path)])
+        assert "named .png but holds a PDF" in str(caught.value), path.name
+
+
+def test_describe_reports_a_content_mismatch(tmp_path: Path) -> None:
+    info = describe(_header_png(tmp_path / "x.pdf", 8000, 6000))
+    assert info.error == "this file is named .pdf but holds an image" and info.page_count == 0
+
+
+def test_engine_refuses_a_pdf_as_an_image() -> None:
+    from pdfeditor.engine.base import EngineError
+
+    doc = ENGINE.new_document()
+    try:
+        with ENGINE_LOCK, pytest.raises(EngineError):
+            doc.insert_image_page(0, _pdf_bytes())
+    finally:
+        with ENGINE_LOCK:
+            doc.close()
+
+
+def _png_bytes() -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (1, 2, 3)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _pdf_bytes() -> bytes:
+    doc = ENGINE.new_document()
+    try:
+        with ENGINE_LOCK:
+            doc.insert_image_page(0, _png_bytes())
+            return doc.to_bytes()
+    finally:
+        with ENGINE_LOCK:
+            doc.close()

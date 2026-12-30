@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pdfeditor.actions.base import Refused
 from pdfeditor.model import platform
+from pdfeditor.services.assembly import SourceKind, sniff_kind
 from pdfeditor.services.image_input import ImageTooManyPixels, probe_image
 
 
@@ -50,6 +51,10 @@ def check_page_image(data: bytes) -> None:
             f"This image is larger than {caps.max_image_bytes // 1024**2} MB.",
             reason="image_too_large",
         )
+    # Content decides (issue #1054): a PDF, or any other document, is refused whatever its name.
+    # JPEG XR passes here because its magic is known, though Pillow cannot read it (#1027 D2).
+    if sniff_kind(data) is not SourceKind.IMAGE:
+        raise Refused("This file is not an image the editor can read.", reason="image_unreadable")
     try:
         probe = probe_image(data)
     except ImageTooManyPixels:
