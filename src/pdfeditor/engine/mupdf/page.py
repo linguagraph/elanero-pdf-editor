@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import weakref
 from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
@@ -33,6 +34,8 @@ from pdfeditor.model.text import Block, Char, FontFlags, Line, Span, TableData, 
 
 if TYPE_CHECKING:
     from pdfeditor.engine.mupdf.document import MuDocument
+
+_log = logging.getLogger(__name__)
 
 _COLORSPACES = {
     ColorMode.RGB: (pymupdf.csRGB, False),
@@ -455,10 +458,42 @@ class MuPage:
             raise ValueError("start and limit must be 0 or more")
         out: list[AnnotationModel] = []
         skipped = 0
-        for annot in self._annot_walk():
-            if annot.type[0] in _ANNOT_LIST_SKIP:
+        walk = self._annot_walk()
+        while True:
+            # Only the walk's own steps are guarded: an error in the caller's ``types`` filter
+            # must reach the caller, not start a second read.
+            try:
+                annot = next(walk, None)
+            except Exception:
+                _log.debug("annotation walk failed; reading with annots()", exc_info=True)
+                return self._annots_fallback(start=start, limit=limit, types=types)
+            if annot is None:
+                return out
+            kind = annot.type
+            if kind[0] in _ANNOT_LIST_SKIP:
                 continue
-            if types is not None and AnnotationType.from_pdf_name(annot.type[1]) not in types:
+            if types is not None and AnnotationType.from_pdf_name(kind[1]) not in types:
+                continue
+            if skipped < start:
+                skipped += 1
+                continue
+            if limit is not None and len(out) >= limit:
+                return out
+            out.append(self._annot_model(annot))
+
+    def _annots_fallback(
+        self, *, start: int, limit: int | None, types: frozenset[AnnotationType] | None
+    ) -> list[AnnotationModel]:
+        """The same selection as ``annotations()``, read with ``Page.annots()``: one lookup from
+        the head per annotation (quadratic), which the walk replaced. Used only when the walk
+        raises."""
+        out: list[AnnotationModel] = []
+        skipped = 0
+        for annot in self.fz.annots():
+            kind = annot.type
+            if kind[0] in _ANNOT_LIST_SKIP:
+                continue
+            if types is not None and AnnotationType.from_pdf_name(kind[1]) not in types:
                 continue
             if skipped < start:
                 skipped += 1

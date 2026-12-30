@@ -7,9 +7,10 @@ without any timing.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pymupdf
 import pytest
@@ -191,3 +192,65 @@ def test_read_then_save_replaces_the_file(engine: Engine, walk_pdf: Path, tmp_pa
         opened.save()
     finally:
         opened.close()
+
+
+def test_failing_walk_falls_back_to_annots(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: Engine,
+    walk_pdf: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """If the one-pass walk raises on its first low-level step, the read falls back to
+    ``Page.annots()`` and returns the same list the walk would, for each window. The fallback
+    is logged at DEBUG."""
+    opened = engine.open(walk_pdf)
+    try:
+        page = opened.page(0)
+        windows = [
+            {},
+            {"start": 1, "limit": 2},
+            {"types": frozenset({AnnotationType.SQUARE})},
+        ]
+        expected = [page.annotations(**kw) for kw in windows]
+
+        original = pymupdf.mupdf.pdf_next_annot
+        calls: list[int] = []
+
+        def flaky(annot: Any) -> Any:
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("walk step failed")
+            return original(annot)
+
+        monkeypatch.setattr(pymupdf.mupdf, "pdf_next_annot", flaky)
+        caplog.set_level(logging.DEBUG, logger="pdfeditor.engine.mupdf.page")
+        for kw, want in zip(windows, expected, strict=True):
+            calls.clear()
+            assert page.annotations(**kw) == want
+            assert calls, "the walk was not attempted"
+        assert any(
+            r.levelno == logging.DEBUG and "annots()" in r.getMessage() for r in caplog.records
+        )
+    finally:
+        opened.close()
+
+
+def test_type_filter_error_propagates_and_does_not_fall_back(
+    engine: Engine, walk_pdf: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An error raised by the caller's ``types`` filter is not a walk failure: it reaches the
+    caller, and no fallback is logged."""
+
+    class ExplodingTypes:
+        def __contains__(self, item: object) -> bool:
+            raise RuntimeError("filter failed")
+
+    opened = engine.open(walk_pdf)
+    try:
+        page = opened.page(0)
+        caplog.set_level(logging.DEBUG, logger="pdfeditor.engine.mupdf.page")
+        with pytest.raises(RuntimeError, match="filter failed"):
+            page.annotations(types=cast(frozenset[AnnotationType], ExplodingTypes()))
+    finally:
+        opened.close()
+    assert not any("annots()" in r.getMessage() for r in caplog.records)
