@@ -1290,6 +1290,42 @@ def annotations_unnamed() -> None:
     _save(doc, "annotations_unnamed.pdf")
 
 
+def annotations_walk() -> None:
+    """Several annotation types on one page, with the kinds the list leaves out (links, popups and
+    widgets), for the one-pass and ranged reads (design 1025 2.4). Page 2 has none; page 3 has a
+    redaction mark between two squares."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=A4.width, height=A4.height)
+    field = pymupdf.Widget()
+    field.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    field.field_name = "Name"
+    field.rect = pymupdf.Rect(72, 100, 240, 120)
+    page.add_widget(field)
+    note = page.add_text_annot((72, 150), "Note one")
+    note.set_popup(pymupdf.Rect(200, 150, 320, 190))
+    page.add_rect_annot(pymupdf.Rect(72, 200, 200, 240))
+    page.insert_link(
+        {
+            "kind": pymupdf.LINK_URI,
+            "from": pymupdf.Rect(72, 260, 160, 275),
+            "uri": "https://example.com/",
+        }
+    )
+    page.add_highlight_annot(pymupdf.Rect(72, 290, 240, 305))
+    second = pymupdf.Widget()
+    second.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    second.field_name = "Email"
+    second.rect = pymupdf.Rect(72, 320, 240, 340)
+    page.add_widget(second)
+    page.add_ink_annot([[(320, 250), (360, 300), (400, 260)]])
+    doc.new_page(width=A4.width, height=A4.height)
+    page3 = doc.new_page(width=A4.width, height=A4.height)
+    page3.add_rect_annot(pymupdf.Rect(72, 120, 200, 180))
+    page3.add_redact_annot(pymupdf.Rect(72, 220, 200, 240))
+    page3.add_rect_annot(pymupdf.Rect(72, 260, 200, 320))
+    _save(doc, "annotations_walk.pdf")
+
+
 # The pikepdf builders below are copies of the test helpers they replace (tests/engine/
 # test_shared_objects.py), so the bytes match what those tests built. pikepdf runs only on the
 # host, so each import stays inside its function; the tests load the output with fixture_pdf().
@@ -1967,6 +2003,7 @@ GENERATORS: dict[str, Callable[[], None]] = {
     "vector_art": vector_art,
     "annotations": annotations,
     "annotations_unnamed": annotations_unnamed,
+    "annotations_walk": annotations_walk,
     "outline": outline,
     "outline_irregular": outline_irregular,
     "outline_unsorted": outline_unsorted,
