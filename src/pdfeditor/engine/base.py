@@ -13,7 +13,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from pdfeditor.model.annotations import AnnotationModel
+from pdfeditor.model.annotations import AnnotationModel, AnnotationType
 from pdfeditor.model.color import Color
 from pdfeditor.model.forms import FormFieldInfo
 from pdfeditor.model.geometry import Matrix, Quad, Rect
@@ -255,7 +255,13 @@ class Page(Protocol):
         page per engine lock window through this, not the whole document in one window."""
         ...
 
-    def annotations(self) -> list[AnnotationModel]:
+    def annotations(
+        self,
+        *,
+        start: int = 0,
+        limit: int | None = None,
+        types: frozenset[AnnotationType] | None = None,
+    ) -> list[AnnotationModel]:
         """Every annotation on the page, each with a non-empty ``name``.
 
         Names are distinct within the page and stable while the document stays open: reading the
@@ -263,6 +269,11 @@ class Page(Protocol):
         call (update, delete, ...). An annotation without a /NM gets an engine-made name, so
         comments from other applications are addressable too. Names may change after a save and
         reopen, when the engine renumbers objects.
+
+        ``types`` keeps only annotations of those types. ``start`` (at least 0) and ``limit`` (at
+        least 0, or ``None`` for no limit) count into the kept list, so the call equals
+        ``[a for a in annotations() if types is None or a.type in types][start:][:limit]``.
+        A ranged call converts only its own slice, so a list can be read in windows.
         """
         ...
 

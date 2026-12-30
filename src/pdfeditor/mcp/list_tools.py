@@ -39,9 +39,11 @@ def _walk[T](
     entry: Entry,
     tool: str,
     pages: Callable[[], list[int]],
-    fetch: Callable[[int], list[T]],
+    fetch: Callable[[int, int, int], list[T]],
 ) -> tuple[list[T], str | None]:
-    """Rows from ``fetch`` for each page ``pages()`` gives, at most ``LIST_LIMIT`` per call.
+    """Rows from ``fetch(page, offset, count)`` for each page ``pages()`` gives, at most
+    ``LIST_LIMIT`` per call. ``fetch`` returns at most ``count`` rows of that page from ``offset``,
+    so a page is read in ranges and a call converts only what it carries.
 
     The cursor's ``i`` counts into ``pages`` and its ``o`` into that page's rows, so a page that
     holds more rows than one call carries is resumed in the middle (the same walk as search).
@@ -53,9 +55,11 @@ def _walk[T](
     rows: list[T] = []
     budget = _Budget()
     while item < len(listed) and len(rows) < LIST_LIMIT:
+        want = LIST_LIMIT - len(rows)
         with _page_window(ctx, entry, version):  # one lock window per page
-            found = fetch(listed[item])[offset:]
-        taken = budget.take(found[: LIST_LIMIT - len(rows)])
+            # One row more than this call can carry, to learn whether the page has more rows.
+            found = fetch(listed[item], offset, want + 1)
+        taken = budget.take(found[:want])
         rows.extend(taken)
         if len(found) > len(taken):  # this page has more rows than this call can carry
             offset += len(taken)
@@ -82,16 +86,31 @@ def _with_cursor(structured: dict[str, Any], cursor_token: str | None) -> dict[s
     return structured
 
 
+def _sliced[T](full: Callable[[int], list[T]]) -> Callable[[int, int, int], list[T]]:
+    """A page's whole row list (read in one window) as a ranged fetch, for the walks that have no
+    engine range to ask for."""
+
+    def fetch(index: int, offset: int, count: int) -> list[T]:
+        return full(index)[offset : offset + count]
+
+    return fetch
+
+
 def list_annotations(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
     engine_page = entry.session.document.page
+
+    def annotations_on(index: int, offset: int, count: int) -> list[dict[str, Any]]:
+        return [
+            _annotation_row(a) for a in engine_page(index).annotations(start=offset, limit=count)
+        ]
 
     rows, more = _walk(
         ctx,
         entry,
         "list_annotations",
         lambda: _pages(ctx, entry),
-        lambda index: [_annotation_row(a) for a in engine_page(index).annotations()],
+        annotations_on,
     )
     structured = _with_cursor({"annotations": rows}, more)
     text = _labelled(f"[page {r['page'] + 1}] {r['type']}: {r['contents']}" for r in rows)
@@ -109,8 +128,10 @@ def list_redaction_marks(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
     engine_page = entry.session.document.page
 
-    def marks_on(index: int) -> list[dict[str, Any]]:
-        found = [a for a in engine_page(index).annotations() if a.type is AnnotationType.REDACT]
+    def marks_on(index: int, offset: int, count: int) -> list[dict[str, Any]]:
+        found = engine_page(index).annotations(
+            start=offset, limit=count, types=frozenset({AnnotationType.REDACT})
+        )
         return [
             _document_row(
                 {"page": a.page_index, "rects": [_rect(r) for r in mark_areas(a)]},
@@ -141,7 +162,7 @@ def list_page_objects(ctx: CallContext) -> ToolOutcome:
             rows.append(row)
         return rows
 
-    rows, more = _walk(ctx, entry, "list_page_objects", lambda: [index], objects_on)
+    rows, more = _walk(ctx, entry, "list_page_objects", lambda: [index], _sliced(objects_on))
     structured = _with_cursor({"objects": rows}, more)
     text = _labelled(o["text"] for o in rows if "text" in o)
     return ToolOutcome(structured, text=text)
@@ -178,7 +199,7 @@ def list_form_fields(ctx: CallContext) -> ToolOutcome:
         entry,
         "list_form_fields",
         lambda: list(range(entry.session.page_count)),
-        fields_on,
+        _sliced(fields_on),
     )
     structured = _with_cursor({"fields": rows}, more)
     text = _labelled(f"{f['name']} = {f['value']}" for f in rows)

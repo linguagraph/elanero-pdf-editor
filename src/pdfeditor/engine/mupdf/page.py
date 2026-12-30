@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import io
-from collections.abc import Collection, Sequence
+import logging
+import weakref
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +34,8 @@ from pdfeditor.model.text import Block, Char, FontFlags, Line, Span, TableData, 
 
 if TYPE_CHECKING:
     from pdfeditor.engine.mupdf.document import MuDocument
+
+_log = logging.getLogger(__name__)
 
 _COLORSPACES = {
     ColorMode.RGB: (pymupdf.csRGB, False),
@@ -438,8 +442,83 @@ class MuPage:
     def form_fields(self) -> list[FormFieldInfo]:
         return forms.page_form_fields(self.fz)
 
-    def annotations(self) -> list[AnnotationModel]:
-        return [self._annot_model(a) for a in self.fz.annots()]
+    def annotations(
+        self,
+        *,
+        start: int = 0,
+        limit: int | None = None,
+        types: frozenset[AnnotationType] | None = None,
+    ) -> list[AnnotationModel]:
+        """One pass over the page's annotation list, as ``Page.annots()`` lists it but without its
+        per-annotation lookup from the head (design 1025 1.5, quadratic). Links, popups and widgets
+        are skipped, as ``annots()`` skips them. Only the kept annotations in
+        ``[start, start + limit)`` are converted; the walk stops after the last one, and nothing
+        is kept after the call."""
+        if start < 0 or (limit is not None and limit < 0):
+            raise ValueError("start and limit must be 0 or more")
+        out: list[AnnotationModel] = []
+        skipped = 0
+        walk = self._annot_walk()
+        while True:
+            # Only the walk's own steps are guarded: an error in the caller's ``types`` filter
+            # must reach the caller, not start a second read.
+            try:
+                annot = next(walk, None)
+            except Exception:
+                _log.debug("annotation walk failed; reading with annots()", exc_info=True)
+                return self._annots_fallback(start=start, limit=limit, types=types)
+            if annot is None:
+                return out
+            kind = annot.type
+            if kind[0] in _ANNOT_LIST_SKIP:
+                continue
+            if types is not None and AnnotationType.from_pdf_name(kind[1]) not in types:
+                continue
+            if skipped < start:
+                skipped += 1
+                continue
+            if limit is not None and len(out) >= limit:
+                return out
+            out.append(self._annot_model(annot))
+
+    def _annots_fallback(
+        self, *, start: int, limit: int | None, types: frozenset[AnnotationType] | None
+    ) -> list[AnnotationModel]:
+        """The same selection as ``annotations()``, read with ``Page.annots()``: one lookup from
+        the head per annotation (quadratic), which the walk replaced. Used only when the walk
+        raises."""
+        out: list[AnnotationModel] = []
+        skipped = 0
+        for annot in self.fz.annots():
+            kind = annot.type
+            if kind[0] in _ANNOT_LIST_SKIP:
+                continue
+            if types is not None and AnnotationType.from_pdf_name(kind[1]) not in types:
+                continue
+            if skipped < start:
+                skipped += 1
+                continue
+            if limit is not None and len(out) >= limit:
+                break
+            out.append(self._annot_model(annot))
+        return out
+
+    def _annot_walk(self) -> Iterator[pymupdf.Annot]:
+        """Each annotation of the page in list order, one step at a time with the low-level
+        ``pdf_next_annot``. ``Annot.next`` is not used: it does not set the parent as a weak
+        reference, so the page and its annotations form a cycle that keeps the document open
+        until a collection, and a later save cannot replace the file on Windows. Widgets and
+        popups are not in this list on PyMuPDF 2.3 (the walk test compares it with ``annots()``)."""
+        annot: pymupdf.Annot | None = self.fz.first_annot
+        while annot is not None:
+            yield annot
+            raw = pymupdf.mupdf.pdf_next_annot(annot.this)
+            if not raw.m_internal:
+                return
+            nxt = pymupdf.Annot(raw)
+            nxt.thisown = True
+            nxt.parent = weakref.proxy(self.fz)
+            annot = nxt
 
     def _annot_model(self, annot: pymupdf.Annot) -> AnnotationModel:
         atype = AnnotationType.from_pdf_name(annot.type[1])
@@ -530,6 +609,11 @@ class MuPage:
             image=image,
         )
 
+
+# The types ``Page.annots()`` leaves out: links, popups and widgets (forms have their own reader).
+_ANNOT_LIST_SKIP = frozenset(
+    {pymupdf.PDF_ANNOT_LINK, pymupdf.PDF_ANNOT_POPUP, pymupdf.PDF_ANNOT_WIDGET}
+)
 
 # Types whose read-back is the stored /Rect (``annots.stored_rect``), not ``annot.rect``. Squares
 # and circles are written with /Rect exactly; the vertex types have /Rect derived by MuPDF, and
