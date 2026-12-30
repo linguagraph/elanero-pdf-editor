@@ -372,8 +372,115 @@ def open_document(source: Path | bytes, password: str | PasswordCallback | None)
 PAGE_OBJECT_LIMIT = 64
 
 
-# The deepest outline level whose style flags are read through PyMuPDF (see _outline_entries).
-OUTLINE_EXTEND_DEPTH = 1000
+def _outline_item_style(mu: Any, item: Any) -> dict[str, Any]:
+    """The keys PyMuPDF's _extend_toc_items sets for one outline item, read from its dictionary.
+
+    The same rules as that helper, so the result is the same dict: /F equal to 1 (italic), 2
+    (bold) or 3 (both); /Count below zero (collapsed) or above zero (open), with no key at zero;
+    /C as an array of three numbers; the zoom of the destination (0.0 when it has none).
+    """
+    style: dict[str, Any] = {"xref": mu.pdf_to_num(item)}
+    flags = mu.pdf_to_int(mu.pdf_dict_gets(item, "F"))
+    if flags in (1, 3):
+        style["italic"] = True
+    if flags in (2, 3):
+        style["bold"] = True
+    count = mu.pdf_to_int(mu.pdf_dict_gets(item, "Count"))
+    if count < 0:
+        style["collapse"] = True
+    elif count > 0:
+        style["collapse"] = False
+    color = mu.pdf_dict_gets(item, "C")
+    if mu.pdf_is_array(color) and mu.pdf_array_len(color) == 3:
+        style["color"] = tuple(mu.pdf_to_real(mu.pdf_array_get(color, i)) for i in range(3))
+    dest = mu.pdf_dict_gets(item, "Dest")
+    if not dest.m_internal or not mu.pdf_is_array(dest):
+        dest = mu.pdf_dict_gets(mu.pdf_dict_gets(item, "A"), "D")
+    zoom = 0.0
+    if mu.pdf_is_array(dest) and mu.pdf_array_len(dest) == 5:
+        zoom = mu.pdf_to_real(mu.pdf_array_get(dest, 4))
+    style["zoom"] = float(zoom)
+    return style
+
+
+def _outline_styles(pdf: Any, count: int) -> list[dict[str, Any]] | None:
+    """The style keys of each outline item, depth first, in one linear walk.
+
+    PyMuPDF's _extend_toc_items finds each item's xref again from the list head for every item,
+    so its cost grows with the square of the outline size. This walks the /First and /Next links
+    once, in the order fz.outline gives (children before the next sibling), with an explicit stack
+    so depth does not matter. None when the walk finds other than ``count`` items (a damaged
+    outline): the caller then keeps the defaults, as it did when that helper found nothing to do.
+    The walk stops at count + 1 items, so a /Next loop ends too.
+    """
+    mu = pymupdf.mupdf
+    styles: list[dict[str, Any]] = []
+    root = mu.pdf_dict_gets(mu.pdf_trailer(pdf), "Root")
+    first = mu.pdf_dict_gets(mu.pdf_dict_gets(root, "Outlines"), "First")
+    stack: list[Any] = [first]
+    while stack:
+        item = stack.pop()
+        if not item.m_internal:
+            continue
+        if len(styles) >= count:
+            return None
+        styles.append(_outline_item_style(mu, item))
+        stack.append(mu.pdf_dict_gets(item, "Next"))  # siblings after this item's subtree
+        stack.append(mu.pdf_dict_gets(item, "First"))  # its children first
+    return styles if len(styles) == count else None
+
+
+def _attachment_at(mu: Any, names: Any, index: int) -> EmbeddedFile:
+    """The attachment whose name is at ``index`` in the flat /EmbeddedFiles /Names array.
+
+    The same fields PyMuPDF's embfile_info reads, the same escapes, and the same size rule
+    (/DL, else /Params /Size, else -1; then /Length, else -1).
+    """
+    spec = mu.pdf_array_get(names, index + 1)
+    name = pymupdf.JM_EscapeStrFromStr(mu.pdf_to_text_string(mu.pdf_array_get(names, index)))
+    filename = pymupdf.JM_EscapeStrFromStr(mu.pdf_to_text_string(mu.pdf_dict_gets(spec, "F")))
+    ufilename = pymupdf.JM_EscapeStrFromStr(mu.pdf_to_text_string(mu.pdf_dict_gets(spec, "UF")))
+    description = pymupdf.JM_UnicodeFromStr(mu.pdf_to_text_string(mu.pdf_dict_gets(spec, "Desc")))
+    stream = mu.pdf_dict_gets(mu.pdf_dict_gets(spec, "EF"), "F")
+    length = -1
+    if mu.pdf_dict_gets(stream, "Length").m_internal:
+        length = mu.pdf_to_int(mu.pdf_dict_gets(stream, "Length"))
+    size = -1
+    if mu.pdf_dict_gets(stream, "DL").m_internal:
+        size = mu.pdf_to_int(mu.pdf_dict_gets(stream, "DL"))
+    elif mu.pdf_dict_gets(mu.pdf_dict_gets(stream, "Params"), "Size").m_internal:
+        size = mu.pdf_to_int(mu.pdf_dict_gets(mu.pdf_dict_gets(stream, "Params"), "Size"))
+    return EmbeddedFile(
+        name=name,
+        filename=ufilename or filename or name,
+        size=int(size or length or 0),
+        description=description or "",
+    )
+
+
+def _attachments(pdf: Any) -> list[EmbeddedFile]:
+    """Every attachment, in the order of the flat /EmbeddedFiles /Names array, in one pass.
+
+    PyMuPDF's embfile_info looks each name up in the whole array, so a file with N attachments
+    costs N squared. This reads each entry once. Like embfile_names, it reads only the flat array
+    (a /Kids tree is not read, as before). A name that occurs twice gets the first entry's fields,
+    as embfile_info's lookup by name gives.
+    """
+    mu = pymupdf.mupdf
+    names = mu.pdf_dict_gets(
+        mu.pdf_dict_gets(
+            mu.pdf_dict_gets(mu.pdf_dict_gets(mu.pdf_trailer(pdf), "Root"), "Names"),
+            "EmbeddedFiles",
+        ),
+        "Names",
+    )
+    if not mu.pdf_is_array(names):
+        return []
+    rows = [_attachment_at(mu, names, i) for i in range(0, mu.pdf_array_len(names), 2)]
+    first: dict[str, EmbeddedFile] = {}
+    for row in rows:
+        first.setdefault(row.name, row)
+    return [first[row.name] for row in rows]
 
 
 class MuDocument:
@@ -586,9 +693,8 @@ class MuDocument:
         PyMuPDF's get_toc recurses once per level, so a hostile file with a deep outline makes it
         raise RecursionError. The same items are walked here with an explicit stack (design m1.md
         2.7, M6.2). The bold, italic, colour and collapse flags come from PyMuPDF's own
-        ``_extend_toc_items``, which get_toc calls on the same list in the same order. Past
-        OUTLINE_EXTEND_DEPTH levels that helper is skipped (its own walk is not iterative either),
-        so a very deep outline keeps its titles and destinations but not those flags.
+        ``_extend_toc_items``, which get_toc adds to each item. That helper is replaced by
+        _outline_styles, a linear walk that gives the same keys, so any depth keeps its flags.
         """
         fz = self._fz
         fz.init_doc()
@@ -610,9 +716,11 @@ class MuDocument:
             entries.append([level, title, page, info])
             stack.append((level, item.next))  # siblings after this item's subtree
             stack.append((level + 1, item.down))  # its children first
-        deepest = max((entry[0] for entry in entries), default=0)
-        if fz.is_pdf and deepest <= OUTLINE_EXTEND_DEPTH:  # its own walk is recursive in C too
-            fz._extend_toc_items(entries)
+        if fz.is_pdf:
+            styles = _outline_styles(pymupdf._as_pdf_document(fz), len(entries))
+            if styles is not None:
+                for entry, style in zip(entries, styles, strict=True):
+                    entry[3].update(style)
         return [(e[0], e[1], e[2], e[3]) for e in entries]
 
     def outline(self) -> list[OutlineItem]:
@@ -679,18 +787,7 @@ class MuDocument:
         return pages.page_labels(self)
 
     def embedded_files(self) -> list[EmbeddedFile]:
-        out = []
-        for name in self._fz.embfile_names():
-            info = self._fz.embfile_info(name)
-            out.append(
-                EmbeddedFile(
-                    name=name,
-                    filename=info.get("ufilename") or info.get("filename") or name,
-                    size=int(info.get("size") or info.get("length") or 0),
-                    description=info.get("description") or "",
-                )
-            )
-        return out
+        return _attachments(pymupdf._as_pdf_document(self._fz))
 
     def extract_embedded_file(self, name: str) -> bytes:
         try:

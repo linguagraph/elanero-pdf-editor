@@ -2220,6 +2220,54 @@ def adversarial_wide_rows() -> None:
 GENERATORS["adversarial_wide_rows"] = adversarial_wide_rows
 
 
+def outline_flags() -> None:
+    # Bookmarks with every style the reader must report (bold, italic, both, neither, colour,
+    # a colour with four numbers, open and closed, a URI action, a zoom in the destination) at
+    # several levels. The engine's flag read is checked against PyMuPDF's on this file.
+    objects: dict[int, bytes] = {
+        1: b"<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+        4: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+        5: b"<< /Type /Outlines /First 6 0 R /Last 12 0 R /Count 7 >>",
+        6: b"<< /Title (Italic) /Parent 5 0 R /Next 7 0 R /First 13 0 R /Last 13 0 R /F 1 "
+        b"/Count -2 /Dest [3 0 R /XYZ 72 700 0.5] >>",
+        7: b"<< /Title (Bold open) /Parent 5 0 R /Next 8 0 R /First 14 0 R /Last 14 0 R /F 2 "
+        b"/Count 3 /C [1 0 0] /Dest [3 0 R /Fit] >>",
+        8: b"<< /Title (Both) /Parent 5 0 R /Next 9 0 R /F 3 /Count -1 /C [0 1 0 0] "
+        b"/Dest [4 0 R /XYZ 10 20 0] >>",
+        9: b"<< /Title (Flag five) /Parent 5 0 R /Next 10 0 R /F 5 /Count 0 "
+        b"/A << /S /GoTo /D [4 0 R /XYZ 0 0 2] >> >>",
+        10: b"<< /Title (Plain) /Parent 5 0 R /Next 11 0 R /Dest [3 0 R /Fit] >>",
+        11: b"<< /Title (Web) /Parent 5 0 R /Next 12 0 R /F 1 /Count 2 /C [0.5 0.5 0.5] "
+        b"/A << /S /URI /URI (https://example.org/) >> >>",
+        12: b"<< /Title (Yellow closed) /Parent 5 0 R /C [1 1 0] /Count -4 "
+        b"/First 15 0 R /Last 15 0 R /Dest [4 0 R /XYZ 5 5 0] >>",
+        13: b"<< /Title (Child bold) /Parent 6 0 R /F 2 /Count 0 /Dest [4 0 R /Fit] >>",
+        14: b"<< /Title (Child both) /Parent 7 0 R /F 3 /C [0 0 1] /Count 1 "
+        b"/Dest [3 0 R /XYZ 1 2 0.75] >>",
+        15: b"<< /Title (Child plain) /Parent 12 0 R /Dest [3 0 R /Fit] >>",
+    }
+    (OUT / "outline_flags.pdf").write_bytes(_raw_pdf(objects))
+
+
+def attachments_many() -> None:
+    # Five attachments in name-tree order: a name with a backslash and parentheses, a non-ASCII
+    # name, one with no description, and two of different sizes. The list must keep this order.
+    doc = pymupdf.open()
+    doc.new_page(width=A4.width, height=A4.height).insert_text((72, 72), "Many", fontsize=12)
+    doc.embfile_add("zeta", b"z" * 3, filename="zeta.txt", desc="Last by name")
+    doc.embfile_add("a\\b(c)", b"x" * 17, filename="a\\b(c).txt", desc="Escapes")
+    doc.embfile_add("Bericht \u00f6", b"o" * 1200, filename="Bericht.bin", desc="Umlaut")
+    doc.embfile_add("alpha", b"a", filename="alpha.txt")
+    doc.embfile_add("mid", b"m" * 64, filename="mid.dat", desc="Middle")
+    _save(doc, "attachments_many.pdf")
+
+
+GENERATORS["outline_flags"] = outline_flags
+GENERATORS["attachments_many"] = attachments_many
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-large", action="store_true", help="skip the 1000-page fixture")
