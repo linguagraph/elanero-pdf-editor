@@ -75,8 +75,8 @@ requests (the same rule as D1 to D5, design D90). The frozen builds are not budg
 ## Lock windows before and after (#1025)
 
 Slice 1025-r records the lock windows of the MCP read tools before slice 1025-1 and after the
-list-read fixes (1025-1 to 1025-4). The corpus, the columns and the decision rule are in
-[design/issue-1025.md](design/issue-1025.md) (section 2.2 and 2.3); the script is `scripts/mcp_perf.py`
+list-read fixes (slices 1025-1 to 1025-4). The corpus, the columns and the decision rule are in
+[design/issue-1025.md](design/issue-1025.md); the script is `scripts/mcp_perf.py`
 with its `--scale` option.
 
 ### Machine and runs
@@ -130,7 +130,6 @@ Unchanged within noise, from the `ordinary_10k` rows: `get_text` p50 4.63 ms bef
 - The "before" run measured the code before the fixes, so it shows the cost the fixes removed, not
   the cost of the current code.
 - The 0 windows in the after rows are served from the per-version cache. They do not show a per-call
-  cost. The first call of each version reads the whole list, and that cost is in the "after" first
-  call, not in these p50 and max figures.
+  cost. Where one whole-list read is paid, its cost is not in these p50 and max figures.
 - These are this machine's numbers only. The owner's reference run is still needed for the
   reference-machine figures before #1025 can be closed.
