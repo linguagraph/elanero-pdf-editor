@@ -100,7 +100,13 @@ The three runs:
 ### Rule outcome
 
 1. **Ordinary and hostile windows at full corpus.** On the after run no walk takes over 1 s. The
-   before run had 4 rows over 1000 ms max.
+   before run had 5 rows over 1000 ms max: `hostile_page` `list_annotations`, `hostile_page`
+   `list_redaction_marks` (max not recorded; its p50 is 3252.50 ms, so its max is above 1000 ms too),
+   `hostile_outline` `get_outline`, `hostile_attachments` `list_attachments` and `hostile_fields`
+   `list_form_fields`. Rule 1 (design section 2.3) for ordinary documents, judged on the window max
+   column (under 100 ms): holds for `ordinary_10k` `get_text` and `search` on the after run (largest
+   max `search` 11.43 ms) and for `perf_mixed_1000` (max 1.71 ms). Not judged for the other ordinary
+   rows, since their after-run max is not in this section.
 2. **Growth at x2.** No window grows more than 2.5x. The largest per-row ratio is 2.19
    (`hostile_fields` `list_form_fields` p50, 134.69 ms to 294.59 ms).
 3. **Whole-list reads.** Each whole list is read at most once per document version. The after run
