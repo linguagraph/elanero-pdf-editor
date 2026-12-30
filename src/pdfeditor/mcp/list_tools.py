@@ -162,18 +162,26 @@ def list_attachments(ctx: CallContext) -> ToolOutcome:
 
 def list_form_fields(ctx: CallContext) -> ToolOutcome:
     entry = _entry(ctx)
-    with entry.session.lock:
-        widgets = entry.session.document.form_fields()  # read only: no Command, not dirty
-    rows = [
-        _document_row(
-            {"type": w.type.value, "page": w.page_index, "read_only": w.read_only},
-            {"name": w.name, "value": w.value},
-        )
-        for w in widgets
-    ]
-    chosen, more = _flat(ctx, entry, "list_form_fields", rows)
-    structured = _with_cursor({"fields": chosen}, more)
-    text = _labelled(f"{f['name']} = {f['value']}" for f in chosen)
+    engine_page = entry.session.document.page
+
+    def fields_on(index: int) -> list[dict[str, Any]]:
+        return [
+            _document_row(
+                {"type": w.type.value, "page": w.page_index, "read_only": w.read_only},
+                {"name": w.name, "value": w.value},
+            )
+            for w in engine_page(index).form_fields()  # read only: no Command, not dirty
+        ]
+
+    rows, more = _walk(
+        ctx,
+        entry,
+        "list_form_fields",
+        lambda: list(range(entry.session.page_count)),
+        fields_on,
+    )
+    structured = _with_cursor({"fields": rows}, more)
+    text = _labelled(f"{f['name']} = {f['value']}" for f in rows)
     return ToolOutcome(structured, text=text)
 
 

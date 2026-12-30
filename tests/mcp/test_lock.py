@@ -108,10 +108,12 @@ class _Bump:
         return []
 
 
-def _open_walk_core(tmp_path: Path, fixture_pdf: Any, on_release: Any) -> tuple[McpCore, str, Any]:
+def _open_walk_core(
+    tmp_path: Path, fixture_pdf: Any, on_release: Any, name: str = "many_pages"
+) -> tuple[McpCore, str, Any]:
     folder = tmp_path / "allowed"
     folder.mkdir()
-    shutil.copyfile(fixture_pdf("many_pages"), folder / "many.pdf")
+    shutil.copyfile(fixture_pdf(name), folder / "many.pdf")
     core = McpCore(ServerConfig(allowed_dirs=(folder,)), catalogue_module.TOOLS)
     outcome = core.call_tool(
         "open_document",
@@ -238,6 +240,19 @@ def test_a_long_walk_gives_the_engine_lock_back_between_pages(
     try:
         _call(core, name, {"doc": doc, **extra}, CancelToken())
         assert len(taken) >= 2 and all(taken)  # the other thread got in between the pages
+    finally:
+        core.close()
+
+
+def test_list_form_fields_takes_the_engine_lock_once_per_page(
+    tmp_path: Path, fixture_pdf: Any
+) -> None:
+    # The form fixture has fields on its two pages: one lock window per page, not one for all.
+    core, doc, (_, walk) = _open_walk_core(tmp_path, fixture_pdf, lambda _r: None, "form_fields")
+    try:
+        structured = _call(core, "list_form_fields", {"doc": doc}, CancelToken())
+        assert walk.releases == 2
+        assert [f["name"] for f in structured["fields"]] == ["Name1", "Agree", "Id", "Rotated"]
     finally:
         core.close()
 
