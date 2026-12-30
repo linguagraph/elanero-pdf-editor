@@ -255,6 +255,8 @@ def merge_files(ctx: CallContext) -> ToolOutcome:
     total = 0  # the sources' sizes together: 100 sources of 512 MiB would be 50 GiB (D8, #1006)
     for raw in ctx.arguments["paths"]:
         path = policy.resolve_read(raw, suffixes=tuple(sorted(SUPPORTED_SUFFIXES)))
+        # The content must match the name before anything is opened (#1054).
+        assembly.check_source_kind(len(sources), path, assembly.read_head(path))
         size = path.stat().st_size
         if assembly.is_image(path):
             # An image source is read whole, so it gets the path cap, not the file cap (#1005, D6).

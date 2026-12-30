@@ -290,3 +290,32 @@ def test_a_refused_over_cap_image_changes_nothing_end_to_end(
     assert after["objects"].structured_content == before["objects"].structured_content
     assert after["text"].structured_content == before["text"].structured_content
     assert after["documents"].structured_content["documents"][0]["dirty"] is False
+
+
+def test_a_merge_source_whose_content_disagrees_with_its_name_is_refused_before_any_write(
+    tmp_path: Path, fixture_pdf: Callable[[str], Path]
+) -> None:
+    """Issue #1054: an image named .pdf and a PDF named .png (owner password only, so the
+    encryption refusal would not catch it under the image name) are both refused as content."""
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    shutil.copyfile(fixture_pdf("text_multipage"), folder / "text.pdf")
+    fake_pdf = _header_png(folder / "x.pdf", 8000, 6000)
+    locked_png = folder / "z.png"
+    shutil.copyfile(fixture_pdf("encrypted"), locked_png)
+    config = ServerConfig(allowed_dirs=(folder,), overwrite_dirs=(folder,))
+    out = folder / "merged.pdf"
+
+    for second in (fake_pdf, locked_png):
+
+        async def scenario(client: Any, source: Path = second) -> Any:
+            return await client.call_tool(
+                "merge_files",
+                {"paths": [str(folder / "text.pdf"), str(source)], "out_path": str(out)},
+            )
+
+        result = _run(config, scenario)
+        assert result.is_error, second.name
+        assert result.structured_content["code"] == "OPEN_FAILED", second.name
+        assert result.structured_content["reason"] == "content_mismatch", second.name
+        assert not out.exists()

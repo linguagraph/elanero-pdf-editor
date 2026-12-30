@@ -46,10 +46,12 @@ from pdfeditor.model.metadata import EncryptionMethod, SpaceUsage
 from pdfeditor.services.assembly import (
     SUPPORTED_SUFFIXES,
     MergeSource,
+    SourceKindError,
     SourceLockedError,
     SourcePagesError,
     SplitMode,
     SplitPlan,
+    check_source_kind,
     is_image,
     merge,
     part_names,
@@ -725,6 +727,11 @@ def _convert_merge(data: object, buffers: BufferTable) -> dto.MergeArgs:
                 raise RpcFailure(INVALID_ARGS, f"{path}: too long", {"path": path})
         if is_image(Path(source.name)):
             _check_merge_image(source.data, f"args.sources[{index}].data")
+        try:  # the content must match the name (#1054), so the row is marked before the job starts
+            check_source_kind(index, Path(source.name), source.data)
+        except SourceKindError as exc:
+            path = f"args.sources[{index}].data"
+            raise RpcFailure(INVALID_ARGS, f"{path}: {exc.detail}", {"path": path}) from exc
         total += len(source.data)
     if total > limits.MAX_JOB_BYTES:
         raise RpcFailure(
@@ -774,6 +781,9 @@ def _run_merge(session: DocumentSession | None, args: dto.MergeArgs, ctx: JobCon
             raise RpcFailure(
                 REFUSED, "a source is encrypted", {"reason": "encrypted_source"}
             ) from exc
+        except SourceKindError as exc:
+            field = f"args.sources[{exc.index}].data"
+            raise RpcFailure(INVALID_ARGS, f"{field}: {exc.detail}", {"path": field}) from exc
         except SourcePagesError as exc:
             field = f"args.sources[{exc.index}].pages"
             raise RpcFailure(

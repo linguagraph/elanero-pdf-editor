@@ -881,6 +881,32 @@ def test_a_merge_image_source_the_web_cannot_decode_is_refused_before_the_job(
     assert "args.sources[1].data" in err["message"]
 
 
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [("x.pdf", "header"), ("y.png", "pdf")],
+    ids=["image-named-pdf", "pdf-named-png"],
+)
+def test_a_merge_source_whose_content_disagrees_with_its_name_is_refused(
+    web: None, fixture_pdf: Any, monkeypatch: pytest.MonkeyPatch, name: str, content: str
+) -> None:
+    def no_merge(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("the merge job must not start for a mismatched source")
+
+    monkeypatch.setattr(jobs, "merge", no_merge)
+    pdf = fixture_pdf("text_multipage").read_bytes()
+    data = _header_png(8000, 6000) if content == "header" else pdf
+    args = {
+        "sources": [
+            {"name": "text.pdf", "data": {"$bin": 0}},
+            {"name": name, "data": {"$bin": 1}},
+        ]
+    }
+    reply, _ = _run_merge_job(args, [pdf, data])
+    err = error(reply)
+    assert err["code"] == INVALID_ARGS
+    assert err["details"]["path"] == "args.sources[1].data"
+
+
 @pytest.mark.usefixtures("web")
 def test_a_small_png_source_merges_and_round_trips(fixture_pdf: Any) -> None:
     pdf = fixture_pdf("text_multipage").read_bytes()

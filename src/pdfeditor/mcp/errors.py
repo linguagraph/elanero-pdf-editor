@@ -23,6 +23,7 @@ from pdfeditor.engine.base import (
     TextTooLarge,
     UnsupportedFeature,
 )
+from pdfeditor.services.assembly import SourceKindError
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +130,9 @@ def map_exception(exc: BaseException) -> ToolError:
         return ToolError(code if code in ALL_CODES else "INTERNAL", exc.reason)
     if isinstance(exc, UnsupportedFeature):
         return ToolError("NOT_SUPPORTED")
+    # A source whose content is not what its name says (#1054): the file cannot be opened as named.
+    if isinstance(exc, SourceKindError):
+        return ToolError("OPEN_FAILED", "content_mismatch", {"index": exc.index})
     # SourceLockedError is a PasswordRequired too, so this check comes before OpenError (D21).
     if isinstance(exc, PasswordRequired):
         return ToolError("ENCRYPTED_NOT_SUPPORTED")
