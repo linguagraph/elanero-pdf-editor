@@ -24,6 +24,7 @@ from pdfeditor.mcp.decode import decode_action_args
 from pdfeditor.mcp.errors import ToolError
 from pdfeditor.mcp.paths import FilePolicy
 from pdfeditor.mcp.tools import action_tools
+from tests.annotation_names import canonical_comment_names
 from tests.mcp.harness import mcp_client
 
 pytestmark = pytest.mark.desktop_only
@@ -288,6 +289,7 @@ def test_a_restyle_without_a_label_undoes_under_the_desktop_label(
     folder = tmp_path / "allowed"
     folder.mkdir()
     shutil.copyfile(fixture_pdf("annotations"), folder / "notes.pdf")
+    canonical_comment_names(folder / "notes.pdf")  # PyMuPDF 2.3 names unnamed comments at random
 
     async def scenario(client: Any) -> tuple[Any, Any]:
         opened = await client.call_tool("open_document", {"path": str(folder / "notes.pdf")})
