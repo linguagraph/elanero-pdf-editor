@@ -71,3 +71,66 @@ requests (the same rule as D1 to D5, design D90). The frozen builds are not budg
 
 ## CI runners
 
+
+## Lock windows before and after (#1025)
+
+Slice 1025-r records the lock windows of the MCP read tools before slice 1025-1 and after the
+list-read fixes (1025-1 to 1025-4). The corpus, the columns and the decision rule are in
+[design/issue-1025.md](design/issue-1025.md) (section 2.2 and 2.3); the script is `scripts/mcp_perf.py`
+with its `--scale` option.
+
+### Machine and runs
+
+This machine is **not the owner's reference machine**. The numbers below are this machine's only. The
+owner's numbers come from the owner's reference run, which is still needed for the reference-machine
+figures.
+
+- OS: Windows 11 Pro, build 10.0.26300
+- CPU: AMD Ryzen 9 9950X 16-Core Processor, 32 logical processors
+- RAM: 125.6 GB
+- Python: 3.12.9 (CPython, in the project's `.venv`)
+- Build: the source tree (`python -m pdfeditor`), not the frozen `Elanero.exe`
+
+The three runs:
+
+- **before**: commit `3199f961`, the parent of `829075c8` (before slice 1025-1), full corpus.
+- **after**: `origin/main` at `83f82c8a` and later main, the state at the time of the run, full corpus.
+- **growth**: the same code as "after", with the corpus doubled (`--scale 2`).
+
+### Rule outcome
+
+1. **Ordinary and hostile windows at full corpus.** On the after run no walk takes over 1 s. The
+   before run had 4 rows over 1000 ms max.
+2. **Growth at x2.** No window grows more than 2.5x. The largest per-row ratio is 2.19
+   (`hostile_fields` `list_form_fields` p50, 134.69 ms to 294.59 ms).
+3. **Whole-list reads.** Each whole list is read at most once per document version. The after run
+   shows 0 windows for `list_attachments` and `get_outline` on repeated calls, served from the
+   per-version cache.
+
+### Rows that changed
+
+Times in ms. The "before" and "after" columns are p50 and max of the window, over the calls in brackets.
+
+| Row (corpus) | Calls | Before p50 | Before max | After p50 | After max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `hostile_page` `list_annotations` (2000 annotations) | 10 | 3219.55 | 4229.88 | 34.12 | 56.18 |
+| `hostile_outline` `get_outline` (20,000 entries) | 100 | 921.21 | 1030.52 | 0.00 | 0.00 (cached) |
+| `hostile_attachments` `list_attachments` (2000 attachments) | 10 | 9610.79 | 11990.12 | 0.00 | 0.00 (cached) |
+| `hostile_fields` `list_form_fields` (2000 widgets) | 10 | 3340.29 | 4378.93 | 134.69 | 187.32 |
+| `hostile_page` `list_redaction_marks` | 10 | 3252.50 | not recorded | 0.00 | 8.31 (p99 8.22; one walk, then cached) |
+
+The `list_redaction_marks` row is as the after run printed it: p50 0.00 ms, p99 8.22 ms, max 8.31 ms.
+Its before max is not in the run output used here.
+
+Unchanged within noise, from the `ordinary_10k` rows: `get_text` p50 4.63 ms before and 4.34 ms after;
+`search` p50 4.72 ms before and 4.66 ms after.
+
+### What these numbers are not
+
+- The "before" run measured the code before the fixes, so it shows the cost the fixes removed, not
+  the cost of the current code.
+- The 0 windows in the after rows are served from the per-version cache. They do not show a per-call
+  cost. The first call of each version reads the whole list, and that cost is in the "after" first
+  call, not in these p50 and max figures.
+- These are this machine's numbers only. The owner's reference run is still needed for the
+  reference-machine figures before #1025 can be closed.
