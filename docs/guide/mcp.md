@@ -59,9 +59,18 @@ Limits we know of:
   folders that contain them, such as your user profile. This is a precaution: Windows may send a Store
   app's writes there to a private copy. We have not verified whether that happens for `%TEMP%`. The
   installer and the one-file build do not refuse them.
-- We have not yet run the Store version with Claude Desktop or VS Code on a Windows machine with the
-  package installed. Until that run is recorded, check that the assistant starts Elanero and that a
-  saved file appears in the folder you chose.
+- The Store version is a full-trust package, not a sandboxed app. It can reach the folders your user
+  account can reach. Through Elanero, an agent is limited to the folders you list on the Agent access
+  page.
+- The Store version has not been run with Claude Desktop or VS Code. What was checked:
+  - **In CI only:** the build job installs the package and starts it through its execution alias from
+    a Node host (the way Claude Desktop starts servers). The check lists the tools, opens a sample
+    PDF in a folder it allows, saves it, and checks that the process exits with code 0 when its input
+    closes. The installed copy from the installer gets the same check. The results are in the CI logs
+    of each build, not on this page.
+  - **Not run here:** a local test of the package on a developer machine.
+- Until you have seen it work for yourself, check that the assistant starts Elanero and that a saved
+  file appears in the folder you chose.
 
 ## Turning agent access on and choosing folders
 

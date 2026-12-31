@@ -142,7 +142,7 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [x] M3.3 MCPB bundle for Claude Desktop, from the same build. _(PR #967)_
 - [x] M3.4 Config snippets (`--mcp-config claude-desktop|claude-code|vscode`). _(PR #973)_
 - [ ] M3.5 (optional) MCP Registry `server.json`; published only after the owner approves. _(draft in docs/mcp/registry/server.json; publish waits for owner approval)_
-- [ ] M3.6 Store (MSIX) and installer builds checked; limits recorded in the guide.
+- [ ] M3.6 Store (MSIX) and installer builds checked; limits recorded in the guide. _(partial: CI steps for `--quick` on the installed copy and the Store alias added in M3-3; the local Store run is not run here, and no CI run of those steps is cited yet; see [m3-frozen-checks.md](m3-frozen-checks.md))_
 
 ### M4: Desktop integration · [#882](https://github.com/linguagraph/elanero-pdf-editor/issues/882) · depends on M3
 

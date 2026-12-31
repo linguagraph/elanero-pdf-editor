@@ -429,6 +429,11 @@ jobs:
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
           if (-not (Select-String -Path $report -Pattern 'channel: Installer' -Quiet)) { throw 'not detected as installed' }
+          # The installed copy answers the agent checks too (M3-3): the quick checks, through the Node host.
+          uv run python scripts/make_fixtures.py
+          if ($LASTEXITCODE -ne 0) { throw 'make_fixtures failed' }
+          uv run python scripts/mcp_stdio_check.py --quick --node --exe "$app\Elanero.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'MCP quick check failed on the installed copy' }
 
           Run-Setup "$app\unins000.exe" '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES'
           for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep 1 } # it finishes from a temp copy
@@ -460,5 +465,8 @@ jobs:
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
           if (-not (Select-String -Path $report -Pattern 'channel: Microsoft Store' -Quiet)) { throw 'not detected as packaged' }
+          # The same quick checks through the Store alias, before the package is removed (M3-3).
+          uv run python scripts/mcp_stdio_check.py --quick --node --exe $alias
+          if ($LASTEXITCODE -ne 0) { throw 'MCP quick check failed on the Store alias' }
           Remove-AppxPackage -Package $pkg.PackageFullName
           if (Get-AppxPackage -Name 'LinguaGraph.ElaneroPDFEditor') { throw 'package still installed' }
