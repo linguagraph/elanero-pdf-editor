@@ -154,7 +154,10 @@ def _report(
     stamp = status.timestamp_validity
     modified = status.coverage != SignatureCoverageLevel.ENTIRE_FILE
     trusted = bool(status.trusted and (stamp is None or stamp.trusted))
-    verdict, summary, reason = _judge(status, stamp, modified, trusted)
+    # pyHanko reports docmdp_ok False for any unknown change, even when the signature sets no
+    # DocMDP restriction at all; only a signature that restricts changes can be broken by one.
+    restricted = signature.docmdp_level is not None
+    verdict, summary, reason = _judge(status, stamp, modified, trusted, restricted)
     signing_time: datetime | None = status.signer_reported_dt
     time_source = _time_source(stamp)
     if stamp is not None and time_source != SIGNER_CLOCK:
@@ -199,13 +202,13 @@ def _only_allowed_additions(status: Any) -> bool:
 
 
 def _judge(
-    status: Any, stamp: Any, modified: bool, trusted: bool
+    status: Any, stamp: Any, modified: bool, trusted: bool, restricted: bool
 ) -> tuple[SignatureVerdict, str, str]:
     """(verdict, validity sentence, reason). Order matters: the first failing check decides."""
     if not (status.intact and status.valid):
         text = "The signature doesn't match the document, so the signed content may have changed."
         return SignatureVerdict.INVALID, text, text
-    if status.docmdp_ok is False:
+    if status.docmdp_ok is False and restricted:
         text = "The document was changed after signing in a way the signature doesn't allow."
         return SignatureVerdict.INVALID, text, text
     if stamp is not None and not (stamp.intact and stamp.valid):
