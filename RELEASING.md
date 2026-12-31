@@ -3,12 +3,14 @@
 For a detailed, click-by-click walkthrough of building the package and submitting it in
 Partner Center, see [docs/microsoft-store-submission.md](docs/microsoft-store-submission.md).
 
-Every release ships three ways from the same source tag:
+Every release ships four ways from the same source tag:
 
 - **Microsoft Store:** `Elanero-<version>-x64.msix`. Microsoft signs it and updates users.
 - **Portable:** `Elanero.exe`.
 - **Installer:** `pdfeditor-<version>-setup.exe`, made with Inno Setup. It installs the app as a
   folder, which starts faster than the one-file exe because nothing is unpacked on launch.
+- **Claude Desktop bundle:** `Elanero-<version>-x64.mcpb`, the MCP server packed for Claude Desktop
+  (`build_exe.py --mcpb`). It is attached to the GitHub release only; its sha256 is in the notes.
 
 The portable exe and the installer are unsigned until we have a code-signing certificate
 (PLAN.md Phase 17 and Phase 18 S10).
@@ -105,9 +107,10 @@ yet: do it by hand as described, and don't invent one. The detailed Store steps 
    `git tag -a vX.Y.Z -m "Elanero X.Y.Z" && git push origin vX.Y.Z`. Pass: `release.yml` starts
    and its `version` job is green.
 10. **Build, test and GitHub release (automated).** `release.yml` runs `ci` (the full test run and
-    the only app build), then `github-release`, which attaches `Elanero.exe` and
-    `pdfeditor-X.Y.Z-setup.exe`. Pass: release `vX.Y.Z` exists with both files. Re-run only a failed
-    job.
+    the only app build), then `github-release`, which attaches `Elanero.exe`,
+    `pdfeditor-X.Y.Z-setup.exe` and the Claude Desktop bundle `Elanero-X.Y.Z-x64.mcpb`. Its notes
+    list the MCP tools and the bundle's sha256 (`scripts/release_notes.py`). Pass: release
+    `vX.Y.Z` exists with all three files, and its notes name the bundle. Re-run only a failed job.
 10a. **Move the perf baseline (after a green release).** Open a PR that sets `baseline_ref` in
     `tests/perf/budgets.json` to `vX.Y.Z`. Its body links the release's web-perf run (CODEOWNERS requires the
     link). The baseline moves only after the release, because the release's own web-perf run compares with the
@@ -139,6 +142,8 @@ yet: do it by hand as described, and don't invent one. The detailed Store steps 
     - Download: `gh release download vX.Y.Z --pattern Elanero.exe --dir $env:TEMP\elanero-check`
     - Self-test: `& $env:TEMP\elanero-check\Elanero.exe --self-test --self-test-report $env:TEMP\st.txt`,
       then read the report: it must end with `RESULT: OK`.
+    - Bundle: `gh release download vX.Y.Z --pattern "Elanero-*-x64.mcpb" --dir $env:TEMP\elanero-check`,
+      then `Get-FileHash` on it (SHA256). The hash must equal the `sha256` in the release notes.
     - Web app: `curl -s -o /dev/null -w "%{http_code}\n" https://linguagraph.github.io/elanero-pdf-editor/app/`
       prints `200`. The landing page and guide are at https://linguagraph.github.io/elanero-pdf-editor/.
 15. **Rollback (manual).** Nothing is automated. The web app and the desktop release each have
@@ -215,7 +220,8 @@ Pushing the tag (step 3) starts `.github/workflows/release.yml`:
   The web perf job restores the PyMuPDF wheel from a cache keyed on `web-pytest.yml` and
   `web/spike/versions.json`. If either changed since the last web-pytest run, run
   `gh workflow run web-pytest.yml --ref main` first, or the release is blocked on a cache miss.
-- **GitHub release:** attaches that `Elanero.exe` and installer to a release for the tag (step 8).
+- **GitHub release:** attaches that `Elanero.exe`, installer and `.mcpb` bundle to a release for the
+  tag (step 8). The notes list the MCP tools and the bundle's sha256.
   If this or the Store job fails, re-run just the failed job: nothing is built or tested again.
 - **Microsoft Store:** waits for your approval in Actions (the `microsoft-store` environment),
   then packs that build as an MSIX with the Partner Center identity, uploads it, sends the listing
