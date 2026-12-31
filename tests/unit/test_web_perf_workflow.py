@@ -201,6 +201,14 @@ def test_release_notes_carry_the_wheel_sha256() -> None:
     assert "^[0-9a-f]{64}$" in str(check["run"])
     create = next(s for s in steps if "gh release create" in str(s.get("run", "")))
     run = str(create["run"])
-    assert '--notes "Web engine wheel: $WHEEL_FILE, sha256 $WHEEL_SHA"' in run
+    # The notes file is written by scripts/release_notes.py, which puts the wheel line first
+    # (tests/unit/test_release_notes.py checks that line), and the release reads that file.
+    assert "python3 scripts/release_notes.py" in run
+    assert '--wheel-file "$WHEEL_FILE"' in run
+    assert '--wheel-sha256 "$WHEEL_SHA"' in run
+    assert "--out notes.md" in run
+    assert "--notes-file notes.md" in run
+    assert "--notes " not in run
     assert "--generate-notes" in run
-    assert run.index("WHEEL_SHA") < run.index("gh release create")
+    # The sha check runs before the notes are written, and the notes before the release.
+    assert run.index("WHEEL_SHA") < run.index("release_notes.py") < run.index("gh release create")
