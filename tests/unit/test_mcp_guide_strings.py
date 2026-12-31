@@ -51,6 +51,22 @@ QUOTED: tuple[tuple[str, str], ...] = (
     ),
     ("The client must declare form elicitation for this tool.", "src/pdfeditor/mcp/save.py"),
     ("Let AI agents use Elanero (MCP)", "src/pdfeditor/ui/dialogs/preferences.py"),
+    ("No allowed folder: every path tool will refuse its path.", "src/pdfeditor/mcp/stdio.py"),
+    ("does not exist; skipped", "src/pdfeditor/mcp/stdio.py"),
+    ("an unexpanded placeholder was ignored", "src/pdfeditor/mcp/stdio.py"),
+    (
+        "An allowed folder could not be opened; check the --allow options.",
+        "src/pdfeditor/mcp/stdio.py",
+    ),
+    ("A crash report was saved to", "src/pdfeditor/mcp/stdio.py"),
+    (
+        "The activity log could not be set up; it is off for this run.",
+        "src/pdfeditor/mcp/stdio.py",
+    ),
+    ("Encrypted PDFs are not supported.", "src/pdfeditor/mcp/errors.py"),
+    ("Too many documents are open with unsaved changes.", "src/pdfeditor/mcp/errors.py"),
+    ("A redaction left text behind. Undo it before saving.", "src/pdfeditor/mcp/errors.py"),
+    ("The Elanero execution alias is missing", "src/pdfeditor/mcp_config.py"),
 )
 
 

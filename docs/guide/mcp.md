@@ -5,8 +5,9 @@ edit the PDF files you allow it to reach, using Elanero's own engine. Elanero it
 network calls, and its engine runs on your computer. What a tool returns, such as page text, is
 passed to Claude Desktop and from there to the AI model you use.
 
-This page explains how to install the Claude Desktop bundle. The web version has its own tools for an agent in the
-browser, described in [Agents in the web app](#agents-in-the-web-app-webmcp).
+This page covers how to install the Claude Desktop bundle, the other hosts Elanero supports, the folders an
+agent may use, the activity log, live mode, and the tools the web app offers an agent (see
+[Agents in the web app](#agents-in-the-web-app-webmcp)).
 
 ## What you need
 
@@ -260,9 +261,14 @@ works on the file itself and reports these as not supported.
   install dialog and Claude Desktop's own steps were not verified in this check. Restart the host
   after any change in Preferences, because the folders are read when the host starts Elanero.
 - **The host cannot start Elanero.** Run the command the host uses, or `Elanero.exe --mcp-config
-  claude-code` from a terminal, and read the messages it prints on stderr. Not verified: a host
-  started from a window with no terminal, and the exact message each host shows. The message the
-  host shows when it cannot find the program is To confirm.
+  claude-code` from a terminal, and read the messages it prints on stderr. The server writes its
+  messages to stderr only, so they are in the host's own log; where each host keeps that log is To
+  confirm. A folder on the command line that breaks a rule ends the server with exit code 2 before it
+  answers, and the host then reports that the server did not start. If an allowed folder cannot be
+  opened, the server says "An allowed folder could not be opened; check the --allow options." If the
+  server crashes, its log says "A crash report was saved to …". Not verified: a host started from a
+  window with no terminal, and the exact message each host shows. The message the host shows when it
+  cannot find the program is To confirm.
 - **The one-file `Elanero.exe` is not supported.** Its settings are followed by the warning "This is
   the portable one-file Elanero.exe, which is not supported for agent access: ...". When the server
   starts from it, stderr also says "Running from the one-file build, which is not supported for agent
@@ -273,6 +279,16 @@ works on the file itself and reports these as not supported.
   refuse its path." This happens to a config copied from Preferences (`--mcp` alone) while the
   switch is off or no folder is listed. Turn on **Let AI agents use Elanero (MCP)**, add a folder,
   then restart the host. A config that names its folders with `--allow-dir` ignores Preferences.
+- **Every path is refused: no folder could be used.** Every folder the server was given was skipped,
+  for example a folder on a disconnected drive. The server writes "No allowed folder: every path tool
+  will refuse its path." to stderr. Each skipped folder has its own line: "A folder in Preferences was
+  skipped: ..." for Preferences, or `--allow-dir: folder '…' does not exist; skipped` on the command
+  line. Reconnect the drive or pick a folder that exists, then restart the host.
+- **`--allow-dir: an unexpanded placeholder was ignored`.** The host did not fill a `${...}` value, so
+  Elanero skipped it. The bundle passes `${user_config.overwrite_directories}` for its replace folders.
+  If you picked no replace folder and Claude Desktop leaves the placeholder unfilled, this line appears
+  on every start and does no harm. If you did pick one, the host did not fill it: install the bundle
+  again and check its folders. Which of the two Claude Desktop does is To confirm.
 - **Microsoft Store build: "inside AppData" or "parent of AppData" refusals.** The Store version
   refuses a folder inside `%LOCALAPPDATA%` or `%APPDATA%` (including `%TEMP%`), and a folder that
   contains them. In the Preferences page the folder is not added and the reason is shown as
@@ -281,8 +297,10 @@ works on the file itself and reports these as not supported.
   message is `--allow-dir: a folder is inside AppData, which the Microsoft Store version redirects`.
   Pick a folder such as Documents instead. Whether Windows redirects `%TEMP%` for the Store version
   is not verified.
-- **Microsoft Store build: the alias is missing.** The log warns that the execution alias is missing.
-  Turn it on under Settings, then Apps, then Advanced app settings, then App execution aliases.
+- **Microsoft Store build: the alias is missing.** The warning "The Elanero execution alias is missing;
+  turn it on under ..." is written to stderr by `--mcp-config`, and into Elanero's log by Preferences
+  when it copies the configuration. Turn it on under Settings, then Apps, then Advanced app settings,
+  then App execution aliases.
 - **"allowed folder" messages.** A folder listed in Preferences that can no longer be used is skipped
   when the assistant starts, with a log warning such as "A folder in Preferences was skipped: ...".
   A folder missing now (a disconnected drive, say) is skipped with the reason "the folder does not
@@ -294,15 +312,27 @@ works on the file itself and reports these as not supported.
   `stream`, `too_long`, `bad_name` and `invalid_char`. Two are easy to fix:
   - `short_name`: the path uses a short 8.3 name such as `PROGRA~1`. Use the full folder name.
   - `link`: the path passes through a junction or a link. Use the real folder instead.
-  The unpacking time and the `%TEMP%` leftovers of the one-file build were not measured in this check.
-- **The assistant cannot open a file.** The file must be in one of the folders you picked during the
-  install. Move the file into one of those folders, or install the bundle again with the folder added.
+- **The assistant cannot open a file.** The file must be in one of the folders the assistant may use.
+  Add the folder where you set it up: in the bundle, install it again with the folder added; with a
+  configuration copied from Preferences, add the folder under **Agent access** and restart the host;
+  with `--allow-dir` in the configuration, add the folder to that option and restart the host. Two more
+  errors can come back when a file is opened:
+  - `ENCRYPTED_NOT_SUPPORTED`, "Encrypted PDFs are not supported.": the file is encrypted, even when it
+    opens without a password.
+  - `TOO_MANY_DOCUMENTS`, "Too many documents are open with unsaved changes.": the server keeps at most
+    8 documents open (`--mcp-max-docs`), and it never closes a document with unsaved changes to make
+    room. Save one of them, or raise the limit with `--mcp-max-docs` and restart the host. A clean
+    document closes after 30 minutes idle (`--mcp-idle-minutes`).
 - **The assistant cannot replace a file.** Replacing needs a folder in the overwrite list. Otherwise
   it saves a new file. A replace in a folder that is not on the list fails with
   `OVERWRITE_NOT_ALLOWED`, "Replacing files is not allowed in this folder.". If the assistant's
   program does not support asking you to confirm a replace (form elicitation), the call fails with
   "The client must declare form elicitation for this tool." and no file is changed. Save as a new
   file instead, or use a host that supports the confirmation.
+- **A save is refused after a redaction.** The server answers `LEAK_UNRESOLVED`, "A redaction left text
+  behind. Undo it before saving.", because text under a redaction mark is still in the document. Undo
+  the redaction with Ctrl+Z in the Elanero window, mark the remaining text, apply the redaction again,
+  then save.
 - **Live mode errors.** These appear when a document is shared with **File ▸ Share with Agent**:
   - `LIVE_UNAVAILABLE`, "No Elanero window is sharing a document with agents.": share the open tab
     with **File ▸ Share with Agent**, then ask the assistant again.
@@ -313,10 +343,15 @@ works on the file itself and reports these as not supported.
     with the same arguments.
 - **A long call stops early.** Long tools send progress, but a host may end a call after a fixed
   time. Whether a host does this, and which setting changes the time, is To confirm.
+- **The activity log is off for this run.** The server writes "The activity log could not be set up; it
+  is off for this run." when its log folder cannot be used. The tools still work, but the calls of this
+  run are not recorded. Restart the host after you fix the folder.
 
 If a problem stays, report it on the
-[issue tracker](https://github.com/linguagraph/elanero-pdf-editor/issues) with the Claude Desktop
-version and the steps you took.
+[issue tracker](https://github.com/linguagraph/elanero-pdf-editor/issues) with the name and version of
+the host (for example Claude Desktop), the Elanero version, which copy you use (the bundle, the
+installer or the Microsoft Store version), and the steps you took. Leave out document text; the
+messages you copy are enough.
 
 ## Other hosts
 
