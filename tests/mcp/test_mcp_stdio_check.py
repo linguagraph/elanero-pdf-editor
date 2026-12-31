@@ -15,9 +15,10 @@ import signal
 import subprocess
 import sys
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import mcp_stdio_check
 import pytest
 from mcp_stdio_check import (
     FAIL,
@@ -290,3 +291,28 @@ def test_a_host_that_starts_its_build_passes_the_host_kill_check(tmp_path: Path)
     )
     check = _host_kill_check(host, [], sys.executable, expected=1, child_seconds=5.0)
     assert check.status == PASS
+
+
+def test_a_relative_exe_is_resolved_to_an_absolute_path_before_spawning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The build sits under a relative path, as in the CI command (dist/Elanero.exe). The spawn
+    # step is replaced by a recorder, so no real exe is needed and the path it receives is seen.
+    build = tmp_path / "dist" / "Elanero.exe"
+    build.parent.mkdir()
+    build.write_bytes(b"x")
+    monkeypatch.chdir(tmp_path)
+    seen: list[list[str]] = []
+
+    def record(
+        command: Sequence[str] | None, folder: Path, node: bool, runs: int, report: list[Check]
+    ) -> None:
+        assert command is not None
+        seen.append(list(command))
+        report.append(Check("spawn", PASS, "recorded"))
+
+    monkeypatch.setattr(mcp_stdio_check, "_check_build", record)
+    assert main(["--exe", "dist/Elanero.exe"]) == 0
+    (command,) = seen
+    assert Path(command[0]).is_absolute()
+    assert Path(command[0]) == build.resolve()
