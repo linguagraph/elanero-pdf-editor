@@ -25,6 +25,7 @@ from mcp_stdio_check import (
     SKIP,
     Check,
     CheckFailed,
+    _host_kill_check,
     _kill_checks,
     _left_running,
     _parser,
@@ -170,6 +171,12 @@ def test_the_results_file_has_its_header(tmp_path: Path) -> None:
     assert record["targets"][0]["checks"][0]["status"] == SKIP
 
 
+def test_a_build_without_the_warning_fails_the_stderr_check(tmp_path: Path) -> None:
+    fake = _fake(tmp_path, "silent.py", "import sys\n")  # exits at once, no warning
+    with pytest.raises(CheckFailed, match="does not carry"):
+        _stderr_checks([sys.executable, str(fake)], tmp_path)
+
+
 def test_a_build_that_writes_stray_stdout_fails_the_stderr_check(tmp_path: Path) -> None:
     fake = _fake(
         tmp_path,
@@ -221,8 +228,44 @@ def test_a_build_that_leaves_a_child_fails_the_kill_check(tmp_path: Path) -> Non
     )
     try:
         with pytest.raises(CheckFailed, match="still run after the kill"):
-            _kill_checks([sys.executable, str(fake), str(pidfile)], tmp_path)
+            # The whole tree counts (no image filter): the leaked child's image is not assumed.
+            _kill_checks([sys.executable, str(fake), str(pidfile)], tmp_path, filter_by_image=False)
     finally:
         if pidfile.exists():
             with contextlib.suppress(OSError):
                 os.kill(int(pidfile.read_text(encoding="utf-8")), signal.SIGTERM)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="the host-kill check reads the Windows process table")
+def test_a_host_whose_build_never_starts_fails_the_host_kill_check(tmp_path: Path) -> None:
+    host = _fake(
+        tmp_path,
+        "idle_host.py",
+        """
+        import time
+        print("started", flush=True)
+        time.sleep(3600)  # says started but never starts a child
+        """,
+    )
+    with pytest.raises(CheckFailed, match="did not appear"):
+        _host_kill_check(host, [], sys.executable, expected=1, child_seconds=1.0)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="the host-kill check reads the Windows process table")
+def test_a_host_that_starts_its_build_passes_the_host_kill_check(tmp_path: Path) -> None:
+    host = _fake(
+        tmp_path,
+        "spawning_host.py",
+        """
+        import subprocess, sys, time
+        print("started", flush=True)
+        time.sleep(0.5)  # the build's child appears a moment after "started"
+        child = subprocess.Popen(  # kept referenced: a dropped pipe would end the child at once
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )  # its stdin is the host's pipe: it exits when the host is killed
+        time.sleep(3600)
+        """,
+    )
+    check = _host_kill_check(host, [], sys.executable, expected=1, child_seconds=5.0)
+    assert check.status == PASS

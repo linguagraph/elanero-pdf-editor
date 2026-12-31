@@ -28,6 +28,7 @@ import os
 import platform
 import queue
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -56,6 +57,7 @@ ROUND_TRIP_SECONDS = 60  # the budget of the round trips (test_thousand_requests
 EOF_SECONDS = 5.0  # the kill check: stdout reaches EOF this soon after the kill
 PROCESS_SECONDS = 5.0  # the process check: no process of the build left this soon after the kill
 HOST_SECONDS = 10.0  # the host-kill check: the build tree ends this soon after the host is killed
+CHILD_SECONDS = 10.0  # the host-kill check: the build's processes appear this soon after "started"
 MIB = 1 << 20
 _READ_TIMEOUT = 30.0
 _WARNING = "does not exist; skipped"  # the log line of stdio.py for a missing --allow-dir
@@ -361,54 +363,126 @@ def _wait_none_left(tree: set[int], image: str | None, seconds: float) -> set[in
     return left
 
 
-def _kill_checks(command: Sequence[str] | None, folder: Path) -> list[Check]:
-    """Check (e): the kill of the build (stdout EOF within 5 s, no process left), then the host
-    kill (the host that started the build is killed; its build tree ends within 10 s). Process
-    checks are Windows only, and a source run is not listed by image: its interpreter may be a
-    venv launcher that starts the real one as a child, so the tree is checked instead."""
-    args = ["--allow-dir", str(folder)]
-    image = None if command is None else command[0]
-    windows = sys.platform == "win32"
-    with StdioServer(args, command) as server:
-        server.discover()
-        assert server.proc is not None
-        tree = _tree(server.proc.pid, _snapshot())
-        server.kill()  # stdin stays open: the host's pipes keep the child's stdout alive
-        _require(server.expect_eof(EOF_SECONDS), "stdout still open 5 s after the kill")
-    eof = Check("kill", PASS, "stdout reached EOF within 5 s")
-    if not windows:
-        direct = Check("process check", SKIP, "process check skipped (Windows only)")
-    elif image is None:
-        direct = Check("process check", SKIP, "process check skipped (source run: no build image)")
-    else:
-        left = _wait_none_left(tree, image, PROCESS_SECONDS)
-        _require(not left, f"{len(left)} process(es) still run after the kill: {sorted(left)}")
-        direct = Check("process check", PASS, "no process of the build left after the kill")
+def _kill_survivors(tree: set[int]) -> None:
+    """Kill what a failed check left running. Only the processes of ``tree``, which this check
+    started (its own server or host and their children), are touched; nothing else is."""
+    for pid in _left_running(tree, None):
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGTERM)  # on Windows this is TerminateProcess
 
-    if not windows:
-        return [eof, direct, Check("host-kill", SKIP, "host-kill skipped (Windows only)")]
-    target = command or [sys.executable, "-m", "pdfeditor"]
+
+def _counted(tree: set[int], procs: dict[int, tuple[int, str]], image: str | None) -> set[int]:
+    """The processes of ``tree`` that run ``image`` (normalised); every process when it is None.
+    A venv launcher starts the real interpreter as a child with another image, so a source run
+    counts the tree, while a build (one image for its bootloader and child) counts its own exe."""
+    wanted = None if image is None else os.path.normcase(os.path.abspath(image))
+    return {pid for pid in tree if pid in procs and (wanted is None or procs[pid][1] == wanted)}
+
+
+def _wait_for_children(root: int, expected: int, seconds: float, image: str | None) -> set[int]:
+    """The tree of ``root`` once it holds ``expected`` processes below it that run ``image``, or
+    the last tree seen when ``seconds`` pass first. A one-file bootloader starts its child a moment
+    after it starts, so the tree is polled rather than read once."""
+    deadline = time.monotonic() + seconds
+    procs = _snapshot()
+    tree = _tree(root, procs)
+    while _below(root, tree, procs, image) < expected and time.monotonic() < deadline:
+        time.sleep(0.2)
+        procs = _snapshot()
+        tree = _tree(root, procs)
+    return tree
+
+
+def _below(root: int, tree: set[int], procs: dict[int, tuple[int, str]], image: str | None) -> int:
+    """How many processes below ``root`` in ``tree`` run ``image`` (every one when it is None)."""
+    return len(_counted(tree - {root}, procs, image))
+
+
+def _host_kill_check(
+    host_script: Path,
+    argv: Sequence[str],
+    image: str | None,
+    expected: int,
+    child_seconds: float = CHILD_SECONDS,
+) -> Check:
+    """Check (e), host kill: the host starts the build named by ``argv`` and says ``started``. Its
+    tree must hold ``expected`` processes below the host (the build's tree after discover) within
+    ``child_seconds``; only then is the host killed, and its build tree must end within 10 s. A
+    host whose build never starts fails the check, so a missing child cannot pass it."""
     host = subprocess.Popen(
-        [sys.executable, str(HOST_CHECK), *target, "--mcp", "--mcp-watch-parent", *args],
+        [sys.executable, str(host_script), *argv],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
+    tree: set[int] = set()
     try:
         assert host.stdout is not None
         _require(host.stdout.readline().strip() == b"started", "the host did not start the build")
-        tree = _tree(host.pid, _snapshot())
+        tree = _wait_for_children(host.pid, expected, child_seconds, image)
+        seen = _below(host.pid, tree, _snapshot(), image)
+        _require(
+            seen >= expected,
+            f"the build's processes did not appear within {child_seconds:g} s "
+            f"(expected {expected}, saw {seen})",
+        )
         host.kill()  # TerminateProcess on Windows: the host's pipes close with it
         host.wait(timeout=30)
         left = _wait_none_left(tree, image, HOST_SECONDS)
         _require(not left, f"the build outlived its killed host: {sorted(left)}")
-        hosted = Check("host-kill", PASS, "the build tree ended within 10 s of its host's kill")
+        return Check("host-kill", PASS, "the build tree ended within 10 s of its host's kill")
     finally:
         if host.poll() is None:
             host.kill()
             host.wait()
-    return [eof, direct, hosted]
+        _kill_survivors(tree)
+
+
+def _kill_checks(
+    command: Sequence[str] | None, folder: Path, *, filter_by_image: bool = True
+) -> list[Check]:
+    """Check (e): the kill of the build (stdout EOF within 5 s, no process left), then the host
+    kill (the host that started the build is killed; its build tree ends within 10 s). Process
+    checks are Windows only, and a source run is not listed by image: its interpreter may be a
+    venv launcher that starts the real one as a child, so the tree is checked instead.
+    ``filter_by_image`` False counts the whole tree of a build too (used by the desktop tests)."""
+    args = ["--allow-dir", str(folder)]
+    windows = sys.platform == "win32"
+    image = command[0] if command is not None and filter_by_image else None
+    tree: set[int] = set()
+    procs: dict[int, tuple[int, str]] = {}
+    try:
+        with StdioServer(args, command) as server:
+            server.discover()
+            assert server.proc is not None
+            procs = _snapshot()
+            tree = _tree(server.proc.pid, procs)
+            server.kill()  # stdin stays open: the host's pipes keep the child's stdout alive
+            _require(server.expect_eof(EOF_SECONDS), "stdout still open 5 s after the kill")
+        eof = Check("kill", PASS, "stdout reached EOF within 5 s")
+        if not windows:
+            direct = Check("process check", SKIP, "process check skipped (Windows only)")
+        elif command is None:
+            direct = Check("process check", SKIP, "process check skipped (source run: no image)")
+        else:
+            left = _wait_none_left(tree, image, PROCESS_SECONDS)
+            _require(not left, f"{len(left)} process(es) still run after the kill: {sorted(left)}")
+            direct = Check("process check", PASS, "no process of the build left after the kill")
+
+        if not windows:
+            return [eof, direct, Check("host-kill", SKIP, "host-kill skipped (Windows only)")]
+        target = command or [sys.executable, "-m", "pdfeditor"]
+        # The source run arms the parent watch, as the design's test line does; a build runs with
+        # its own default, so the host-kill result is the build's behaviour and not the flag's.
+        flags = ["--mcp-watch-parent"] if command is None else []
+        # The build's processes the direct run saw (bootloader and child, one image): the host must
+        # start that many before it is killed. At least one, so an unread image cannot pass.
+        expected = max(1, len(_counted(tree, procs, image)))
+        hosted = _host_kill_check(HOST_CHECK, [*target, "--mcp", *flags, *args], image, expected)
+        return [eof, direct, hosted]
+    finally:
+        _kill_survivors(tree)
 
 
 def _node_check(command: Sequence[str] | None, args: Sequence[str]) -> Check:
