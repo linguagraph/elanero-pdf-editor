@@ -53,7 +53,7 @@ The harness reported `RESULT: OK` for each build; the raw record is in the resul
 
 - **Relative `--exe` paths.** `mcp_stdio_check.py` failed with `[WinError 2]` on both builds when given
   `dist/Elanero.exe`, although the files exist. The same path spawned fine when given as an absolute path.
-  The harness was not changed here; the fix belongs in a later slice.
+  This bug was found in this run and fixed in this PR by resolving `--exe` to an absolute path before spawning (test: `test_a_relative_exe_is_resolved_to_an_absolute_path_before_spawning`).
 - **Leftover `_MEI*` folders.** After the runs, 13 `_MEI*` folders were present in `%TEMP%`. Which of
   them come from the one-file kill cases was not separated out, so the count is recorded, not gated
   (`docs/mcp/design/issue-881-m3-remaining.md` section 5; `docs/guide/mcp.md:41-43`).
