@@ -163,11 +163,12 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 - [x] M6.2 Adversarial fixtures. _(#997: fixtures, the 1,024-character field cap with the `truncated` signal, and cut-form name resolution; the per-call budget is merged in #1015, see "M6 follow-ups")_
 - [ ] M6.3 Conformance suite in CI (nightly and release). _(partial: suite and workflow merged in #992; the workflow has not yet run on GitHub. v1: core scenarios only; `sep-2640.yaml` deferred, see M2. Nightly runs on main succeeded on 2026-12-24 (run 51585337174) and 2026-12-25 (run 51783544104); the release run belongs to M6.6.)_
 - [x] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(budgets M1 to M3 merged in #999 (M6.4a), decided in [design/m6.4.md](design/m6.4.md) (#993); the Linux run on main passes: CI run 52995510633 (main, dispatched 2026-12-31; test-linux success, all other required jobs success or in progress at the time of writing; the earlier citation 51765450555 no longer resolves)_
-- [ ] M6.5 User guide checked end to end, with troubleshooting.
+- [ ] M6.5 User guide checked end to end, with troubleshooting. _(partial: guide fixes and troubleshooting entries in the M6.5 docs PR (design/issue-884-m6.md section 2, part 1); the by-hand run (design/m6.5.md section 2, owner, Windows 11 on a local build) is not done, so section 9 "Run record" is empty)_
 - [ ] M6.6 Release.
 
 M6 follow-ups (recorded, not planned as slices yet):
 
+- The frozen-exe `--walkthrough` stdio scenario (m6.5.md slice 2b) is not built. Decided in the M6.6 design (`design/issue-884-m6.md`, Q2): the CI build job lacks pypdfium2, and the same path is covered by `tests/mcp/test_redaction.py`, `tests/mcp/test_adversarial.py` and by hand on the frozen bundle (m6.5.md step 8 and 3c.6).
 - Web tool descriptions say a cut string is named in `truncated` (`get_metadata`, `get_outline`, `get_page_info`, `list_attachments`, and the list tools), but the web handler in `web/app/src/webmcp/readTools.ts` sends `truncated` only for document text, annotations, marks and page objects (#997).
 - MuPDF's outline loader recurses in C, so a file with about 15,000 outline levels can still stack-overflow in `open_document` (#997). Fixed in #1014: an outline deeper than 1,000 levels is refused before MuPDF loads it (`OPEN_FAILED`, reason `outline_too_deep`).
 - A per-call size budget for list results was merged in #1015 (50,000 characters per call, with a `nextCursor` only signal). The web port is merged in #1019 (budget) and #1029 (string cut at 1,024 characters and the thread reply cap).
