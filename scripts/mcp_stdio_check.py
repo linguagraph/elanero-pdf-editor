@@ -363,10 +363,59 @@ def _wait_none_left(tree: set[int], image: str | None, seconds: float) -> set[in
     return left
 
 
-def _kill_survivors(tree: set[int]) -> None:
+def _creation_time(pid: int) -> int | None:
+    """The creation time of ``pid`` as a FILETIME integer, or None when Windows will not say (the
+    process has ended, or it cannot be opened). With the pid it identifies one process: a pid that
+    Windows reuses for another process has a different creation time."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        created, exited, kernel_time, user_time = (wintypes.FILETIME() for _ in range(4))
+        ok = kernel.GetProcessTimes(
+            handle,
+            ctypes.byref(created),
+            ctypes.byref(exited),
+            ctypes.byref(kernel_time),
+            ctypes.byref(user_time),
+        )
+        if not ok:
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _remember(tree: set[int], started: dict[int, int]) -> None:
+    """Record the creation time of each process of ``tree`` not yet in ``started``, at the first
+    sight of it. A process whose time cannot be read is left out, so it is never killed."""
+    for pid in tree:
+        if pid not in started:
+            created = _creation_time(pid)
+            if created is not None:
+                started[pid] = created
+
+
+def _kill_survivors(tree: set[int], started: dict[int, int]) -> None:
     """Kill what a failed check left running. Only the processes of ``tree``, which this check
-    started (its own server or host and their children), are touched; nothing else is."""
+    started (its own server or host and their children), are touched; nothing else is. A pid is
+    killed only when it still has the creation time recorded when this check first saw it, so a
+    pid reused by an unrelated process is left alone."""
     for pid in _left_running(tree, None):
+        created = _creation_time(pid)
+        if pid not in started or created is None:
+            sys.stderr.write(f"warning: not killing pid {pid}: its start time is unknown\n")
+            continue
+        if created != started[pid]:
+            sys.stderr.write(f"warning: not killing pid {pid}: the pid was reused\n")
+            continue
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGTERM)  # on Windows this is TerminateProcess
 
@@ -379,17 +428,22 @@ def _counted(tree: set[int], procs: dict[int, tuple[int, str]], image: str | Non
     return {pid for pid in tree if pid in procs and (wanted is None or procs[pid][1] == wanted)}
 
 
-def _wait_for_children(root: int, expected: int, seconds: float, image: str | None) -> set[int]:
+def _wait_for_children(
+    root: int, expected: int, seconds: float, image: str | None, started: dict[int, int]
+) -> set[int]:
     """The tree of ``root`` once it holds ``expected`` processes below it that run ``image``, or
     the last tree seen when ``seconds`` pass first. A one-file bootloader starts its child a moment
-    after it starts, so the tree is polled rather than read once."""
+    after it starts, so the tree is polled rather than read once. Each process is recorded in
+    ``started`` at the poll that first sees it."""
     deadline = time.monotonic() + seconds
     procs = _snapshot()
     tree = _tree(root, procs)
+    _remember(tree, started)
     while _below(root, tree, procs, image) < expected and time.monotonic() < deadline:
         time.sleep(0.2)
         procs = _snapshot()
         tree = _tree(root, procs)
+        _remember(tree, started)
     return tree
 
 
@@ -417,10 +471,11 @@ def _host_kill_check(
         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
     tree: set[int] = set()
+    started: dict[int, int] = {}
     try:
         assert host.stdout is not None
         _require(host.stdout.readline().strip() == b"started", "the host did not start the build")
-        tree = _wait_for_children(host.pid, expected, child_seconds, image)
+        tree = _wait_for_children(host.pid, expected, child_seconds, image, started)
         seen = _below(host.pid, tree, _snapshot(), image)
         _require(
             seen >= expected,
@@ -436,7 +491,7 @@ def _host_kill_check(
         if host.poll() is None:
             host.kill()
             host.wait()
-        _kill_survivors(tree)
+        _kill_survivors(tree, started)
 
 
 def _kill_checks(
@@ -452,12 +507,14 @@ def _kill_checks(
     image = command[0] if command is not None and filter_by_image else None
     tree: set[int] = set()
     procs: dict[int, tuple[int, str]] = {}
+    started: dict[int, int] = {}
     try:
         with StdioServer(args, command) as server:
             server.discover()
             assert server.proc is not None
             procs = _snapshot()
             tree = _tree(server.proc.pid, procs)
+            _remember(tree, started)
             server.kill()  # stdin stays open: the host's pipes keep the child's stdout alive
             _require(server.expect_eof(EOF_SECONDS), "stdout still open 5 s after the kill")
         eof = Check("kill", PASS, "stdout reached EOF within 5 s")
@@ -482,7 +539,7 @@ def _kill_checks(
         hosted = _host_kill_check(HOST_CHECK, [*target, "--mcp", *flags, *args], image, expected)
         return [eof, direct, hosted]
     finally:
-        _kill_survivors(tree)
+        _kill_survivors(tree, started)
 
 
 def _node_check(command: Sequence[str] | None, args: Sequence[str]) -> Check:

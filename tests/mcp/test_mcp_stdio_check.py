@@ -27,6 +27,7 @@ from mcp_stdio_check import (
     CheckFailed,
     _host_kill_check,
     _kill_checks,
+    _kill_survivors,
     _left_running,
     _parser,
     _snapshot,
@@ -189,6 +190,26 @@ def test_a_build_that_writes_stray_stdout_fails_the_stderr_check(tmp_path: Path)
     )
     with pytest.raises(CheckFailed, match="not JSON-RPC"):
         _stderr_checks([sys.executable, str(fake)], tmp_path)
+
+
+def test_a_reused_pid_is_not_killed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A fake process table: pid 4242 is still running, but Windows has reused it, so its creation
+    # time (222) differs from the one this check recorded when it first saw the pid (111).
+    killed: list[int] = []
+    creation: dict[int, int] = {4242: 222}
+    monkeypatch.setattr("mcp_stdio_check._left_running", lambda tree, image: set(tree))
+    monkeypatch.setattr("mcp_stdio_check._creation_time", lambda pid: creation.get(pid))
+    monkeypatch.setattr("mcp_stdio_check.os.kill", lambda pid, sig: killed.append(pid))
+
+    _kill_survivors({4242}, {4242: 111})
+    assert killed == []
+    assert "was reused" in capsys.readouterr().err
+
+    creation[4242] = 111  # the same process as first seen: it is this check's own, so it dies
+    _kill_survivors({4242}, {4242: 111})
+    assert killed == [4242]
 
 
 @pytest.mark.skipif(not WINDOWS, reason="the process check reads the Windows process table")
