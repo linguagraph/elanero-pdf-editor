@@ -101,8 +101,13 @@ def test_flipped_byte_in_the_signed_range_is_invalid(signed: Path, pfx: Path) ->
 
 
 def test_change_after_signing_is_flagged_and_not_valid(signed: Path, pfx: Path) -> None:
-    with signed.open("ab") as fh:
-        fh.write(b"\n% a later edit\n")
+    # A real later edit, written as an incremental update. Raw bytes appended after %%EOF are
+    # not an update: pyHanko reports them as unaccounted data and the verdict is INVALID.
+    with signed.open("r+b") as fh:
+        writer = IncrementalPdfFileWriter(fh, strict=False)
+        writer.root["/Lang"] = generic.TextStringObject("xx")
+        writer.update_root()
+        writer.write_in_place()
     (report,) = inspect_signatures(signed, None, [_der(pfx)])
     assert report.modified_after
     assert report.verdict is SignatureVerdict.UNTRUSTED
