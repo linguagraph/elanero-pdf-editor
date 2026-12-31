@@ -65,6 +65,24 @@ The harness reported `RESULT: OK` for each build; the raw record is in the resul
 - **Node host.** Node is the stand-in for Claude Desktop and VS Code (design D7). The owner's own
   configuration was not touched.
 
+## Store (MSIX) and installer checks (M3-3)
+
+- **CI steps added.** The build job runs `mcp_stdio_check.py --quick --node` on the installed copy
+  (after its self-test, before uninstall) and on the Store execution alias (before
+  `Remove-AppxPackage`). Both are in the `build` job, which the required checks cover. No CI run of
+  these steps is cited yet, so M3.6 stays unticked (D8).
+- **Local MSIX layout (ran).** `build_exe.py --skip-build --msix` built the layout from the existing
+  `dist/Elanero.exe`. makeappx packed only 119 of the 1,207 files of that `build/msix/layout` (its
+  files are reparse points) on every retry. A fresh copy of the same layout packed all 1,206 files
+  with exit 0, so the packaging step's own check is right; the layout copy is the problem. Not fixed
+  in this PR.
+- **Local Store run (not run here).** The package was not registered. This machine already has
+  `SGNSolutions.Elanero-PDFEditor` 0.4.1.0 installed, and its `Elanero.exe` execution alias is the
+  same name, so registering the dev layout would change an install that is not ours. The process
+  tree under the Node host and the AppData refusal by hand were not checked.
+- **Installer (not run here).** Inno Setup is not installed (Q3, D6); CI's installer step is the
+  only run.
+
 ## Machine
 
 - OS: Windows 11 Pro, build 10.0.26300 (`Windows-11-10.0.26300-SP0`)
