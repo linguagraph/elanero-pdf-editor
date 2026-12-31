@@ -753,7 +753,11 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     options = parser.parse_args(argv)
-    targets: list[tuple[str, list[str] | None]] = [(exe, [exe]) for exe in options.exe]
+    # Resolve each build to an absolute path before anything is spawned: a relative path such as
+    # dist/Elanero.exe fails with [WinError 2] on Windows once a child runs from another folder.
+    targets: list[tuple[str, list[str] | None]] = [
+        (exe, [str(Path(exe).resolve())]) for exe in options.exe
+    ]
     if options.source:
         targets.append(("source (python -m pdfeditor)", None))
     if not targets:
