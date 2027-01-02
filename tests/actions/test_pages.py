@@ -227,6 +227,20 @@ def test_insert_file_image_adds_one_page(open_copy: Opener) -> None:
     assert s.undo() and s.page_count == count
 
 
+def test_insert_file_reads_an_image_with_pdf_text_in_its_metadata(open_copy: Opener) -> None:
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("note", "see %PDF-1.7 spec")
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "white").save(buf, "PNG", pnginfo=info)
+    s = open_copy("text_multipage")
+    count = s.page_count
+    result = page_actions.insert_file(s, InsertFile(buf.getvalue(), "scan.png", at=0))
+    assert result == ActionResult("Insert Image", 1)
+    assert s.page_count == count + 1
+
+
 def test_a_pdf_named_as_an_image_is_refused_and_changes_nothing(
     open_copy: Opener, fixture_pdf
 ) -> None:

@@ -53,10 +53,12 @@ def sniff_kind(head: bytes) -> SourceKind | None:
     """The kind the leading bytes hold, or None for anything but a PDF or an image format Combine
     takes. The content decides: MuPDF sniffs the bytes too, so a file name only promises a kind."""
     head = head[:SNIFF_BYTES]
-    if b"%PDF-" in head:
-        return SourceKind.PDF
+    # Image signatures sit at offset 0, so they are checked first: a PNG or JPEG can carry "%PDF-"
+    # in a text chunk or comment, and that must not make it a PDF (issue #1096).
     if head.startswith(_IMAGE_MAGIC) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP"):
         return SourceKind.IMAGE
+    if b"%PDF-" in head:
+        return SourceKind.PDF
     return None
 
 
@@ -160,10 +162,10 @@ def describe_source(
         head = read_head(path)
     except OSError:
         return SourceInfo(error="this file can't be read")
-    # A file of a known kind under the other kind's name is named here; unreadable content keeps
-    # the message the open below gives it (merge refuses that content too).
+    # The same check merge runs (check_source_kind), so the preview refuses what merge refuses,
+    # including content of no known kind (issue #1096).
     mismatch = kind_mismatch(path, head)
-    if mismatch is not None and sniff_kind(head) is not None:
+    if mismatch is not None:
         return SourceInfo(error=f"this file is {mismatch}")
     if is_image(path):
         doc = engine.new_document()
