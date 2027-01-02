@@ -41,7 +41,9 @@ from pdfeditor.engine.base import PasswordRequired
 from pdfeditor.engine.registry import get_engine
 from pdfeditor.model import platform as model_platform
 from pdfeditor.model.geometry import Rect
+from pdfeditor.model.page_size import LETTER
 from pdfeditor.model.pages import LabelStyle, PageLabelRule
+from pdfeditor.services.blank import create_blank
 from pdfeditor.webapi.platform import configure_web
 from tests.actions.conftest import Opener
 from tests.hostcheck import record
@@ -693,6 +695,94 @@ def test_round_trip_insert_blank(open_copy: Opener, tmp_path: Path) -> None:
     assert "needle-1" in after[0] and "needle-2" in after[2]
     record("text_contains_pdfium", out, page=2, text="needle-2")
     assert_reads_everywhere(out, count + 1)
+
+
+def test_insert_blank_page_with_size_undo_and_redo(open_copy: Opener) -> None:
+    s = open_copy("text_multipage")
+    before = len(rects(s))
+    result = page_actions.insert_blank(s, InsertBlankPage(at=1, width=595.28, height=841.89))
+    assert result == ActionResult("Insert Blank Page", None)
+    after = rects(s)
+    assert len(after) == before + 1
+    assert (after[1].width, after[1].height) == pytest.approx((595.28, 841.89), abs=0.05)
+    assert s.undo() and len(rects(s)) == before
+    assert s.redo() and len(rects(s)) == before + 1
+    assert s.undo() and len(rects(s)) == before
+
+
+@pytest.mark.parametrize("sides", [{"width": 595.28}, {"height": 841.89}])
+def test_insert_blank_page_with_one_side_is_refused(open_copy: Opener, sides: dict) -> None:
+    s = open_copy("text_multipage")
+    before = len(rects(s))
+    with pytest.raises(Refused, match="both the width and the height"):
+        page_actions.insert_blank(s, InsertBlankPage(at=1, **sides))
+    assert len(rects(s)) == before and not s.undo_stack.can_undo
+
+
+@pytest.mark.parametrize("side", [2.9, 14_401.0])
+def test_insert_blank_page_size_out_of_range_is_refused(open_copy: Opener, side: float) -> None:
+    s = open_copy("text_multipage")
+    before = len(rects(s))
+    with pytest.raises(Refused, match="between 3 and 14,400 points"):
+        page_actions.insert_blank(s, InsertBlankPage(at=1, width=side, height=841.89))
+    assert len(rects(s)) == before and not s.undo_stack.can_undo
+
+
+def test_insert_blank_page_into_empty_document_is_refused() -> None:
+    engine = get_engine()
+    with ENGINE_LOCK:
+        doc = engine.new_document()
+    s = DocumentSession(doc, engine)
+    try:
+        with pytest.raises(Refused, match="Choose a page size"):
+            page_actions.insert_blank(s, InsertBlankPage(at=0))
+        with pytest.raises(Refused, match="has no pages"):
+            page_actions.insert_blank(s, InsertBlankPage(at=0, width=612, height=792))
+        assert s.page_count == 0 and not s.undo_stack.can_undo
+    finally:
+        with s.lock:
+            doc.close()
+
+
+def test_round_trip_insert_blank_with_size(open_copy: Opener, tmp_path: Path) -> None:
+    s = open_copy("text_multipage")
+    count = s.page_count
+    page_actions.insert_blank(s, InsertBlankPage(at=1, width=595.28, height=841.89))
+    out = s.save(tmp_path / "blank-a4.pdf")
+    reopened = DocumentSession.open(out)
+    try:
+        after = rects(reopened)
+    finally:
+        with reopened.lock:
+            reopened.document.close()
+    assert len(after) == count + 1
+    assert (after[1].width, after[1].height) == pytest.approx((595.28, 841.89), abs=0.05)
+    assert_reads_everywhere(out, count + 1)
+
+
+def test_round_trip_blank_pages_on_new_document(tmp_path: Path) -> None:
+    engine = get_engine()
+    with ENGINE_LOCK:
+        doc = create_blank(engine, LETTER, 1)
+    s = DocumentSession(doc, engine)
+    try:
+        page_actions.insert_blank(s, InsertBlankPage(at=1, like_page=0))
+        page_actions.insert_blank(s, InsertBlankPage(at=1, width=595.28, height=841.89))
+        out = s.save(tmp_path / "untitled.pdf")
+    finally:
+        with s.lock:
+            doc.close()
+    reopened = DocumentSession.open(out)
+    try:
+        after = rects(reopened)
+    finally:
+        with reopened.lock:
+            reopened.document.close()
+    assert len(after) == 3
+    assert (after[0].width, after[0].height) == pytest.approx((612, 792), abs=0.05)
+    assert (after[1].width, after[1].height) == pytest.approx((595.28, 841.89), abs=0.05)
+    assert (after[2].width, after[2].height) == pytest.approx((612, 792), abs=0.05)
+    assert_reads_everywhere(out, 3)
 
 
 def test_round_trip_duplicate(open_copy: Opener, tmp_path: Path) -> None:
