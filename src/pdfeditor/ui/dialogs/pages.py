@@ -29,12 +29,14 @@ from PySide6.QtWidgets import (
 from pdfeditor.model.color import Color
 from pdfeditor.model.fonts import FontRef, FontRefKind
 from pdfeditor.model.objects import family_of
+from pdfeditor.model.page_size import PRESETS, PageSize
 from pdfeditor.model.pages import LabelStyle, PageLabelRule
 from pdfeditor.services.assembly import SplitMode
 from pdfeditor.services.pages import format_page_ranges, parse_page_ranges
 from pdfeditor.services.stamping import TOKENS_HELP, HeaderFooter, Slot, Watermark
 from pdfeditor.ui.color_picker import ColorButton
 from pdfeditor.ui.dialogs.base import FormDialog, add_row, caption
+from pdfeditor.ui.dialogs.new_document import CUSTOM
 from pdfeditor.ui.font_picker import FontPicker, remember_font
 from pdfeditor.ui.style.tokens import METRICS
 
@@ -149,14 +151,53 @@ def checked_pages(dialog: QWidget, box: PageRangeBox) -> list[int] | None:
 
 # -- insert -------------------------------------------------------------------------------------
 class InsertPagesDialog(FormDialog):
-    """Where to insert and what: a blank page, pages from a file, or the clipboard image."""
+    """Where to insert and what: a blank page, pages from a file, or the clipboard image.
+
+    A blank page copies the size of the page before it by default (``blank_page_size()`` is
+    None); otherwise it gets a preset or custom size in the chosen orientation (issue #1122).
+    """
 
     def __init__(self, page_count: int, current: int, parent: QWidget | None = None) -> None:
         super().__init__("Insert Pages", parent=parent, primary="Insert")
+        self._page_count = page_count
         self.blank = QRadioButton("Blank page")
         self.file = QRadioButton("From file:")
         self.clipboard = QRadioButton("Image from clipboard")
         self.blank.setChecked(True)
+        self.size_input = QComboBox()
+        self.size_input.setAccessibleName(self.tr("Blank page size"))
+        self.size_input.addItem("", None)  # the text says which page, see _refresh_same_as
+        for preset in PRESETS:
+            self.size_input.addItem(preset.name, preset.name)
+        self.size_input.addItem(self.tr("Custom"), CUSTOM)
+        self.orientation_input = QComboBox()
+        self.orientation_input.addItem(self.tr("Portrait"), False)
+        self.orientation_input.addItem(self.tr("Landscape"), True)
+        self.orientation_input.setAccessibleName(self.tr("Blank page orientation"))
+        self.custom_width = QDoubleSpinBox()
+        self.custom_height = QDoubleSpinBox()
+        for spin, value in zip(
+            (self.custom_width, self.custom_height), (210.0, 297.0), strict=True
+        ):
+            spin.setRange(0.01, 100_000.0)
+            spin.setDecimals(2)
+            spin.setValue(value)
+        self.custom_width.setAccessibleName(self.tr("Custom blank page width"))
+        self.custom_height.setAccessibleName(self.tr("Custom blank page height"))
+        self.unit_input = QComboBox()
+        self.unit_input.setAccessibleName(self.tr("Custom blank page unit"))
+        for unit in ("mm", "in", "pt"):
+            self.unit_input.addItem(unit, unit)
+        custom_row = QWidget()
+        custom_layout = QHBoxLayout(custom_row)
+        custom_layout.setContentsMargins(0, 0, 0, 0)
+        custom_layout.addWidget(self.custom_width)
+        custom_layout.addWidget(QLabel("x"))
+        custom_layout.addWidget(self.custom_height)
+        custom_layout.addWidget(self.unit_input)
+        custom_layout.addStretch()
+        self._custom_row = custom_row
+        self._custom_label = QLabel(self.tr("Custom size:"))
         self.path_edit = QLineEdit()
         self.path_edit.setAccessibleName("File to insert from")
         browse = QPushButton("Browse…")
@@ -176,6 +217,9 @@ class InsertPagesDialog(FormDialog):
         file_row.addWidget(browse)
         form = self.add_form()
         form.addRow(self.blank)
+        add_row(form, "Blank page size:", self.size_input)
+        form.addRow(self._custom_label, custom_row)
+        add_row(form, "Orientation:", self.orientation_input)
         form.addRow(self.file, file_row)
         add_row(form, "Pages of that file:", self.range_edit, "Empty inserts every page.")
         form.addRow(self.clipboard)
@@ -186,6 +230,12 @@ class InsertPagesDialog(FormDialog):
         where.addWidget(self.page)
         where.addStretch()
         form.addRow("Insert:", where)
+        self.page.valueChanged.connect(lambda _v: self._refresh_same_as())
+        self.where.currentIndexChanged.connect(lambda _i: self._refresh_same_as())
+        self.size_input.currentIndexChanged.connect(lambda _i: self._sync_size())
+        self.blank.toggled.connect(lambda _on: self._sync_size())
+        self._refresh_same_as()
+        self._sync_size()
 
     def _browse(self) -> None:
         chosen, _ = QFileDialog.getOpenFileName(self, "Insert From File", "", PDF_OR_IMAGES)
@@ -196,6 +246,50 @@ class InsertPagesDialog(FormDialog):
     def position(self) -> int:
         """0-based index to insert before."""
         return self.page.value() if self.where.currentText() == "After" else self.page.value() - 1
+
+    def _refresh_same_as(self) -> None:
+        """Name the page whose size 'Same as page' copies: the one the action uses as its
+        reference (``min(position, page_count - 1)``, as in ``ui/organize.py``)."""
+        like = min(self.position(), self._page_count - 1)
+        self.size_input.setItemText(0, self.tr("Same as page {0}").format(like + 1))
+
+    def _sync_size(self) -> None:
+        """The size, orientation and custom fields apply to a blank page only."""
+        enabled = self.blank.isChecked()
+        custom = self.size_input.currentData() == CUSTOM
+        self.size_input.setEnabled(enabled)
+        self.orientation_input.setEnabled(enabled and self.size_input.currentData() is not None)
+        self._custom_label.setVisible(custom)
+        self._custom_row.setVisible(custom)
+        self._custom_row.setEnabled(enabled)
+
+    def blank_page_size(self) -> PageSize | None:
+        """The chosen size in points, turned to the chosen orientation, or None for "Same as
+        page N". Raises ValueError for a custom size outside the PDF limit (``PageSize.check``)."""
+        key = self.size_input.currentData()
+        if key is None:
+            return None
+        if key == CUSTOM:
+            size = PageSize.from_units(
+                self.custom_width.value(), self.custom_height.value(), self.unit_input.currentData()
+            )
+        else:
+            size = next(p for p in PRESETS if p.name == key)
+        if size.is_landscape != bool(self.orientation_input.currentData()):
+            size = size.landscape()
+        return size
+
+    def primary_clicked(self) -> None:
+        """Refuses a blank-page size outside the PDF limit before the dialog closes."""
+        if self.blank.isChecked():
+            try:
+                size = self.blank_page_size()
+                if size is not None:
+                    size.check()
+            except ValueError as exc:
+                QMessageBox.warning(self, self.tr("Insert Pages"), str(exc))
+                return
+        self.accept()
 
 
 # -- extract ------------------------------------------------------------------------------------
