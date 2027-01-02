@@ -41,7 +41,8 @@ is an optional integration that requires LibreOffice; see [Conversion](#export-a
 3. Save your work or use Save As to keep a separate copy.
 
 Press **Ctrl+Shift+P** to find commands by name, **Ctrl+K** for Preferences, and **Esc** to
-return to the Select tool. **File → New Window** (**Ctrl+N**) opens another window.
+return to the Select tool. **File → New Document** (**Ctrl+N**) creates a blank PDF, and
+**File → New Window** opens another window.
 
 ## Features
 

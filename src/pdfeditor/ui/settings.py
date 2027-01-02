@@ -45,6 +45,12 @@ class AppSettings:
         except (TypeError, ValueError):
             return default
 
+    def _float(self, key: str, default: float) -> float:
+        try:
+            return float(self.qs.value(key, default))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return default
+
     def _str(self, key: str, default: str) -> str:
         value = self.qs.value(key, default)
         return value if isinstance(value, str) else default
@@ -98,6 +104,31 @@ class AppSettings:
     @new_page_landscape.setter
     def new_page_landscape(self, value: bool) -> None:
         self.qs.setValue("prefs/new_page_landscape", bool(value))
+
+    # the custom size last used, in its unit (0 and "" until the first custom use)
+    @property
+    def new_page_custom_width(self) -> float:
+        return self._float("prefs/new_page_custom_width", 0.0)
+
+    @new_page_custom_width.setter
+    def new_page_custom_width(self, value: float) -> None:
+        self.qs.setValue("prefs/new_page_custom_width", float(value))
+
+    @property
+    def new_page_custom_height(self) -> float:
+        return self._float("prefs/new_page_custom_height", 0.0)
+
+    @new_page_custom_height.setter
+    def new_page_custom_height(self, value: float) -> None:
+        self.qs.setValue("prefs/new_page_custom_height", float(value))
+
+    @property
+    def new_page_custom_unit(self) -> str:
+        return self._str("prefs/new_page_custom_unit", "")
+
+    @new_page_custom_unit.setter
+    def new_page_custom_unit(self, value: str) -> None:
+        self.qs.setValue("prefs/new_page_custom_unit", value)
 
     # viewing
     @property
