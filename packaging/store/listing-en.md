@@ -77,6 +77,9 @@ https://github.com/linguagraph/elanero-pdf-editor.
 
 ## What's new in this version [up to 1,500 characters]
 
+• Agent access (MCP), off by default: turn it on in Edit ▸ Preferences ▸ Agent access, and
+  choose the folders an AI assistant may open and save in. Claude Desktop can use Elanero's PDF
+  tools through the Elanero bundle (.mcpb) from the releases page.
 • Help opens the user guide at its new address: F1, Help ▸ Elanero Help, the ribbon's "?"
   button and the About box now go straight to the guide.
 • Elanero has a website with an overview of every feature and the download links:
