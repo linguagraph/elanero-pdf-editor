@@ -332,3 +332,29 @@ def test_text_width(ops: Engine) -> None:
         "Material", "helv", 11.5
     )
     assert ops.text_width("• Material", "Helvetica", 11.5) == pytest.approx(48.1, abs=0.1)
+
+
+def test_new_document_blank_page_saves_and_keeps_its_size(ops: Engine, tmp_path: Path) -> None:
+    doc = ops.new_document()
+    try:
+        doc.insert_blank_page(0, 595.28, 841.89)
+        saved = tmp_path / "blank-a4.pdf"
+        doc.save(saved)
+    finally:
+        doc.close()
+    reopened = ops.open(saved)
+    try:
+        assert reopened.page_count == 1
+        assert reopened.page(0).rect.width == pytest.approx(595.28, abs=0.01)
+        assert reopened.page(0).rect.height == pytest.approx(841.89, abs=0.01)
+    finally:
+        reopened.close()
+
+
+def test_document_without_pages_refuses_to_save(ops: Engine, tmp_path: Path) -> None:
+    doc = ops.new_document()
+    try:
+        with pytest.raises(EngineError, match="zero pages"):
+            doc.save(tmp_path / "empty.pdf")
+    finally:
+        doc.close()
