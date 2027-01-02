@@ -1,6 +1,6 @@
 # Issue #1096: content-check follow-ups from #1054
 
-**Status: proposed, for owner approval; no production code in this change.**
+**Status: slice merged without WEBP (PR #1118, ff62321c on main); WEBP is a follow-up pending owner decision Q2.**
 
 Issue: [#1096](https://github.com/linguagraph/elanero-pdf-editor/issues/1096), part of #1054. It lists
 three follow-ups from the Sonnet review of #1095 (merged as 83f82c8a, slice 1 of #1054). The #1054 design
@@ -48,15 +48,17 @@ Measured with Pillow-made 8 by 8 images:
 | JPEG, COM "%PDF-1.4 inside" | 24 | `PDF` | fails | opens, format Image |
 | TIFF, ImageDescription "%PDF-1.7" | 152 | `PDF` | fails | opens, format TIFF |
 | plain PNG, JPEG, GIF, BMP, TIFF | none | `IMAGE` | opens | opens |
-| plain WEBP | none | `IMAGE` | **fails** | opens, format Image |
+| plain WEBP | none | `IMAGE` | **fails at open** | opens lazily, but converting to a PDF page fails ("unknown image file format") |
 | a PDF | 0 | `PDF` | opens, `is_pdf` | opens, `is_pdf` (guard refuses) |
 | SVG | none | `None` | opens, format SVG | opens, format SVG |
 
 So reordering `sniff_kind` alone is not enough: MuPDF's own content recogniser also takes such an image for
 a PDF when no file type is given, and `insert_image_page` would then fail with "not a supported image".
 A file type hint of `png` (or `image/png`) selects MuPDF's image handler, which then decodes by content;
-the hint `image` does not work. The hint also fixes WEBP, which #1054 section 5 flagged as not opening from
-a stream.
+the hint `image` does not work. The hint does **not** fix WEBP, which #1054 section 5 flagged as not opening
+from a stream: measured on MuPDF 1.28.7 (PyMuPDF 2.3), a WEBP stream with the `png` hint opens lazily but
+converting it to a PDF page fails with "unknown image file format", and without the hint it fails at open.
+WEBP therefore stays refused, as on main (see 2.2 and Q2).
 
 ### 1.4 Item 3: the tests
 
@@ -101,6 +103,10 @@ a format-name guard in the engine would have to list MuPDF's format strings (`Im
 2. `PDF` when `%PDF-` occurs anywhere in the head (leading junk stays accepted, as readers do);
 3. `None` otherwise.
 
+WEBP stays in step 1 as detection, as on main. This change does not make it supported: the engine still
+refuses a WEBP merge (1.3), so a WEBP file fails in the engine, as it does on main. Supporting WEBP needs a
+separate decode path (for example Pillow) and is a follow-up (Q2).
+
 No signature starts with `%PDF-`, so a file that starts with it is still `PDF`. Anchoring the PDF search at
 offset 0 instead was rejected: it breaks the leading-junk case that `sniff_kind` accepts on purpose
 (`test_combine_sources.py:122`) and that MuPDF opens.
@@ -115,15 +121,15 @@ engine ("not a supported image") on every path (`merge`, MCP, web job, `pages.in
 
 ### 2.3 Item 3: the tests
 
-- **Round trip over every image kind** (replaces `test_merged_file_round_trips`, same file): parametrised
-  over `png`, `jpg`, `gif`, `bmp`, `tif`, `webp` and `png` with a tEXt chunk holding `%PDF-1.7`. Each case
-  writes an 8 by 8 red Pillow image under the matching suffix, merges it with `fixture_pdf("outline")`
+- **Round trip over every supported image kind** (replaces `test_merged_file_round_trips`, same file): parametrised
+  over `png`, `jpg`, `gif`, `bmp`, `tif` and `png` with a tEXt chunk holding `%PDF-1.7` (six cases; WEBP is
+  not in the list, see 1.3). Each case writes an 8 by 8 red Pillow image under the matching suffix, merges it with `fixture_pdf("outline")`
   pages `[0, 2]`, saves, reopens with the engine (3 pages), and records `page_count_pikepdf` (pages=3) and
-  `first_page_not_blank_pdfium` (page 0 is the red image). The `webp` case is skipped when
-  `PIL.features.check("webp")` is False (the Pyodide Pillow may lack it).
+  `first_page_not_blank_pdfium` (page 0 is the red image).
 - **Engine contract** moves to `tests/engine/test_page_ops.py` on the `ops` fixture (every registered
   backend): `insert_image_page` with PDF bytes raises `EngineError` (moved), and with a PNG whose tEXt holds
-  `%PDF-1.7`, and with a WEBP, it inserts one page (new). The old test in `tests/services/` is deleted.
+  `%PDF-1.7`, it inserts one page (new). WEBP is not in this contract: the engine refuses it on the `png`
+  hint (1.3). The old test in `tests/services/` is deleted.
 
 ## 3. Slice plan
 
@@ -143,8 +149,8 @@ One PR, far under the 600-line cap. Branch `fix-1096-content-check`, from `origi
 | `describe_source` on an SVG named `x.png`: error "this file is named .png but holds neither a PDF nor an image", page count 0, no preview | same file | desktop and Pyodide | it previews |
 | `describe_source` on `garbage.png` (text): the same mismatch message (existing assert at `:59` updated); on a PNG signature followed by junk: "this image can't be read" | same file | desktop and Pyodide | the message differs |
 | Preview and merge agree: for each of SVG named `.png`, text named `.pdf`, empty `.pdf`, `describe_source` has an error and `merge` raises `SourceKindError` | same file | desktop and Pyodide | the SVG previews |
-| Round trip over seven image cases (2.3), pikepdf page count and pypdfium2 render via `tests.hostcheck.record` | same file | desktop; Pyodide runs the merge and records the host checks, `web_host_verify.py` runs them | the `%PDF-` PNG and WEBP fail to merge |
-| Engine contract: PDF bytes refused; `%PDF-` PNG and WEBP insert one page | `tests/engine/test_page_ops.py` | desktop and Pyodide | the last two raise |
+| Round trip over six image cases (2.3), pikepdf page count and pypdfium2 render via `tests.hostcheck.record` | same file | desktop; Pyodide runs the merge and records the host checks, `web_host_verify.py` runs them | the `%PDF-` PNG fails to merge |
+| Engine contract: PDF bytes refused; `%PDF-` PNG inserts one page | `tests/engine/test_page_ops.py` | desktop and Pyodide | the PNG case raises |
 | `check_page_image` passes a PNG whose tEXt holds `%PDF-` (desktop platform) | `tests/actions/test_pages.py` (next to the `image_unreadable` tests at `:238` and `:794`) | desktop and Pyodide | refused `image_unreadable` |
 
 The implementer runs the AGENTS.md set (`ruff check`, `ruff format --check`, `lint-imports`, `mypy`, the
@@ -161,16 +167,19 @@ offscreen full `pytest`) and names the Pyodide run as left to CI's `web-pytest`.
   implementer checks a JXR sample if one is at hand and otherwise names it as not verified in the PR.
 - **The Pyodide MuPDF** may recognise content differently; the engine contract test runs there and would
   show it.
-- **WEBP now combines on the desktop and in MCP** where it failed before. This is the supported-suffix
-  promise kept, not a new format.
+- **WEBP still does not combine** on the desktop or in MCP. The `png` hint does not make it convertible on
+  MuPDF 1.28.7 (1.3), so this change does not keep the supported-suffix promise for `.webp`. Closing that gap
+  needs a separate decode path, a follow-up (Q2).
 
 ## Questions for the owner
 
 - **Q1. Is it right that the Combine preview now shows the merge's wording** ("this file is named .png but
   holds neither a PDF nor an image") instead of "this image can't be read" for a non-image? Recommended:
   yes. One message for one rule; the panel and the merge notice then say the same thing.
-- **Q2. Fold the WEBP fix into this slice?** Recommended: yes. It is the same one-line hint that item 2
-  needs, and the round trip tests it.
+- **Q2. Support WEBP, and how?** Recommended: a follow-up outside #1096, with a separate decode path (for
+  example Pillow). The earlier recommendation ("fold it into this slice, the same hint fixes it") rested on a
+  wrong claim: the `png` hint does not make WEBP convertible on MuPDF 1.28.7 (1.3). #1118 merged without WEBP,
+  and its tests exclude it with a comment. Owner decision still open.
 
 ## Owner decisions
 
