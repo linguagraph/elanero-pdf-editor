@@ -187,6 +187,77 @@ def test_insert_dialog_variants(window: MainWindow, copy_pdf) -> None:
     assert view.page_count == 9
 
 
+def _page_size(view, index: int) -> tuple[float, float]:
+    with view.session.lock:
+        rect = view.session.document.page(index).rect
+    return rect.width, rect.height
+
+
+def test_blank_page_size_choices_in_insert_pages(window: MainWindow, copy_pdf) -> None:
+    view = window.open_path(copy_pdf("text_multipage"))
+    before = _page_size(view, 0)
+    # Same as page N is the default: the blank page copies the page it is inserted beside
+    d = InsertPagesDialog(view.page_count, 0, window)
+    assert d.size_input.currentData() is None
+    assert d.size_input.itemText(0) == "Same as page 2"  # After page 1: the reference is page 2
+    assert d.blank_page_size() is None
+    window.organize.insert_pages(accepted(d))
+    assert _page_size(view, 1) == pytest.approx(before)
+    # A preset in landscape: A4 turned on its side, in points
+    d = InsertPagesDialog(view.page_count, 0, window)
+    d.size_input.setCurrentIndex(d.size_input.findData("A4"))
+    d.orientation_input.setCurrentIndex(1)
+    assert d.blank_page_size().width == pytest.approx(841.89)
+    window.organize.insert_pages(accepted(d))
+    assert _page_size(view, 1) == pytest.approx((841.89, 595.28), abs=0.01)
+    assert view.page_count == 7  # text_multipage has five pages; two blank pages were added
+    # A custom size in millimetres, landscape: 100 x 50 mm becomes 283.46 x 141.73 pt
+    d = InsertPagesDialog(view.page_count, 0, window)
+    d.size_input.setCurrentIndex(d.size_input.findData("Custom"))
+    d.custom_width.setValue(50)
+    d.custom_height.setValue(100)
+    d.orientation_input.setCurrentIndex(1)
+    window.organize.insert_pages(accepted(d))
+    assert _page_size(view, 1) == pytest.approx((283.46, 141.73), abs=0.01)
+    # The size controls apply to a blank page only
+    d = InsertPagesDialog(view.page_count, 0, window)
+    d.file.setChecked(True)
+    assert not d.size_input.isEnabled() and not d.orientation_input.isEnabled()
+    d.blank.setChecked(True)
+    assert d.size_input.isEnabled()
+
+
+def test_blank_page_size_round_trip_opens_in_pikepdf_and_renders(
+    window: MainWindow, copy_pdf, tmp_path: Path
+) -> None:
+    import pypdfium2 as pdfium
+
+    from pdfeditor.core.session import DocumentSession
+
+    view = window.open_path(copy_pdf("text_multipage"))
+    d = InsertPagesDialog(view.page_count, 0, window)
+    d.size_input.setCurrentIndex(d.size_input.findData("A4"))
+    d.orientation_input.setCurrentIndex(1)
+    window.organize.insert_pages(accepted(d))
+    saved = view.session.save(tmp_path / "inserted-a4-landscape.pdf")
+    reopened = DocumentSession.open(saved)
+    try:
+        with reopened.lock:
+            assert reopened.document.page(1).rect.width == pytest.approx(841.89, abs=0.01)
+            assert reopened.document.page(1).rect.height == pytest.approx(595.28, abs=0.01)
+    finally:
+        reopened.close()
+    with pikepdf.open(saved) as pdf:
+        box = [float(v) for v in pdf.pages[1].MediaBox]
+        assert box[2] - box[0] == pytest.approx(841.89, abs=0.01)
+        assert box[3] - box[1] == pytest.approx(595.28, abs=0.01)
+    with pdfium.PdfDocument(str(saved)) as doc:
+        page = doc[1]
+        assert page.get_width() == pytest.approx(841.89, abs=0.01)
+        assert page.get_height() == pytest.approx(595.28, abs=0.01)
+        page.close()
+
+
 def test_extract_to_new_tab_and_files(window: MainWindow, copy_pdf, tmp_path: Path) -> None:
     view = window.open_path(copy_pdf("text_multipage"))
     d = ExtractDialog(view.page_count, 0, [0], window)

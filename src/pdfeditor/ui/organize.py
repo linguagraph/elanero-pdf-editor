@@ -258,9 +258,12 @@ class OrganizeController:
         at = dialog.position()
         session = view.session
         if dialog.blank.isChecked():
-            page_actions.insert_blank(
-                session, InsertBlankPage(at, like_page=min(at, view.page_count - 1))
-            )
+            size = dialog.blank_page_size()
+            if size is None:  # "Same as page N": the action copies that page's size
+                args = InsertBlankPage(at, like_page=min(at, view.page_count - 1))
+            else:
+                args = InsertBlankPage(at, width=size.width, height=size.height)
+            page_actions.insert_blank(session, args)
             inserted = 1
         elif dialog.clipboard.isChecked():
             data = page_ops.clipboard_image_png()
