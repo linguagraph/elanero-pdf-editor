@@ -56,7 +56,29 @@ def test_describe_image_is_one_page(tmp_path: Path) -> None:
     bad = tmp_path / "garbage.png"
     bad.write_bytes(b"this is not an image")
     info = describe(bad)
+    assert info.error == "this file is named .png but holds neither a PDF nor an image"
+    assert info.page_count == 0
+    torn = tmp_path / "torn.png"
+    torn.write_bytes(b"\x89PNG\r\n\x1a\n" + b"junk" * 8)  # an image signature, no image
+    info = describe(torn)
     assert info.error == "this image can't be read" and info.page_count == 0
+
+
+def test_preview_and_merge_refuse_the_same_content(tmp_path: Path, fixture_pdf) -> None:
+    from pdfeditor.services.assembly import SourceKindError
+
+    svg = tmp_path / "x.png"
+    svg.write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    text = tmp_path / "y.pdf"
+    text.write_text("just some words, no PDF in them")
+    empty = tmp_path / "z.pdf"
+    empty.write_bytes(b"")
+    for path in (svg, text, empty):
+        info = describe(path)
+        assert info.error.startswith("this file is named ") and info.preview is None, path.name
+        with ENGINE_LOCK, pytest.raises(SourceKindError) as caught:
+            merge(ENGINE, [MergeSource(path)])
+        assert info.error == f"this file is {caught.value.detail}", path.name
 
 
 def test_merge_progress_and_cancel(fixture_pdf) -> None:
@@ -72,10 +94,39 @@ def test_merge_progress_and_cancel(fixture_pdf) -> None:
         merge(ENGINE, sources, True, token)
 
 
-def test_merged_file_round_trips(fixture_pdf, tmp_path: Path) -> None:
-    png = tmp_path / "cover.png"
-    Image.new("RGB", (120, 160), (200, 0, 0)).save(png)
-    sources = [MergeSource(png), MergeSource(fixture_pdf("outline"), [0, 2])]
+def _image_bytes(fmt: str, pnginfo=None) -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(buf, format=fmt, pnginfo=pnginfo)
+    return buf.getvalue()
+
+
+def _png_with_pdf_text() -> bytes:
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("note", "see %PDF-1.7 spec")  # a PDF header inside the image's metadata
+    return _image_bytes("PNG", info)
+
+
+_IMAGE_CASES = [
+    pytest.param("cover.png", _image_bytes("PNG"), id="png"),
+    pytest.param("cover.jpg", _image_bytes("JPEG"), id="jpg"),
+    pytest.param("cover.gif", _image_bytes("GIF"), id="gif"),
+    pytest.param("cover.bmp", _image_bytes("BMP"), id="bmp"),
+    pytest.param("cover.tif", _image_bytes("TIFF"), id="tif"),
+    # WEBP is not here: MuPDF 1.28.7 opens it under the "png" hint but cannot convert it, so it
+    # stays refused as it was on main (issue #1096, open question Q2).
+    pytest.param("cover.png", _png_with_pdf_text(), id="png-with-pdf-text"),
+]
+
+
+@pytest.mark.parametrize(("name", "data"), _IMAGE_CASES)
+def test_merged_file_round_trips(fixture_pdf, tmp_path: Path, name: str, data: bytes) -> None:
+    image = tmp_path / name
+    image.write_bytes(data)
+    sources = [MergeSource(image), MergeSource(fixture_pdf("outline"), [0, 2])]
     out = tmp_path / "merged.pdf"
     with ENGINE_LOCK:
         doc = merge(ENGINE, sources, True)
@@ -131,6 +182,11 @@ def test_sniff_kind_reads_content_not_name() -> None:
     assert sniff_kind(b"") is None
     assert sniff_kind(b"\x89PN") is None  # short input is not a magic
     assert sniff_kind(b"x" * 2000 + b"%PDF-1.7") is None  # past the 1 KiB the check reads
+    # An image that carries "%PDF-" in its metadata is an image: the signature is checked first.
+    assert sniff_kind(b"\x89PNG\r\n\x1a\n" + b"tEXt see %PDF-1.7 spec") is SourceKind.IMAGE
+    assert sniff_kind(b"\xff\xd8\xff\xe0 COM %PDF-1.4") is SourceKind.IMAGE
+    assert sniff_kind(b"BM%PDF-1.7") is SourceKind.IMAGE
+    assert sniff_kind(b"%PDF-1.7 spec") is SourceKind.PDF
 
 
 def test_merge_refuses_an_image_named_pdf_before_any_engine_open(
@@ -164,34 +220,3 @@ def test_merge_refuses_pdfs_named_as_images(fixture_pdf, tmp_path: Path) -> None
 def test_describe_reports_a_content_mismatch(tmp_path: Path) -> None:
     info = describe(_header_png(tmp_path / "x.pdf", 8000, 6000))
     assert info.error == "this file is named .pdf but holds an image" and info.page_count == 0
-
-
-def test_engine_refuses_a_pdf_as_an_image() -> None:
-    from pdfeditor.engine.base import EngineError
-
-    doc = ENGINE.new_document()
-    try:
-        with ENGINE_LOCK, pytest.raises(EngineError):
-            doc.insert_image_page(0, _pdf_bytes())
-    finally:
-        with ENGINE_LOCK:
-            doc.close()
-
-
-def _png_bytes() -> bytes:
-    import io
-
-    buf = io.BytesIO()
-    Image.new("RGB", (8, 8), (1, 2, 3)).save(buf, format="PNG")
-    return buf.getvalue()
-
-
-def _pdf_bytes() -> bytes:
-    doc = ENGINE.new_document()
-    try:
-        with ENGINE_LOCK:
-            doc.insert_image_page(0, _png_bytes())
-            return doc.to_bytes()
-    finally:
-        with ENGINE_LOCK:
-            doc.close()

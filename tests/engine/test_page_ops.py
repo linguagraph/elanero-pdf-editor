@@ -82,6 +82,36 @@ def test_duplicate_insert_blank_and_images(ops: Engine, fixture_pdf, tmp_path: P
     record("page_count_pdfium", path, pages=9)
 
 
+def test_insert_image_page_refuses_a_pdf_and_reads_tricky_images(ops: Engine) -> None:
+    from PIL.PngImagePlugin import PngInfo
+
+    pdf_doc = ops.new_document()
+    with pytest.raises(EngineError):  # a PDF is never inserted as "the image" (issue #1054)
+        pdf_doc.insert_image_page(0, _pdf_bytes(ops))
+    pdf_doc.close()
+
+    info = PngInfo()
+    info.add_text("note", "see %PDF-1.7 spec")  # MuPDF must read the image, not a PDF, from this
+    doc = ops.new_document()
+    doc.insert_image_page(0, _image_bytes("PNG", info))
+    assert doc.page_count == 1
+    doc.close()
+
+
+def _image_bytes(fmt: str, pnginfo=None) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(buf, format=fmt, pnginfo=pnginfo)
+    return buf.getvalue()
+
+
+def _pdf_bytes(ops: Engine) -> bytes:
+    doc = ops.new_document()
+    doc.insert_image_page(0, _image_bytes("PNG"))
+    data = doc.to_bytes()
+    doc.close()
+    return data
+
+
 def test_duplicate_is_an_independent_copy(ops: Engine, fixture_pdf, tmp_path: Path) -> None:
     """Issue #49: editing one duplicate (content or annotations) must not change the other."""
     doc, path = _open(ops, fixture_pdf, tmp_path, "annotations")

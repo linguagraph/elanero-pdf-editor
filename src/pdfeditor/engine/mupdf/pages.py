@@ -192,7 +192,10 @@ def insert_document(doc: MuDocument, source: MuDocument, pages: Sequence[int], a
 def insert_image_page(doc: MuDocument, at: int, image: bytes) -> None:
     """A new page showing ``image`` at its native resolution (96 dpi if it has none)."""
     try:
-        img = pymupdf.open(stream=image)
+        # The "png" hint selects MuPDF's image handler, which reads the real format from the
+        # bytes; without it MuPDF takes an image with "%PDF-" in its metadata for a broken PDF,
+        # and WEBP does not open at all (issue #1096). The is_pdf guard below still refuses a PDF.
+        img = pymupdf.open(stream=image, filetype="png")
         # A PDF opened here would have its pages copied in as "the image" (issue #1054).
         if img.is_pdf or img.is_reflowable:
             raise EngineError("not a supported image")
