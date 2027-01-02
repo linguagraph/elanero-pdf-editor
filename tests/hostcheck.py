@@ -183,6 +183,37 @@ def _render_first_page_pdfium(data: bytes, password: str = "") -> None:
         pd.close()
 
 
+@host_check("page_size_pikepdf")
+def _page_size_pikepdf(data: bytes, width: float, height: float) -> None:
+    """Every page's MediaBox is width x height points (to 0.01 pt)."""
+    import pikepdf
+
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        for page in pdf.pages:
+            box = [float(v) for v in page.mediabox]
+            assert abs(box[2] - box[0] - width) < 0.01, box
+            assert abs(box[3] - box[1] - height) < 0.01, box
+
+
+@host_check("pixel_pdfium")
+def _pixel_pdfium(data: bytes, page: int, x: int, y: int, dark: bool) -> None:
+    """The rendered pixel at (x, y) at 72 dpi (1 pixel per point, top-left origin) is dark
+    (mean channel below 128) or light (above 200)."""
+    import pypdfium2 as pdfium
+
+    pd = pdfium.PdfDocument(data)
+    try:
+        image = pd[page].render(scale=1).to_pil().convert("RGB")
+        red, green, blue = image.getpixel((x, y))
+        mean = (red + green + blue) / 3
+        if dark:
+            assert mean < 128, (x, y, mean)
+        else:
+            assert mean > 200, (x, y, mean)
+    finally:
+        pd.close()
+
+
 @host_check("copied_form_fields_pikepdf")
 def _copied_form_fields_pikepdf(data: bytes) -> None:
     import pikepdf
