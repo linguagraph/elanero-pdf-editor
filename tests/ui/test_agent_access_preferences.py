@@ -9,16 +9,18 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QPoint, QRect, QSettings, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from pdfeditor import mcp_settings
 from pdfeditor.mcp_settings import Folder, McpSettings
 from pdfeditor.ui import help as help_module
 from pdfeditor.ui.dialogs import preferences as prefs_module
-from pdfeditor.ui.dialogs.preferences import AGENT_HOSTS, PreferencesDialog
+from pdfeditor.ui.dialogs.preferences import AGENT_HOSTS, CATEGORIES, PreferencesDialog
 from pdfeditor.ui.settings import AppSettings
+from pdfeditor.ui.style.qss import stylesheet
+from pdfeditor.ui.style.tokens import build_colors
 
 pytestmark = [pytest.mark.gui, pytest.mark.desktop_only]
 
@@ -371,3 +373,82 @@ def test_the_one_file_caption_is_hidden_without_a_notice(
     monkeypatch.setattr(prefs_module.mcp_config, "one_file_notice", lambda: None)
     dialog = _open(qtbot, settings)
     assert dialog.one_file_caption.isHidden()
+
+
+# Issue #1119: the buttons at the bottom of the Agent access page were cut off. The tests lay the
+# page out at its own minimum width (the offscreen font hides the bug at the dialog's natural
+# width), with the app style sheet, whose min-width for every QPushButton is what clipped them.
+
+
+def _styled_dialog(qtbot: object, settings: AppSettings) -> PreferencesDialog:
+    dialog = PreferencesDialog(settings)
+    qtbot.addWidget(dialog)  # type: ignore[attr-defined]
+    dialog.setStyleSheet(stylesheet(build_colors("light")))
+    return dialog
+
+
+def _agent_page(dialog: PreferencesDialog) -> object:
+    return dialog.pages.widget(CATEGORIES.index("Agent access"))
+
+
+def _lay_out_at_minimum(dialog: PreferencesDialog) -> None:
+    dialog.show_category("Agent access")
+    dialog.show()
+    page = _agent_page(dialog)
+    width = page.minimumSizeHint().width()  # type: ignore[attr-defined]
+    page.resize(width, page.height())  # type: ignore[attr-defined]
+    page.layout().setGeometry(QRect(0, 0, width, page.height()))  # type: ignore[attr-defined]
+
+
+def _in_page(dialog: PreferencesDialog, button: QPushButton) -> QRect:
+    page = _agent_page(dialog)
+    return QRect(button.mapTo(page, QPoint(0, 0)), button.size())  # type: ignore[attr-defined]
+
+
+def _agent_buttons(dialog: PreferencesDialog) -> tuple[QPushButton, ...]:
+    return (
+        dialog.copy_button,
+        dialog.guide_button,
+        dialog.activity_button,
+        dialog.add_folder_button,
+        dialog.remove_folder_button,
+    )
+
+
+def test_the_agent_buttons_are_not_cut_at_the_page_minimum_width(
+    qtbot: object, settings: AppSettings, agent_dir: Path
+) -> None:
+    dialog = _styled_dialog(qtbot, settings)
+    _lay_out_at_minimum(dialog)
+    for button in _agent_buttons(dialog):
+        assert button.width() >= button.sizeHint().width(), button.text()
+    links = (dialog.copy_button, dialog.guide_button, dialog.activity_button)
+    for i, first in enumerate(links):
+        for second in links[i + 1 :]:
+            assert not _in_page(dialog, first).intersects(_in_page(dialog, second))
+
+
+def test_the_guide_and_activity_log_have_their_own_row(
+    qtbot: object, settings: AppSettings, agent_dir: Path
+) -> None:
+    dialog = _styled_dialog(qtbot, settings)
+    _lay_out_at_minimum(dialog)
+    copy = _in_page(dialog, dialog.copy_button)
+    guide = _in_page(dialog, dialog.guide_button)
+    activity = _in_page(dialog, dialog.activity_button)
+    assert copy.top() != guide.top()  # the copy button keeps its help text under it
+    assert guide.top() == activity.top()
+    assert activity.left() > guide.left()
+
+
+def test_longer_button_text_widens_the_dialog_instead_of_cutting_it(
+    qtbot: object, settings: AppSettings, agent_dir: Path
+) -> None:
+    dialog = _styled_dialog(qtbot, settings)
+    for button in _agent_buttons(dialog):
+        # About 35 % longer, as the pseudo-translation in test_a11y_u10.py makes it
+        button.setText(button.text() + "~" * max(2, len(button.text()) * 35 // 100))
+    _lay_out_at_minimum(dialog)
+    assert dialog.width() >= dialog.minimumSizeHint().width()
+    for button in _agent_buttons(dialog):
+        assert button.width() >= button.sizeHint().width(), button.text()

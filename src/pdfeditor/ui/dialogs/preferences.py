@@ -161,9 +161,13 @@ class PreferencesDialog(FormDialog):
 
         # PDF file association (Windows): applied at once, like the shortcut editor
         self.pdf_status = caption("")
+        # Buttons whose minimum width is their text; see _fit_text_buttons
+        self._text_buttons: list[QPushButton] = []
         self.register_button = QPushButton()
+        self._text_buttons.append(self.register_button)
         self.register_button.clicked.connect(self.toggle_registration)
         self.default_button = QPushButton("Choose Default App…")
+        self._text_buttons.append(self.default_button)
         self.default_button.setToolTip("Opens Windows Settings ▸ Default apps")
         self.default_button.clicked.connect(self.open_default_apps)
         row = QHBoxLayout()
@@ -364,12 +368,10 @@ class PreferencesDialog(FormDialog):
         self.copy_status = caption("")
         self.guide_button = QPushButton(self.tr("Agent access guide"))
         self.guide_button.clicked.connect(lambda: open_docs("mcp/", self))
-        row = QHBoxLayout()
-        row.addWidget(self.copy_button)
-        row.addWidget(self.guide_button)
         self.activity_button = QPushButton(self.tr("Activity log…"))
         self.activity_button.clicked.connect(self.open_activity)
-        row.addWidget(self.activity_button)
+        row = QHBoxLayout()
+        row.addWidget(self.copy_button)
         row.addStretch()
         copy_column = QVBoxLayout()
         copy_column.addLayout(row)
@@ -389,6 +391,19 @@ class PreferencesDialog(FormDialog):
             copy_column,
             self.tr("Paste the copied configuration into the host's MCP settings."),
         )
+        # Its own row, so the help text above sits under the copy button it describes
+        links_row = QHBoxLayout()
+        links_row.addWidget(self.guide_button)
+        links_row.addWidget(self.activity_button)
+        links_row.addStretch()
+        add_row(form, "", links_row)
+        self._text_buttons += [
+            self.copy_button,
+            self.guide_button,
+            self.activity_button,
+            self.add_folder_button,
+            self.remove_folder_button,
+        ]
         self._agent_widgets = (
             self.folder_table,
             self.add_folder_button,
@@ -587,31 +602,35 @@ class PreferencesDialog(FormDialog):
                     "Registered. To open PDF files with Elanero (and show them with its "
                     "icon), choose it as the default app in Windows Settings."
                 )
-        for button in (self.register_button, self.default_button):
-            # The style sheet's min-width would otherwise let the layout clip the text.
-            button.ensurePolished()
-            button.setMinimumWidth(button.sizeHint().width())
         self._fit_width()
         self.pdf_status.setText(text)
 
-    def _fit_width(self) -> None:
-        """Widen the dialog to its fields' minimum (the PDF file buttons need the most).
+    def _fit_text_buttons(self) -> None:
+        """Give each button with text a minimum width of its text, and re-lay out its parents.
 
-        FormDialog sets an explicit minimum width, so Qt won't grow the window by itself. A
-        button's new minimum (a longer label) only reaches the dialog's layout level by level
-        through queued layout events, and measuring before then let the buttons overlap; so
-        bring every layout from the buttons' row up to the dialog up to date first."""
-        widget: QWidget | None = self.association_row
-        while widget is not None:
-            # activate() recomputes nested layouts too (invalidate() alone doesn't reach them);
-            # updateGeometry() drops the parent layout's cached copy of this widget's size.
-            if (layout := widget.layout()) is not None:
-                layout.invalidate()
-                layout.activate()
-            if widget is self:
-                break
-            widget.updateGeometry()
-            widget = widget.parentWidget()
+        The style sheet's min-width would otherwise let a layout clip the text. A button's new
+        minimum only reaches the dialog's layout level by level through queued layout events,
+        so each button's layouts are brought up to date before the dialog is measured."""
+        for button in self._text_buttons:
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
+            widget: QWidget | None = button
+            while widget is not None:
+                # activate() recomputes nested layouts too (invalidate() alone doesn't reach
+                # them); updateGeometry() drops the parent layout's cached copy of the size.
+                if (layout := widget.layout()) is not None:
+                    layout.invalidate()
+                    layout.activate()
+                if widget is self:
+                    break
+                widget.updateGeometry()
+                widget = widget.parentWidget()
+
+    def _fit_width(self) -> None:
+        """Widen the dialog to its fields' minimum (the text buttons need the most).
+
+        FormDialog sets an explicit minimum width, so Qt won't grow the window by itself."""
+        self._fit_text_buttons()
         needed = self.minimumSizeHint().width()
         if self.width() < needed:
             self.resize(needed, self.height())
