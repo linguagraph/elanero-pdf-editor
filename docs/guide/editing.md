@@ -58,6 +58,9 @@ report in [Optimize and compare](optimize-compare.md#see-what-takes-up-space).
 New text becomes part of the page content, like the text around it. (To add a note that sits on
 top of the page, use the **Comment** tab instead.)
 
+The text, image and shape tools work the same on a new blank document from **File ▸ New
+Document…** (see [Getting started](getting-started.md#create-a-new-pdf)).
+
 In the web version, choose **Add Text** on the **Edit** tab, then click the page where the text should
 start, or drag out the box it goes in (a click makes a box 200 by 40 points). A box opens for typing:
 type, then press **Ctrl+Enter** (**Cmd+Enter** on a Mac), or click elsewhere, to add the text. A box

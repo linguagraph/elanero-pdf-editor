@@ -41,12 +41,29 @@ Any of these works:
 - Right-click a PDF in File Explorer, choose **Open with**, and pick Elanero.
 - Click a file in **Recent files** on the start page.
 
-Each document opens in its own tab. To open a second, separate window, choose **File ▸ New Window**
-(**Ctrl+N**). By default, every file you open from File Explorer gets its own window. To send
+Each document opens in its own tab. To open a second, separate window, choose **File ▸ New Window**.
+By default, every file you open from File Explorer gets its own window. To send
 those files to the window that is already running, as new tabs, turn on **Open files in the window
 that's already running** in [Preferences](preferences.md#general).
 
 Password-protected files ask for the password before they open.
+
+## Create a new PDF
+
+To start with an empty document, press **Ctrl+N**, choose **File ▸ New Document…**, or click
+**New Document…** on the start page. In the dialog:
+
+- **Page size**: A4, Letter, Legal, A3 or A5, or **Custom** with a width and height in millimetres,
+  inches or points.
+- **Orientation**: portrait or landscape.
+- **Pages**: 1 to 100. You can add more later with **Organize ▸ Insert Pages**.
+
+Elanero opens the new document in its own tab, named **Untitled.pdf** (then **Untitled 2.pdf**, and
+so on). It has no file yet, so **Save** asks for a name and place, as for any new document. Until you
+save, nothing is written to disk. The dialog remembers the size and orientation you last used; the
+first time, it offers Letter on a US system and A4 elsewhere.
+
+Then add text, images and shapes with the **Edit** tab, as described in [Editing](editing.md).
 
 A file whose bookmarks are nested more than 1,000 levels deep is not opened: Elanero shows a message
 saying so, because such a file can crash the app. Its pages and text are not changed.

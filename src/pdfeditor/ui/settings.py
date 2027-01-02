@@ -82,6 +82,23 @@ class AppSettings:
     def undo_disk_mb(self, value: int) -> None:
         self.qs.setValue("prefs/undo_disk_mb", int(value))
 
+    # new documents: the page size and orientation used last ("" until the first use)
+    @property
+    def new_page_size(self) -> str:
+        return self._str("prefs/new_page_size", "")
+
+    @new_page_size.setter
+    def new_page_size(self, value: str) -> None:
+        self.qs.setValue("prefs/new_page_size", value)
+
+    @property
+    def new_page_landscape(self) -> bool:
+        return self._bool("prefs/new_page_landscape", False)
+
+    @new_page_landscape.setter
+    def new_page_landscape(self, value: bool) -> None:
+        self.qs.setValue("prefs/new_page_landscape", bool(value))
+
     # viewing
     @property
     def default_zoom(self) -> str:

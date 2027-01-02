@@ -47,9 +47,10 @@ export const WEB_ONLY_IDS: ReadonlySet<string> = new Set([
 ]);
 
 // Desktop commands the web does not offer (W4.3b): New Window and Exit have no meaning in a browser
+// tab, and New Document (#1122) has no web version yet (a follow-up issue).
 // tab. They stay in the shared table, so the desktop keeps them, but they are not registry
 // commands, so they have no ribbon, menu, palette or shortcut entry. A test checks this.
-export const DROPPED_IDS: ReadonlySet<string> = new Set(['new-window', 'exit']);
+export const DROPPED_IDS: ReadonlySet<string> = new Set(['new-document', 'new-window', 'exit']);
 
 // Desktop commands the web does not offer yet (the Reading group): the desktop rotates the view,
 // but the web cannot rotate it yet, so Rotate View would do nothing here. They stay in the shared

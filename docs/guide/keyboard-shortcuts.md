@@ -80,7 +80,8 @@ Commands with no shortcut can still be run from the menus, the ribbon, the comma
 | Mark Whole Pages | None |
 | Markdown | None |
 | Menu Bar | None |
-| New Window | Ctrl+N |
+| New Document | Ctrl+N |
+| New Window | None |
 | Next Document | Ctrl+Tab |
 | Next Page | None |
 | Next Pane | F6 |

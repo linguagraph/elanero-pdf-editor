@@ -357,10 +357,11 @@ class DropZone(QFrame):
 
 class StartPage(QWidget):
     """``open_path_requested`` opens a recent or dropped file; ``open_dialog_requested`` asks
-    for one."""
+    for one; ``new_document_requested`` asks for a blank document."""
 
     open_path_requested = Signal(Path)
     open_dialog_requested = Signal()
+    new_document_requested = Signal()
 
     def __init__(self, recent: RecentFiles, engine: Engine, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -423,10 +424,20 @@ class StartPage(QWidget):
         self.open_button.setMinimumHeight(88)
         self.open_button.setMinimumWidth(200)
         self.open_button.clicked.connect(self.open_dialog_requested)
+        self.new_button = QPushButton("  " + self.tr("New Document…"), column)
+        self.new_button.setObjectName("StartNewButton")
+        self.new_button.setAccessibleName(self.tr("New document"))
+        self.new_button.setToolTip(self.tr("Create a blank PDF (Ctrl+N)"))
+        self.new_button.setIconSize(QSize(20, 20))
+        self.new_button.setMinimumHeight(88)
+        self.new_button.setMinimumWidth(200)
+        self.new_button.setEnabled(engine.capabilities.page_ops)
+        self.new_button.clicked.connect(self.new_document_requested)
         self.drop_zone = DropZone(column)
         self.drop_zone.files_dropped.connect(self._dropped)
         self.drop_zone.clicked.connect(self.open_dialog_requested)
         top.addWidget(self.open_button)
+        top.addWidget(self.new_button)
         top.addWidget(self.drop_zone, 1)
         layout.addLayout(top)
 
