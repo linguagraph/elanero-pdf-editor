@@ -1,6 +1,6 @@
 # Issue #1119: the Agent access page's buttons are cut off
 
-**Status: proposed, for owner approval; no production code in this change.**
+**Status: approved by owner on GitHub (PR #1120); implemented in this PR.**
 
 Issue: [#1119](https://github.com/linguagraph/elanero-pdf-editor/issues/1119). "Agent access preferences
 page has unreadable buttons. The three buttons at the bottom of the page are with cutout text and too
