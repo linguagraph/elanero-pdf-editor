@@ -75,7 +75,7 @@ describe('the S3 overrides and the dropped commands', () => {
   });
 
   it('keeps New Window and Exit out of the registry, the menu and the overrides', () => {
-    expect([...DROPPED_IDS].sort()).toEqual(['exit', 'new-window']);
+    expect([...DROPPED_IDS].sort()).toEqual(['exit', 'new-document', 'new-window']);
     for (const id of DROPPED_IDS) {
       expect(REGISTRY.get(id), id).toBeUndefined();
       expect(MENU.flat(), id).not.toContain(id);

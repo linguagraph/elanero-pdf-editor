@@ -82,7 +82,7 @@ def test_new_window_action(qtbot, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     window = MainWindow()
     qtbot.addWidget(window)
-    assert window.act_new_window.shortcut().toString() == "Ctrl+N"
+    assert window.act_new_window.shortcut().isEmpty()  # Ctrl+N is New Document (#1122)
     assert window.act_new_window.isEnabled()  # no document needed
     window.act_new_window.trigger()
     assert started == [True]

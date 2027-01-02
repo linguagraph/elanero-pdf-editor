@@ -51,6 +51,7 @@ from pdfeditor.actions import document as document_actions
 from pdfeditor.actions.document import FlattenAnnotations
 from pdfeditor.core import engine_lock
 from pdfeditor.core.autosave import Autosaver, RecoveryStore
+from pdfeditor.core.engine_lock import ENGINE_LOCK
 from pdfeditor.core.layout import LayoutMode
 from pdfeditor.core.paths import recovery_dir
 from pdfeditor.core.render_cache import RenderCache
@@ -69,6 +70,7 @@ from pdfeditor.model.metadata import EncryptionMethod
 from pdfeditor.model.objects import ObjectType
 from pdfeditor.model.outline import Link, LinkKind
 from pdfeditor.services.assembly import SUPPORTED_SUFFIXES
+from pdfeditor.services.blank import create_blank
 from pdfeditor.services.comments import flattenable
 from pdfeditor.services.fonts import same_font_family
 from pdfeditor.ui.action_errors import run_action
@@ -79,6 +81,7 @@ from pdfeditor.ui.compare_controller import CompareController
 from pdfeditor.ui.contextual import ContextualToolbars
 from pdfeditor.ui.dialogs import confirm
 from pdfeditor.ui.dialogs.about import AboutDialog
+from pdfeditor.ui.dialogs.new_document import NewDocumentDialog
 from pdfeditor.ui.dialogs.password import password_prompt
 from pdfeditor.ui.dialogs.preferences import PreferencesDialog
 from pdfeditor.ui.dialogs.print_dialog import PrintDialog
@@ -256,9 +259,10 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.tabs.open_requested.connect(self.open_dialog)
         self.recent = RecentFiles(self.settings, self)
-        self.start_page = StartPage(self.recent, get_engine(), self)
+        self.start_page = StartPage(self.recent, self.engine(), self)
         self.start_page.open_path_requested.connect(self.open_path)
         self.start_page.open_dialog_requested.connect(self.open_dialog)
+        self.start_page.new_document_requested.connect(self.new_document)
         self.welcome = self.start_page  # shown while no document is open
 
         # Menu bar and ribbon sit above the docks, across the whole window.
@@ -429,9 +433,15 @@ class MainWindow(QMainWindow):
         self.act_open = a(
             "&Open…", self.open_dialog, QKeySequence.StandardKey.Open, "folder-open", False
         )
-        self.act_new_window = a(
-            "&New Window", self.new_window, QKeySequence.StandardKey.New, None, False
-        )
+        # Ctrl+N is the common New Document shortcut; New Window has none by default (it can be
+        # given one on the Shortcuts page).
+        self.act_new_document = a("&New Document…", self.new_document, None, "file-plus", False)
+        self.act_new_document.setObjectName("new-document")
+        self.act_new_document.setShortcut(QKeySequence.StandardKey.New)
+        # Creating a blank document needs the engine to add pages (engine capabilities, not a
+        # backend check).
+        self.act_new_document.setEnabled(self.engine().capabilities.page_ops)
+        self.act_new_window = a("&New Window", self.new_window, None, None, False)
         self.act_new_window.setObjectName("new-window")
         self.act_close = a("&Close", self.close_current, QKeySequence.StandardKey.Close, "x")
         self.act_properties = a("Document &Properties…", self.show_properties, "Ctrl+D", "info")
@@ -636,6 +646,7 @@ class MainWindow(QMainWindow):
     def _create_menus(self) -> None:
         mb = self.menu_bar
         file_menu = mb.addMenu("&File")
+        file_menu.addAction(self.act_new_document)
         file_menu.addAction(self.act_new_window)
         file_menu.addAction(self.act_open)
         file_menu.addAction(self.organize.act_combine)
@@ -1093,7 +1104,8 @@ class MainWindow(QMainWindow):
         if view is None:
             return False
         target = view.session.save_target()
-        start = str(target) if target else view.session.display_name + ".pdf"
+        name = view.session.display_name  # an unsaved tab's name may already end in .pdf
+        start = str(target) if target else (name if name.endswith(".pdf") else name + ".pdf")
         chosen = self.choose_save_path(start)
         if chosen is None:
             return False
@@ -1940,6 +1952,27 @@ class MainWindow(QMainWindow):
     def new_window(self) -> None:
         if not start_new_window():
             self.notify("Couldn't open a new window.", "error")
+
+    def new_document(self) -> None:
+        """File > New Document: a blank PDF in a new unsaved tab. Nothing is written until Save."""
+        dialog = NewDocumentDialog(self.prefs, self)
+        if not dialog.exec():
+            return
+        try:
+            with ENGINE_LOCK:
+                doc = create_blank(self.engine(), dialog.page_size(), dialog.page_count())
+        except ValueError as exc:
+            QMessageBox.warning(self, self.tr("New Document"), str(exc))
+            return
+        self.add_document(doc, self._untitled_name())
+
+    def _untitled_name(self) -> str:
+        """Untitled.pdf, then Untitled 2.pdf and so on, skipping names that are already open."""
+        taken = {view.session.display_name for view in self.views()}
+        name, number = "Untitled.pdf", 2
+        while name in taken:
+            name, number = f"Untitled {number}.pdf", number + 1
+        return name
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)

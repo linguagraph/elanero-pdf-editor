@@ -390,11 +390,16 @@
       "keys": [],
       "icon": null
     },
-    "new-window": {
-      "label": "New Window",
+    "new-document": {
+      "label": "New Document",
       "keys": [
         "Ctrl+N"
       ],
+      "icon": "file-plus"
+    },
+    "new-window": {
+      "label": "New Window",
+      "keys": [],
       "icon": null
     },
     "next-document": {
