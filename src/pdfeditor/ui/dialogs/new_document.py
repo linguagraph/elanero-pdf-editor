@@ -110,6 +110,17 @@ class NewDocumentDialog(FormDialog):
         name = remembered if remembered in keys else default_size_name(_system_uses_us_units())
         self.size_input.setCurrentIndex(self.size_input.findData(name))
         self.orientation_input.setCurrentIndex(1 if self._prefs.new_page_landscape else 0)
+        self._restore_custom()
+
+    def _restore_custom(self) -> None:
+        """The custom width, height and unit used last; the defaults if none was saved."""
+        width, height = self._prefs.new_page_custom_width, self._prefs.new_page_custom_height
+        if width > 0 and height > 0:
+            self.custom_width.setValue(width)
+            self.custom_height.setValue(height)
+        unit_index = self.unit_input.findData(self._prefs.new_page_custom_unit)
+        if unit_index >= 0:
+            self.unit_input.setCurrentIndex(unit_index)
 
     def _sync_custom(self) -> None:
         custom = self.size_input.currentData() == CUSTOM
@@ -143,4 +154,8 @@ class NewDocumentDialog(FormDialog):
             return
         self._prefs.new_page_size = str(self.size_input.currentData())
         self._prefs.new_page_landscape = bool(self.orientation_input.currentData())
+        if self.size_input.currentData() == CUSTOM:
+            self._prefs.new_page_custom_width = self.custom_width.value()
+            self._prefs.new_page_custom_height = self.custom_height.value()
+            self._prefs.new_page_custom_unit = str(self.unit_input.currentData())
         self.accept()

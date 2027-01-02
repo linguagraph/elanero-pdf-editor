@@ -144,6 +144,45 @@ def test_the_dialog_remembers_the_last_size(
     assert again.count_input.value() == 1  # the page count is not remembered
 
 
+def test_a_custom_size_is_remembered_with_its_unit(qtbot, tmp_path: Path) -> None:
+    prefs = _prefs(tmp_path)
+    first = NewDocumentDialog(prefs)
+    qtbot.addWidget(first)
+    first.size_input.setCurrentIndex(first.size_input.findData(CUSTOM))
+    first.unit_input.setCurrentIndex(first.unit_input.findData("in"))
+    first.custom_width.setValue(8.5)
+    first.custom_height.setValue(11.25)
+    first.primary_clicked()  # accepts: the choice is saved
+
+    again = NewDocumentDialog(prefs)
+    qtbot.addWidget(again)
+    assert again.size_input.currentData() == CUSTOM
+    assert again.unit_input.currentData() == "in"
+    assert again.custom_width.value() == 8.5
+    assert again.custom_height.value() == 11.25
+
+
+def test_a_preset_choice_still_restores_as_the_preset(qtbot, tmp_path: Path) -> None:
+    prefs = _prefs(tmp_path)
+    first = NewDocumentDialog(prefs)
+    qtbot.addWidget(first)
+    first.size_input.setCurrentIndex(first.size_input.findData(CUSTOM))
+    first.unit_input.setCurrentIndex(first.unit_input.findData("in"))
+    first.custom_width.setValue(8.5)
+    first.custom_height.setValue(11.25)
+    first.primary_clicked()
+    # A later preset choice must not be overridden by the saved custom size.
+    preset = NewDocumentDialog(prefs)
+    qtbot.addWidget(preset)
+    preset.size_input.setCurrentIndex(preset.size_input.findData("A5"))
+    preset.primary_clicked()
+
+    again = NewDocumentDialog(prefs)
+    qtbot.addWidget(again)
+    assert again.size_input.currentData() == "A5"
+    assert again.custom_width.value() == 8.5  # the custom values are kept for later use
+
+
 def test_custom_size_is_converted_and_turned_to_the_orientation(qtbot, tmp_path: Path) -> None:
     dialog = NewDocumentDialog(_prefs(tmp_path))
     qtbot.addWidget(dialog)
