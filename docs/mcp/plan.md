@@ -161,10 +161,10 @@ _Out of the active plan. The tasks below are kept as the design on record; none 
 
 - [x] M6.1 Security review `docs/mcp/security-review.md`. _(review merged in #1007; its four findings are fixed: #1003 in #1021, #1004 in #1022, #1006 in #1020, #1005 in #1030; the fix design is docs/mcp/design/security-fixes.md, #1018)_
 - [x] M6.2 Adversarial fixtures. _(#997: fixtures, the 1,024-character field cap with the `truncated` signal, and cut-form name resolution; the per-call budget is merged in #1015, see "M6 follow-ups")_
-- [ ] M6.3 Conformance suite in CI (nightly and release). _(partial: suite and workflow merged in #992; the workflow has not yet run on GitHub. v1: core scenarios only; `sep-2640.yaml` deferred, see M2. Nightly runs on main succeeded on 2026-12-24 (run 51585337174) and 2026-12-25 (run 51783544104); the release run belongs to M6.6.)_
+- [x] M6.3 Conformance suite in CI (nightly and release). _(suite and workflow merged in #992; v1 core scenarios only, `sep-2640.yaml` deferred, see M2. Nightly runs on main succeeded (run 51585337174, 2026-12-24; run 51783544104, 2026-12-25). Release run: MCP conformance for the v0.5.0 tag, run 53294752013, success.)_
 - [x] M6.4 Performance budget (cold start, `render_page` and `get_text` latency). _(budgets M1 to M3 merged in #999 (M6.4a), decided in [design/m6.4.md](design/m6.4.md) (#993); the Linux run on main passes: CI run 52995510633 (main, dispatched 2026-12-31; test-linux success, all other required jobs success or in progress at the time of writing; the earlier citation 51765450555 no longer resolves)_
 - [ ] M6.5 User guide checked end to end, with troubleshooting. _(partial: guide fixes and troubleshooting entries in the M6.5 docs PR (design/issue-884-m6.md section 2, part 1); the by-hand run (design/m6.5.md section 2, owner, Windows 11 on a local build) is not done, so section 9 "Run record" is empty)_
-- [ ] M6.6 Release.
+- [x] M6.6 Release. _(v0.5.0 published, not a draft, with Elanero.exe, pdfeditor-0.5.0-setup.exe and Elanero-0.5.0-x64.mcpb; release run 53294752061 all jobs success, including microsoft-store; version PR #1115, release-notes PR #1108)_
 
 M6 follow-ups (recorded, not planned as slices yet):
 
