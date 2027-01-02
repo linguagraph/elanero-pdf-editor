@@ -23,6 +23,7 @@ from pdfeditor.core.commands import SetPageLabelsCommand
 from pdfeditor.core.session import DocumentSession
 from pdfeditor.engine.base import Document, EngineError, PasswordCallback, PasswordRequired
 from pdfeditor.model.geometry import Rect
+from pdfeditor.model.page_size import PageSize
 from pdfeditor.model.pages import PageLabelRule
 from pdfeditor.services.assembly import IMAGE_SUFFIXES
 from pdfeditor.services.stamping import trimmed_rect
@@ -56,6 +57,8 @@ class RotatePages:
 class InsertBlankPage:
     at: int
     like_page: int | None = None  # takes its size from this page; the page before ``at`` if None
+    width: float | None = None  # points; give both or neither, and they win over ``like_page``
+    height: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,11 +183,32 @@ def rotate(session: DocumentSession, args: RotatePages) -> ActionResult[None]:
 @action("pages.insert_blank", InsertBlankPage, requires=("page_ops",))
 def insert_blank(session: DocumentSession, args: InsertBlankPage) -> ActionResult[None]:
     ensure_idle(session)
+    given_w, given_h = args.width, args.height
+    if (given_w is None) != (given_h is None):
+        raise Refused("Give both the width and the height of the page, or neither.")
+    explicit = given_w is not None and given_h is not None
+    size: PageSize | None = None
+    if given_w is not None and given_h is not None:
+        size = PageSize(given_w, given_h)
+        try:
+            size.check()
+        except ValueError as exc:
+            raise Refused(str(exc)) from exc
     ref_index = args.like_page if args.like_page is not None else max(0, args.at - 1)
     with session.lock:
-        ref = session.document.page(ref_index).rect
+        pages_now = session.document.page_count
+        ref = None if explicit or pages_now == 0 else session.document.page(ref_index).rect
+    # A document with no pages can't take a page: the snapshot that undoes this insert can't be
+    # written without pages (SaveError), so such a document is refused up front.
+    if pages_now == 0:
+        if explicit:
+            raise Refused("This document has no pages, so a page can't be inserted into it.")
+        raise Refused("Choose a page size: this document has no page to copy it from.")
+    if size is None:
+        assert ref is not None
+        size = PageSize(ref.width, ref.height)
     label = "Insert Blank Page"
-    snapshot(session, label, lambda doc: doc.insert_blank_page(args.at, ref.width, ref.height))
+    snapshot(session, label, lambda doc: doc.insert_blank_page(args.at, size.width, size.height))
     return ActionResult(label, None)
 
 

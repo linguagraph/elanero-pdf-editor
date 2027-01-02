@@ -2571,6 +2571,16 @@ export const WEB_TOOLS = [
           "pattern": "^(doc|live)_[A-Za-z0-9_-]+$",
           "type": "string"
         },
+        "height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "like_page": {
           "anyOf": [
             {
@@ -2581,6 +2591,17 @@ export const WEB_TOOLS = [
             }
           ],
           "description": "takes its size from this page; the page before ``at`` if None"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "points; give both or neither, and they win over ``like_page``"
         }
       },
       "required": [
